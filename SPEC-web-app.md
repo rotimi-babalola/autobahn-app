@@ -2,6 +2,7 @@
 
 **Module ID:** `web-app` (depends on: `route-engine`, `autobahn-feed`, `trip-intelligence`, `fuel-ev-stops`)
 **Map:** [CAPABILITY-MAP.md](./CAPABILITY-MAP.md)
+**Design:** [DESIGN.md](./DESIGN.md) (Uber design system from getdesign.md, adapted for MapLibre & semantic alerts)
 
 ## Objective
 Deliver a fast, responsive, bilingual (`EN`/`DE`) Next.js App Router PWA that combines all backend modules into an intuitive Autobahn Co-Pilot experience with an interactive MapLibre map, clear severity summary, webcam previews, fuel/EV stop cards, and saved trips.
@@ -17,6 +18,7 @@ Deliver a fast, responsive, bilingual (`EN`/`DE`) Next.js App Router PWA that co
    - Runs Corridor Mode for a single Autobahn (e.g., `/api/corridor/A3`)
 
 ## UI & UX Requirements
+- **Visual System:** Follow [DESIGN.md](./DESIGN.md) strictly—Uber monochrome UI chrome (`#000000` / `#FFFFFF` / neutral grays), `#F3F3F3` input wells with `2px solid #000000` focus outlines and Uber-style origin-dot → destination-square connectors, `999px` pill interactive controls, tabular numerals for live figures, and chromatic hues isolated exclusively to semantic risk banners, fuel savings, and MapLibre markers.
 - **Layout:** Desktop split view (left scrollable control/results panel + full-height MapLibre GL map); mobile bottom-sheet / tabbed map & list toggle so it works cleanly on phones.
 - **Mode Switcher:**
   - **Trip Planner (A → B):** Origin/Destination autocomplete (`photon.komoot.io`), departure date/time picker, vehicle selector (`E10` / `E5` / `Diesel` / `EV`), quick preset German routes (e.g., *München → Hamburg*, *Frankfurt → Köln*, *Berlin → München*) for one-click exploration.

@@ -20,7 +20,7 @@ Bilingual (`EN`/`DE`) Autobahn Trip & Fuel/EV Co-Pilot built with Next.js (App R
 
 ### Tech Stack
 - **Framework:** Next.js 15+ (App Router), React 19, TypeScript (strict mode)
-- **Styling:** Tailwind CSS v4
+- **Styling:** Tailwind CSS v4 — Uber monochrome design system ([DESIGN.md](./DESIGN.md))
 - **Map:** MapLibre GL JS (`maplibre-gl`) with free OpenFreeMap / OSM vector tiles (no API token)
 - **Validation:** `zod` for all external API responses and route handler query/body inputs
 - **i18n:** Lightweight typed `EN` / `DE` dictionary (`src/i18n/`) with client toggle persisted to `localStorage`
@@ -90,6 +90,7 @@ export async function listAutobahnen(): Promise<string[]> {
 
 ### Boundaries
 - **Always do:**
+  - Follow [DESIGN.md](./DESIGN.md) for all UI chrome, typography, pill controls, and isolated semantic alert/map tokens.
   - Validate every incoming API request parameter and external API payload with `zod`.
   - Keep `TANKERKOENIG_API_KEY` server-only (never expose in client bundles or `NEXT_PUBLIC_*` vars).
   - Degrade gracefully per data source (one slow/failing upstream must never crash the whole trip response).
