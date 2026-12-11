@@ -56,12 +56,12 @@ describe("Uber monochrome & semantic design tokens (src/app/globals.css)", () =>
     }
   });
 
-  it("configures Inter display ss01 feature settings and tabular-nums support", () => {
+  it("configures Inter display ss01 feature settings and crisp black focus outline", () => {
     const css = readFileSync(GLOBALS_CSS_PATH, "utf8");
 
     expect(css).toContain("--font-display:");
     expect(css).toContain("--font-sans:");
     expect(css).toContain('font-feature-settings: "ss01"');
-    expect(css).toContain("font-variant-numeric: tabular-nums");
+    expect(css).toContain("outline: 2px solid var(--color-uber-black);");
   });
 });

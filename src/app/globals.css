@@ -42,7 +42,6 @@
   --radius-pill: 999px;
 
   --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.16);
-  --shadow-card-subtle: 0 4px 16px rgba(0, 0, 0, 0.12);
   --shadow-float: 0 2px 8px rgba(0, 0, 0, 0.12);
 
   /* Typography */
@@ -72,8 +71,4 @@
     outline: 2px solid var(--color-uber-black);
     outline-offset: 2px;
   }
-}
-
-.live-figure {
-  font-variant-numeric: tabular-nums;
 }
