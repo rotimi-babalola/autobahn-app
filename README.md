@@ -76,7 +76,7 @@ See [CAPABILITY-MAP.md](./CAPABILITY-MAP.md) for full architecture boundaries an
 
 ### Prerequisites
 
-- **Node.js 20+** (LTS recommended)
+- **Node.js 20.11+** (Node 22 LTS recommended)
 - **npm**
 
 ### Setup & Local Development
@@ -114,19 +114,19 @@ All environment variables are **optional** and **server-only** (see [.env.exampl
 
 ## Scripts & Quality Gates
 
-| Script                  | Description                                     |
-| ----------------------- | ----------------------------------------------- |
-| `npm run dev`           | Start the local Next.js development server      |
-| `npm run build`         | Build the production Next.js bundle             |
-| `npm run start`         | Start the built production server               |
-| `npm run typecheck`     | Run TypeScript compiler checks (`tsc --noEmit`) |
-| `npm run lint`          | Run ESLint across the repository                |
-| `npm test`              | Run unit tests once (`vitest run`)              |
-| `npm run test:watch`    | Run Vitest in interactive watch mode            |
-| `npm run test:coverage` | Run unit tests with a V8 coverage report        |
-| `npm run test:e2e`      | Run Playwright end-to-end tests                 |
-| `npm run format`        | Format files with Prettier                      |
-| `npm run format:check`  | Verify Prettier formatting across the project   |
+| Script                  | Description                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dev`           | Start the local Next.js development server                                              |
+| `npm run build`         | Build the production Next.js bundle                                                     |
+| `npm run start`         | Start the built production server                                                       |
+| `npm run typecheck`     | Generate Next.js route types and run TypeScript checks (`next typegen && tsc --noEmit`) |
+| `npm run lint`          | Run ESLint across the repository                                                        |
+| `npm test`              | Run unit tests once (`vitest run`)                                                      |
+| `npm run test:watch`    | Run Vitest in interactive watch mode                                                    |
+| `npm run test:coverage` | Run unit tests with a V8 coverage report                                                |
+| `npm run test:e2e`      | Run Playwright end-to-end tests                                                         |
+| `npm run format`        | Format files with Prettier                                                              |
+| `npm run format:check`  | Verify Prettier formatting across the project                                           |
 
 ## Engineering Conventions
 

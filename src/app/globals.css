@@ -45,9 +45,8 @@
   --shadow-float: 0 2px 8px rgba(0, 0, 0, 0.12);
 
   /* Typography */
-  --font-display:
-    var(--font-inter), var(--font-plus-jakarta), system-ui, "Helvetica Neue", Arial, sans-serif;
   --font-sans: var(--font-inter), system-ui, "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-sans);
 }
 
 @layer base {
