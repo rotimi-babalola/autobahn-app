@@ -1,0 +1,265 @@
+import { describe, expect, it } from "vitest";
+import { de } from "@/i18n/de";
+import { en } from "@/i18n/en";
+import {
+  createTranslator,
+  DEFAULT_LOCALE,
+  dictionaries,
+  getDictionary,
+  isLocale,
+  LOCALE_STORAGE_KEY,
+  SUPPORTED_LOCALES,
+  translate,
+  translateDegradedSource,
+  translateTripReason,
+  type AllParityChecksTrue,
+  type AssertPlaceholderParity,
+  type TranslationKey,
+} from "@/i18n";
+import type {
+  BundeslandCode,
+  MapLayerKey,
+  RiskLevel,
+  TripReasonKey,
+  VehicleFuelType,
+} from "@/lib/domain";
+
+function collectLeafEntries(obj: Record<string, unknown>, prefix = ""): Array<[string, string]> {
+  const entries: Array<[string, string]> = [];
+  for (const [key, value] of Object.entries(obj)) {
+    const fullKey = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === "string") {
+      entries.push([fullKey, value]);
+    } else if (value !== null && typeof value === "object") {
+      entries.push(...collectLeafEntries(value as Record<string, unknown>, fullKey));
+    }
+  }
+  return entries;
+}
+
+function extractPlaceholderNames(template: string): string[] {
+  const matches = [...template.matchAll(/\{([^{}]+)\}/g)];
+  return [...new Set(matches.map((m) => m[1] ?? ""))].sort();
+}
+
+describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
+  it("exports canonical locale constants and validates locales with isLocale", () => {
+    expect(SUPPORTED_LOCALES).toEqual(["en", "de"]);
+    expect(DEFAULT_LOCALE).toBe("en");
+    expect(LOCALE_STORAGE_KEY).toBe("autobahn-copilot.locale");
+
+    expect(isLocale("en")).toBe(true);
+    expect(isLocale("de")).toBe(true);
+    expect(isLocale("fr")).toBe(false);
+    expect(isLocale("EN")).toBe(false);
+    expect(isLocale("")).toBe(false);
+    expect(isLocale(null)).toBe(false);
+    expect(isLocale(undefined)).toBe(false);
+    expect(isLocale(123)).toBe(false);
+  });
+
+  it("maintains 100% recursive key parity, non-empty leaves, and identical interpolation placeholders across EN and DE", () => {
+    const enLeaves = collectLeafEntries(en);
+    const deLeaves = collectLeafEntries(de);
+
+    const enMap = new Map(enLeaves);
+    const deMap = new Map(deLeaves);
+
+    expect(enLeaves.length).toBeGreaterThan(80);
+    expect([...deMap.keys()].sort()).toEqual([...enMap.keys()].sort());
+
+    for (const [key, enText] of enLeaves) {
+      const deText = deMap.get(key);
+      expect(enText.trim().length, `EN leaf "${key}" must be non-empty`).toBeGreaterThan(0);
+      expect(deText?.trim().length, `DE leaf "${key}" must be non-empty`).toBeGreaterThan(0);
+      const enPlaceholders = extractPlaceholderNames(enText);
+      const dePlaceholders = extractPlaceholderNames(deText ?? "");
+      for (const name of enPlaceholders) {
+        expect(name, `Placeholder "{${name}}" in "${key}" must be alphanumeric`).toMatch(
+          /^[a-zA-Z0-9_]+$/,
+        );
+      }
+      expect(dePlaceholders, `Placeholder mismatch between EN and DE for "${key}"`).toEqual(
+        enPlaceholders,
+      );
+    }
+  });
+
+  it("covers all V1 risk states, fuel types, map layers, modes, demo prices, and all 16 German Bundesländer", () => {
+    expect(translate("en", "modes.tripPlanner")).toBe("Trip Planner");
+    expect(translate("de", "modes.tripPlanner")).toBe("Routenplaner");
+    expect(translate("en", "modes.corridorExplorer")).toBe("Corridor Explorer");
+    expect(translate("de", "modes.corridorExplorer")).toBe("Korridor-Explorer");
+
+    const riskExpectations: Record<RiskLevel, { en: string; de: string }> = {
+      low: { en: "Go", de: "Freie Fahrt" },
+      moderate: { en: "Caution", de: "Vorsicht" },
+      high: { en: "Expect Delays", de: "Verzögerungen erwarten" },
+    };
+    for (const [level, expected] of Object.entries(riskExpectations)) {
+      expect(dictionaries.en.risk.levels[level as RiskLevel]).toBe(expected.en);
+      expect(dictionaries.de.risk.levels[level as RiskLevel]).toBe(expected.de);
+    }
+
+    const fuelTypes: VehicleFuelType[] = ["e10", "e5", "diesel", "ev"];
+    for (const fuelType of fuelTypes) {
+      expect(getDictionary("en").fuelTypes[fuelType].length).toBeGreaterThan(0);
+      expect(getDictionary("de").fuelTypes[fuelType].length).toBeGreaterThan(0);
+    }
+
+    const mapLayers: MapLayerKey[] = [
+      "closures",
+      "warnings",
+      "roadworks",
+      "webcams",
+      "stops",
+      "weather",
+    ];
+    for (const layer of mapLayers) {
+      expect(getDictionary("en").map.layers[layer].length).toBeGreaterThan(0);
+      expect(getDictionary("de").map.layers[layer].length).toBeGreaterThan(0);
+    }
+
+    const bundeslaender: BundeslandCode[] = [
+      "BW",
+      "BY",
+      "BE",
+      "BB",
+      "HB",
+      "HH",
+      "HE",
+      "MV",
+      "NI",
+      "NW",
+      "RP",
+      "SL",
+      "SN",
+      "ST",
+      "SH",
+      "TH",
+    ];
+    for (const code of bundeslaender) {
+      expect(getDictionary("en").states[code].length).toBeGreaterThan(0);
+      expect(getDictionary("de").states[code].length).toBeGreaterThan(0);
+    }
+    expect(getDictionary("en").states.BY).toBe("Bavaria");
+    expect(getDictionary("de").states.BY).toBe("Bayern");
+
+    expect(translate("en", "app.localeEn")).toBe("EN");
+    expect(translate("en", "app.localeDe")).toBe("DE");
+    expect(translate("de", "app.localeEn")).toBe("EN");
+    expect(translate("de", "app.localeDe")).toBe("DE");
+    expect(translate("en", "webcamModal.locationLabel")).toBe("Location");
+    expect(translate("de", "webcamModal.locationLabel")).toBe("Standort");
+
+    expect(translate("en", "demoPrices.badge")).toBe("Demo prices");
+    expect(translate("de", "demoPrices.badge")).toBe("Demopreise");
+    expect(translate("en", "demoPrices.setupHint")).toContain("TANKERKOENIG_API_KEY");
+    expect(translate("en", "demoPrices.setupHint")).toContain(".env.local");
+    expect(translate("de", "demoPrices.setupHint")).toContain("TANKERKOENIG_API_KEY");
+    expect(translate("de", "demoPrices.setupHint")).toContain(".env.local");
+  });
+
+  it("interpolates typed placeholders accurately in both EN and DE via translate and createTranslator", () => {
+    expect(translate("en", "stops.offRouteDistance", { distance: "1.4 km" })).toBe(
+      "1.4 km off route",
+    );
+    expect(translate("de", "stops.offRouteDistance", { distance: "1,4 km" })).toBe(
+      "1,4 km abseits der Route",
+    );
+
+    const tEn = createTranslator("en");
+    const tDe = createTranslator("de");
+    expect(tEn("stops.savingsBadge", { savings: "-14.2 ct/L" })).toBe("-14.2 ct/L vs avg");
+    expect(tDe("stops.savingsBadge", { savings: "-14,2 ct/L" })).toBe("-14,2 ct/L vs. Routen-Ø");
+    expect(tEn("webcamModal.snapshotAlt", { title: "A3 Würzburg" })).toBe(
+      "Live webcam snapshot: A3 Würzburg",
+    );
+    expect(tDe("webcamModal.snapshotAlt", { title: "A3 Würzburg" })).toBe(
+      "Live-Webcam-Aufnahme: A3 Würzburg",
+    );
+    expect(translate("en", "timeline.countSummaryOne")).toBe("1 item");
+    expect(translate("de", "timeline.countSummaryOne")).toBe("1 Eintrag");
+
+    // Cached translator singletons per locale
+    expect(createTranslator("en")).toBe(tEn);
+    expect(createTranslator("de")).toBe(tDe);
+
+    // Prototype keys never leak through flat dictionary lookup
+    expect(translate("en", "constructor.name" as TranslationKey)).toBe("constructor.name");
+    expect(translate("de", "toString" as TranslationKey)).toBe("toString");
+  });
+
+  it("translates structured trip-intelligence reason keys, bare hazard/holiday keys, and falls back safely for unknown keys", () => {
+    const knownReasons: TripReasonKey[] = [
+      "closures_active",
+      "roadworks_active",
+      "warnings_active",
+      "weather_ice_risk",
+      "weather_heavy_rain",
+      "weather_strong_wind",
+      "weather_low_visibility",
+      "alert_extreme",
+      "alert_severe",
+      "alert_moderate",
+      "holiday_public",
+      "holiday_bridge_day",
+      "holiday_school_transition",
+      "holiday_school_mid",
+      "clear_conditions",
+    ];
+
+    for (const reason of knownReasons) {
+      const enReason = translateTripReason("en", reason);
+      const deReason = translateTripReason("de", reason);
+      expect(enReason).not.toBe(reason);
+      expect(deReason).not.toBe(reason);
+    }
+
+    // Also resolves bare hazard/holiday enum keys emitted by trip-intelligence
+    expect(translateTripReason("en", "ice_risk")).toBe(en.weather.hazards.ice_risk);
+    expect(translateTripReason("de", "ice_risk")).toBe(de.weather.hazards.ice_risk);
+    expect(translateTripReason("en", "bridge_day_window")).toBe(
+      en.holidays.kinds.bridge_day_window,
+    );
+    expect(translateTripReason("de", "bridge_day_window")).toBe(
+      de.holidays.kinds.bridge_day_window,
+    );
+
+    // Safe runtime fallback for unknown keys
+    expect(translateTripReason("en", "custom_upstream_note")).toBe("custom_upstream_note");
+    expect(translateTripReason("de", "custom_upstream_note")).toBe("custom_upstream_note");
+  });
+
+  it("resolves known, road-scoped, and unknown degraded source identifiers cleanly", () => {
+    expect(translateDegradedSource("en", "nina")).toBe("NINA civil alerts");
+    expect(translateDegradedSource("de", "nina")).toBe("NINA-Warnmeldungen");
+    expect(translateDegradedSource("en", "tankerkoenig")).toBe("Tankerkönig fuel prices");
+    expect(translateDegradedSource("de", "tankerkoenig")).toBe("Tankerkönig-Kraftstoffpreise");
+
+    expect(translateDegradedSource("en", "A3:webcam")).toBe("A3 (Webcams)");
+    expect(translateDegradedSource("de", "A3:roadworks")).toBe("A3 (Baustellen)");
+    expect(translateDegradedSource("en", "A7:closure")).toBe("A7 (Closures)");
+    expect(translateDegradedSource("de", "A7:closure")).toBe("A7 (Sperrungen)");
+
+    expect(translateDegradedSource("en", "unknown_feed")).toBe("unknown_feed");
+    expect(translateDegradedSource("de", "A9:custom_service")).toBe("A9 (custom_service)");
+  });
+
+  it("enforces non-distributive compile-time placeholder parity so partial mismatches fail typecheck", () => {
+    type GoodPair = AssertPlaceholderParity<
+      { readonly ok: "Hello {name}"; readonly other: "Plain" },
+      { readonly ok: "Hallo {name}"; readonly other: "Text" }
+    >;
+    const validParity: AllParityChecksTrue<GoodPair> = true;
+    expect(validParity).toBe(true);
+
+    type BadPair = AssertPlaceholderParity<
+      { readonly ok: "Hello {name}"; readonly broken: "{count} items" },
+      { readonly ok: "Hallo {name}"; readonly broken: "{anzahl} Einträge" }
+    >;
+    // @ts-expect-error Placeholder mismatch must cause AllParityChecksTrue to evaluate to false
+    const invalidParity: AllParityChecksTrue<BadPair> = true;
+    expect(invalidParity).toBe(true);
+  });
+});
