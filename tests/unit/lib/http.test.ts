@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearHttpCache,
+  DEFAULT_HTTP_CACHE_MAX_ENTRIES,
   fetchJsonWithCache,
-  mapWithConcurrency,
+  UpstreamError,
   UpstreamHttpError,
   UpstreamNetworkError,
   UpstreamParseError,
@@ -107,7 +108,54 @@ describe("fetchJsonWithCache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("aborts hung requests after the default 8000ms timeout, throws UpstreamTimeoutError with redacted credentials, and does not cache the failure", async () => {
+  it("deduplicates concurrent in-flight requests for the same cache key", async () => {
+    let resolveFetch!: (response: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const url = "https://verkehr.autobahn.de/o/autobahn/A3/services/warning";
+    const req1 = fetchJsonWithCache(url, { ttlSeconds: 120 });
+    const req2 = fetchJsonWithCache(url, { ttlSeconds: 120 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFetch(jsonResponse({ warning: ["w1"] }));
+    const [res1, res2] = await Promise.all([req1, req2]);
+    expect(res1).toEqual({ warning: ["w1"] });
+    expect(res2).toEqual({ warning: ["w1"] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("evicts least-recently-used entries when cache exceeds DEFAULT_HTTP_CACHE_MAX_ENTRIES", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => jsonResponse({ url: String(input) }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (let i = 0; i < DEFAULT_HTTP_CACHE_MAX_ENTRIES; i += 1) {
+      await fetchJsonWithCache(`https://example.test/item/${i}`, { ttlSeconds: 600 });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(DEFAULT_HTTP_CACHE_MAX_ENTRIES);
+
+    // Touch item 0 so item 1 becomes the least recently used entry
+    await fetchJsonWithCache("https://example.test/item/0", { ttlSeconds: 600 });
+    expect(fetchMock).toHaveBeenCalledTimes(DEFAULT_HTTP_CACHE_MAX_ENTRIES);
+
+    // Inserting one more entry must evict item 1, not item 0
+    await fetchJsonWithCache("https://example.test/item/new", { ttlSeconds: 600 });
+    expect(fetchMock).toHaveBeenCalledTimes(DEFAULT_HTTP_CACHE_MAX_ENTRIES + 1);
+
+    await fetchJsonWithCache("https://example.test/item/0", { ttlSeconds: 600 });
+    expect(fetchMock).toHaveBeenCalledTimes(DEFAULT_HTTP_CACHE_MAX_ENTRIES + 1);
+
+    await fetchJsonWithCache("https://example.test/item/1", { ttlSeconds: 600 });
+    expect(fetchMock).toHaveBeenCalledTimes(DEFAULT_HTTP_CACHE_MAX_ENTRIES + 2);
+  });
+
+  it("aborts hung requests after the default 8000ms timeout, throws UpstreamTimeoutError (extends UpstreamError) with redacted credentials, and does not cache the failure", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockImplementationOnce(createHangingFetch())
@@ -115,7 +163,7 @@ describe("fetchJsonWithCache", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const url =
-      "https://creativecommons.tankerkoenig.de/json/list.php?lat=48.14&apikey=super-secret-key&type=e10";
+      "https://alice:s3cr3t@creativecommons.tankerkoenig.de/json/list.php?lat=48.14&apikey=super-secret-key&type=e10#token=frag-secret";
 
     const pending = fetchJsonWithCache(url, { ttlSeconds: 300 });
     const caught = pending.catch((error: unknown) => error);
@@ -127,11 +175,19 @@ describe("fetchJsonWithCache", () => {
     const error = await caught;
 
     expect(vi.getTimerCount()).toBe(0);
+    expect(error).toBeInstanceOf(UpstreamError);
     expect(error).toBeInstanceOf(UpstreamTimeoutError);
     if (error instanceof UpstreamTimeoutError) {
+      expect(error.kind).toBe("timeout");
       expect(error.timeoutMs).toBe(8000);
+      expect(error.url).toContain("REDACTED@");
       expect(error.url).toContain("apikey=REDACTED");
+      expect(error.url).toContain("#token=REDACTED");
+      expect(error.url).not.toContain("alice");
+      expect(error.url).not.toContain("s3cr3t");
       expect(error.url).not.toContain("super-secret-key");
+      expect(error.url).not.toContain("frag-secret");
+      expect(error.message).not.toContain("s3cr3t");
       expect(error.message).not.toContain("super-secret-key");
     }
 
@@ -140,28 +196,70 @@ describe("fetchJsonWithCache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("throws UpstreamHttpError on non-2xx responses with redacted credentials and does not cache the failure", async () => {
+  it("throws UpstreamTimeoutError if the timeout fires while reading response.json()", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const fakeResponse = {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          }),
+      } as unknown as Response;
+      return fakeResponse;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = fetchJsonWithCache("https://example.test/slow-body", {
+      ttlSeconds: 60,
+      timeoutMs: 1000,
+    });
+    const caught = pending.catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    const error = await caught;
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(error).toBeInstanceOf(UpstreamTimeoutError);
+    if (error instanceof UpstreamTimeoutError) {
+      expect(error.timeoutMs).toBe(1000);
+    }
+  });
+
+  it("throws UpstreamHttpError on non-2xx responses, cancels response body, redacts credentials, and does not cache the failure", async () => {
+    const cancelSpy = vi.fn(async () => undefined);
+    const errorResponse = new Response("Service Unavailable", {
+      status: 503,
+      statusText: "Service Unavailable",
+    });
+    if (errorResponse.body) {
+      vi.spyOn(errorResponse.body, "cancel").mockImplementation(cancelSpy);
+    }
+
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response("Service Unavailable", {
-          status: 503,
-          statusText: "Service Unavailable",
-        }),
-      )
+      .mockResolvedValueOnce(errorResponse)
       .mockResolvedValueOnce(jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const url = "https://example.test/feed?api_key=hidden-key&token=hidden-tok";
+    const url = "https://user:pw@example.test/feed?api_key=hidden-key&token=hidden-tok";
 
     const error = await fetchJsonWithCache(url, { ttlSeconds: 300 }).catch((e: unknown) => e);
     expect(vi.getTimerCount()).toBe(0);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(error).toBeInstanceOf(UpstreamError);
     expect(error).toBeInstanceOf(UpstreamHttpError);
     if (error instanceof UpstreamHttpError) {
+      expect(error.kind).toBe("http");
       expect(error.status).toBe(503);
       expect(error.statusText).toBe("Service Unavailable");
+      expect(error.url).toContain("REDACTED@");
       expect(error.url).toContain("api_key=REDACTED");
       expect(error.url).toContain("token=REDACTED");
+      expect(error.url).not.toContain("pw");
       expect(error.url).not.toContain("hidden-key");
       expect(error.url).not.toContain("hidden-tok");
       expect(error.message).not.toContain("hidden-key");
@@ -189,8 +287,10 @@ describe("fetchJsonWithCache", () => {
 
     const error = await fetchJsonWithCache(url, { ttlSeconds: 120 }).catch((e: unknown) => e);
     expect(vi.getTimerCount()).toBe(0);
+    expect(error).toBeInstanceOf(UpstreamError);
     expect(error).toBeInstanceOf(UpstreamParseError);
     if (error instanceof UpstreamParseError) {
+      expect(error.kind).toBe("parse");
       expect(error.url).toContain("apikey=REDACTED");
       expect(error.url).not.toContain("secret123");
       expect(error.message).not.toContain("secret123");
@@ -201,14 +301,15 @@ describe("fetchJsonWithCache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("redacts sensitive query parameters on non-timeout network rejections and clears timers", async () => {
+  it("redacts sensitive credentials on network rejections including malformed URLs and clears timers", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockRejectedValueOnce(
         new TypeError(
-          "fetch failed for https://creativecommons.tankerkoenig.de/json/list.php?apikey=net-secret&type=e10",
+          "fetch failed for https://bob:pw@creativecommons.tankerkoenig.de/json/list.php?apikey=net-secret&type=e10",
         ),
       )
+      .mockRejectedValueOnce("non-error rejection")
       .mockResolvedValueOnce(jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -216,24 +317,61 @@ describe("fetchJsonWithCache", () => {
 
     const error = await fetchJsonWithCache(url, { ttlSeconds: 300 }).catch((e: unknown) => e);
     expect(vi.getTimerCount()).toBe(0);
+    expect(error).toBeInstanceOf(UpstreamError);
     expect(error).toBeInstanceOf(UpstreamNetworkError);
     if (error instanceof UpstreamNetworkError) {
+      expect(error.kind).toBe("network");
       expect(error.url).toContain("apikey=REDACTED");
       expect(error.url).not.toContain("net-secret");
+      expect(error.message).toContain("REDACTED@");
       expect(error.message).toContain("apikey=REDACTED");
+      expect(error.message).not.toContain("bob:pw");
       expect(error.message).not.toContain("net-secret");
+    }
+
+    const malformedErr = await fetchJsonWithCache("not a url?access_token=bad-tok", {
+      ttlSeconds: 300,
+    }).catch((e: unknown) => e);
+    expect(malformedErr).toBeInstanceOf(UpstreamNetworkError);
+    if (malformedErr instanceof UpstreamNetworkError) {
+      expect(malformedErr.url).toContain("access_token=REDACTED");
+      expect(malformedErr.url).not.toContain("bad-tok");
     }
 
     const recovered = await fetchJsonWithCache(url, { ttlSeconds: 300 });
     expect(recovered).toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("supports custom timeoutMs and sends Accept: application/json without overwriting custom headers", async () => {
+  it("rejects invalid timeoutMs values with RangeError before issuing a fetch", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      fetchJsonWithCache("https://example.test/a", { ttlSeconds: 60, timeoutMs: 0 }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      fetchJsonWithCache("https://example.test/a", { ttlSeconds: 60, timeoutMs: -100 }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      fetchJsonWithCache("https://example.test/a", { ttlSeconds: 60, timeoutMs: Number.NaN }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      fetchJsonWithCache("https://example.test/a", {
+        ttlSeconds: 60,
+        timeoutMs: Number.POSITIVE_INFINITY,
+      }),
+    ).rejects.toThrow(RangeError);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("supports custom timeoutMs, defaults Accept: application/json, and preserves caller-supplied Accept and custom headers", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockImplementationOnce(createHangingFetch())
-      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ geo: true }));
     vi.stubGlobal("fetch", fetchMock);
 
     const slow = fetchJsonWithCache("https://api.brightsky.dev/weather", {
@@ -254,100 +392,17 @@ describe("fetchJsonWithCache", () => {
       headers: { "x-custom-header": "autobahn" },
     });
 
-    const secondCallInit = fetchMock.mock.calls[1]?.[1];
-    const headers = new Headers(secondCallInit?.headers);
-    expect(headers.get("accept")).toBe("application/json");
-    expect(headers.get("x-custom-header")).toBe("autobahn");
-    expect(vi.getTimerCount()).toBe(0);
-  });
-});
+    const secondCallHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    expect(secondCallHeaders.get("accept")).toBe("application/json");
+    expect(secondCallHeaders.get("x-custom-header")).toBe("autobahn");
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason?: unknown) => void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-describe("mapWithConcurrency", () => {
-  it("caps simultaneous in-flight tasks at max 6 and preserves input order when tasks finish out of order", async () => {
-    const items = Array.from({ length: 15 }, (_, index) => `road-${index}`);
-    const deferredByIndex = new Map<number, Deferred<string>>();
-    let activeCount = 0;
-    let peakActive = 0;
-
-    const pendingResult = mapWithConcurrency(items, 6, async (item, index) => {
-      activeCount += 1;
-      peakActive = Math.max(peakActive, activeCount);
-
-      const deferred = createDeferred<string>();
-      deferredByIndex.set(index, deferred);
-
-      try {
-        return await deferred.promise;
-      } finally {
-        activeCount -= 1;
-      }
+    await fetchJsonWithCache("https://warnung.bund.de/api31/warnings/1.geojson", {
+      ttlSeconds: 600,
+      headers: { Accept: "application/geo+json" },
     });
 
-    await Promise.resolve();
-    expect(activeCount).toBe(6);
-    expect(peakActive).toBe(6);
-
-    while (deferredByIndex.size > 0) {
-      const readyEntries = Array.from(deferredByIndex.entries()).reverse();
-      for (const [idx, deferred] of readyEntries) {
-        deferredByIndex.delete(idx);
-        deferred.resolve(`done:${items[idx]}`);
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(activeCount).toBeLessThanOrEqual(6);
-      }
-    }
-
-    const results = await pendingResult;
-    expect(peakActive).toBe(6);
-    expect(results).toEqual(items.map((item) => `done:${item}`));
-  });
-
-  it("returns an empty array immediately without invoking the mapper for empty inputs", async () => {
-    const mapper = vi.fn(async (value: number) => value * 2);
-
-    const results = await mapWithConcurrency([], 6, mapper);
-
-    expect(results).toEqual([]);
-    expect(mapper).not.toHaveBeenCalled();
-  });
-
-  it("rejects non-positive or non-integer concurrency limits with a RangeError", async () => {
-    const mapper = vi.fn(async (value: number) => value);
-
-    await expect(mapWithConcurrency([1, 2], 0, mapper)).rejects.toThrow(RangeError);
-    await expect(mapWithConcurrency([1, 2], -2, mapper)).rejects.toThrow(RangeError);
-    await expect(mapWithConcurrency([1, 2], 2.5, mapper)).rejects.toThrow(RangeError);
-    await expect(mapWithConcurrency([1, 2], Number.NaN, mapper)).rejects.toThrow(RangeError);
-    expect(mapper).not.toHaveBeenCalled();
-  });
-
-  it("propagates uncaught mapper rejections", async () => {
-    const boom = new Error("upstream boom");
-
-    await expect(
-      mapWithConcurrency([1, 2, 3, 4], 2, async (item) => {
-        if (item === 2) {
-          throw boom;
-        }
-        return item * 10;
-      }),
-    ).rejects.toThrow("upstream boom");
+    const thirdCallHeaders = new Headers(fetchMock.mock.calls[2]?.[1]?.headers);
+    expect(thirdCallHeaders.get("accept")).toBe("application/geo+json");
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
