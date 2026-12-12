@@ -1,4 +1,21 @@
 export {
+  createFormatters,
+  formatDistanceKm,
+  formatDurationMinutes,
+  formatEtaTime,
+  formatFuelPrice,
+  formatNumber,
+  formatPowerKw,
+  formatPrecipitationMm,
+  formatSavingsCents,
+  formatTemperatureC,
+  formatVisibility,
+  formatWindSpeedKmh,
+  type FormatDistanceOptions,
+  type FormatEtaTimeOptions,
+  type LocaleFormatters,
+} from "./formatters";
+export {
   createTranslator,
   dictionaries,
   getDictionary,
