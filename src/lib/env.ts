@@ -1,3 +1,4 @@
+import "server-only";
 import { z } from "zod";
 
 export const DEFAULT_OSRM_BASE_URL = "https://router.project-osrm.org";
@@ -30,18 +31,26 @@ const OsrmBaseUrlSchema = z.preprocess(
   z
     .string()
     .url("OSRM_BASE_URL must be a valid HTTP or HTTPS URL")
-    .refine(
-      (value) => {
-        const { protocol } = new URL(value);
-        return protocol === "http:" || protocol === "https:";
-      },
-      { message: "OSRM_BASE_URL must use the http:// or https:// protocol" },
-    )
+    .superRefine((value, ctx) => {
+      const parsed = new URL(value);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "OSRM_BASE_URL must use the http:// or https:// protocol",
+        });
+      }
+      if (parsed.search !== "" || parsed.hash !== "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "OSRM_BASE_URL must not include query parameters or a hash fragment",
+        });
+      }
+    })
     .transform((value) => value.replace(/\/+$/, ""))
     .default(DEFAULT_OSRM_BASE_URL),
 );
 
-const OptionalSecretSchema = z.preprocess(emptyStringToUndefined, z.string().min(1).optional());
+const OptionalSecretSchema = z.preprocess(emptyStringToUndefined, z.string().optional());
 
 const ServerEnvSchema = z.object({
   OSRM_BASE_URL: OsrmBaseUrlSchema,

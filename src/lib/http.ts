@@ -1,11 +1,24 @@
 export const DEFAULT_HTTP_TIMEOUT_MS = 8000;
+export const DEFAULT_HTTP_CACHE_MAX_ENTRIES = 500;
 
-const SENSITIVE_QUERY_PARAM_LIST = ["apikey", "api_key", "token"] as const;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const SENSITIVE_QUERY_PARAM_LIST = [
+  "apikey",
+  "api_key",
+  "token",
+  "access_token",
+  "key",
+  "secret",
+  "password",
+] as const;
 const SENSITIVE_QUERY_PARAMS = new Set<string>(SENSITIVE_QUERY_PARAM_LIST);
 const SENSITIVE_QUERY_PARAM_REGEX = new RegExp(
-  `([?&](?:${SENSITIVE_QUERY_PARAM_LIST.join("|")})=)[^&\\s]*`,
+  `([?&#](?:${SENSITIVE_QUERY_PARAM_LIST.join("|")})=)[^&#\\s]*`,
   "gi",
 );
+const URL_USERINFO_REGEX = /(https?:\/\/)([^/\s@]+)@/gi;
+
+export type UpstreamErrorKind = "timeout" | "http" | "parse" | "network";
 
 export interface FetchJsonWithCacheOptions {
   ttlSeconds: number;
@@ -14,81 +27,163 @@ export interface FetchJsonWithCacheOptions {
   headers?: HeadersInit;
 }
 
-export class UpstreamTimeoutError extends Error {
-  readonly url: string;
-  readonly timeoutMs: number;
-
-  constructor(url: string, timeoutMs: number) {
-    super(`Upstream request to ${url} timed out after ${timeoutMs}ms`);
-    this.name = "UpstreamTimeoutError";
-    this.url = url;
-    this.timeoutMs = timeoutMs;
-  }
-}
-
-export class UpstreamHttpError extends Error {
-  readonly url: string;
-  readonly status: number;
-  readonly statusText: string;
-
-  constructor(url: string, status: number, statusText: string) {
-    const suffix = statusText ? ` ${statusText}` : "";
-    super(`Upstream request to ${url} failed with HTTP ${status}${suffix}`);
-    this.name = "UpstreamHttpError";
-    this.url = url;
-    this.status = status;
-    this.statusText = statusText;
-  }
-}
-
-export class UpstreamParseError extends Error {
-  readonly url: string;
-
-  constructor(url: string, cause?: unknown) {
-    super(`Upstream response from ${url} could not be parsed as JSON`, { cause });
-    this.name = "UpstreamParseError";
-    this.url = url;
-  }
-}
-
-export class UpstreamNetworkError extends Error {
-  readonly url: string;
-
-  constructor(url: string, detail?: string) {
-    const suffix = detail ? `: ${detail}` : "";
-    super(`Upstream network request to ${url} failed${suffix}`);
-    this.name = "UpstreamNetworkError";
-    this.url = url;
-  }
-}
-
-interface CacheEntry {
-  value: unknown;
-  expiresAt: number;
-}
-
-const responseCache = new Map<string, CacheEntry>();
-
-export function clearHttpCache(): void {
-  responseCache.clear();
-}
-
-function redactSensitiveParams(text: string): string {
-  return text.replace(SENSITIVE_QUERY_PARAM_REGEX, "$1REDACTED");
+function redactSensitiveText(text: string): string {
+  return text
+    .replace(URL_USERINFO_REGEX, "$1REDACTED@")
+    .replace(SENSITIVE_QUERY_PARAM_REGEX, "$1REDACTED");
 }
 
 function sanitizeUrlForError(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) {
+      parsed.username = "REDACTED";
+      parsed.password = "";
+    }
     for (const key of Array.from(parsed.searchParams.keys())) {
       if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
         parsed.searchParams.set(key, "REDACTED");
       }
     }
+    if (parsed.hash) {
+      parsed.hash = redactSensitiveText(parsed.hash);
+    }
     return parsed.toString();
   } catch {
-    return redactSensitiveParams(rawUrl);
+    return redactSensitiveText(rawUrl);
   }
+}
+
+export class UpstreamError extends Error {
+  readonly kind: UpstreamErrorKind;
+  readonly url: string;
+
+  constructor(
+    kind: UpstreamErrorKind,
+    rawUrl: string,
+    formatMessage: (safeUrl: string) => string,
+    options?: ErrorOptions,
+  ) {
+    const safeUrl = sanitizeUrlForError(rawUrl);
+    super(formatMessage(safeUrl), options);
+    this.name = "UpstreamError";
+    this.kind = kind;
+    this.url = safeUrl;
+  }
+}
+
+export class UpstreamTimeoutError extends UpstreamError {
+  readonly timeoutMs: number;
+
+  constructor(url: string, timeoutMs: number) {
+    super(
+      "timeout",
+      url,
+      (safeUrl) => `Upstream request to ${safeUrl} timed out after ${timeoutMs}ms`,
+    );
+    this.name = "UpstreamTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+export class UpstreamHttpError extends UpstreamError {
+  readonly status: number;
+  readonly statusText: string;
+
+  constructor(url: string, status: number, statusText: string) {
+    const suffix = statusText ? ` ${statusText}` : "";
+    super(
+      "http",
+      url,
+      (safeUrl) => `Upstream request to ${safeUrl} failed with HTTP ${status}${suffix}`,
+    );
+    this.name = "UpstreamHttpError";
+    this.status = status;
+    this.statusText = statusText;
+  }
+}
+
+export class UpstreamParseError extends UpstreamError {
+  constructor(url: string, cause?: unknown) {
+    super(
+      "parse",
+      url,
+      (safeUrl) => `Upstream response from ${safeUrl} could not be parsed as JSON`,
+      { cause },
+    );
+    this.name = "UpstreamParseError";
+  }
+}
+
+export class UpstreamNetworkError extends UpstreamError {
+  constructor(url: string, detail?: string) {
+    const sanitizedDetail = detail ? redactSensitiveText(detail) : undefined;
+    const suffix = sanitizedDetail ? `: ${sanitizedDetail}` : "";
+    super("network", url, (safeUrl) => `Upstream network request to ${safeUrl} failed${suffix}`);
+    this.name = "UpstreamNetworkError";
+  }
+}
+
+interface CacheEntry<V> {
+  value: V;
+  expiresAt: number;
+}
+
+class TtlCache<V> {
+  private readonly entries = new Map<string, CacheEntry<V>>();
+
+  constructor(private readonly maxEntries: number) {}
+
+  get(key: string, now: number): { hit: true; value: V } | { hit: false } {
+    const entry = this.entries.get(key);
+    if (entry === undefined) {
+      return { hit: false };
+    }
+    if (now >= entry.expiresAt) {
+      this.entries.delete(key);
+      return { hit: false };
+    }
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return { hit: true, value: entry.value };
+  }
+
+  set(key: string, value: V, ttlMs: number, now: number): void {
+    this.entries.delete(key);
+    if (this.entries.size >= this.maxEntries) {
+      this.evict(now);
+    }
+    this.entries.set(key, { value, expiresAt: now + ttlMs });
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+
+  private evict(now: number): void {
+    for (const [k, entry] of this.entries) {
+      if (now >= entry.expiresAt) {
+        this.entries.delete(k);
+      }
+    }
+    while (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.entries.delete(oldestKey);
+    }
+  }
+}
+
+const responseCache = new TtlCache<unknown>(DEFAULT_HTTP_CACHE_MAX_ENTRIES);
+const inFlightRequests = new Map<string, Promise<unknown>>();
+let cacheGeneration = 0;
+
+export function clearHttpCache(): void {
+  cacheGeneration += 1;
+  responseCache.clear();
+  inFlightRequests.clear();
 }
 
 function mergeJsonHeaders(input?: HeadersInit): Headers {
@@ -99,107 +194,89 @@ function mergeJsonHeaders(input?: HeadersInit): Headers {
   return headers;
 }
 
-export async function fetchJsonWithCache(
+async function fetchJsonOnce(
   url: string,
-  options: FetchJsonWithCacheOptions,
+  timeoutMs: number,
+  headers?: HeadersInit,
 ): Promise<unknown> {
-  const key = options.cacheKey ?? url;
-  const useCache = options.ttlSeconds > 0;
-
-  if (useCache) {
-    const cached = responseCache.get(key);
-    if (cached !== undefined) {
-      if (Date.now() < cached.expiresAt) {
-        return cached.value;
-      }
-      responseCache.delete(key);
-    }
-  }
-
-  const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-  const sanitizedUrl = sanitizeUrlForError(url);
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, timeoutMs);
 
+  let phase: "network" | "parse" = "network";
   try {
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        headers: mergeJsonHeaders(options.headers),
-        signal: controller.signal,
-      });
-    } catch (error: unknown) {
-      if (controller.signal.aborted) {
-        throw new UpstreamTimeoutError(sanitizedUrl, timeoutMs);
-      }
-      const detail = error instanceof Error ? redactSensitiveParams(error.message) : undefined;
-      throw new UpstreamNetworkError(sanitizedUrl, detail);
-    }
+    const response = await fetch(url, {
+      headers: mergeJsonHeaders(headers),
+      signal: controller.signal,
+    });
 
     if (!response.ok) {
-      throw new UpstreamHttpError(sanitizedUrl, response.status, response.statusText);
+      await response.body?.cancel().catch(() => {});
+      throw new UpstreamHttpError(url, response.status, response.statusText);
     }
 
-    let data: unknown;
-    try {
-      data = await response.json();
-    } catch (error: unknown) {
-      if (controller.signal.aborted) {
-        throw new UpstreamTimeoutError(sanitizedUrl, timeoutMs);
-      }
-      throw new UpstreamParseError(sanitizedUrl, error);
+    phase = "parse";
+    return await response.json();
+  } catch (error: unknown) {
+    if (error instanceof UpstreamError) {
+      throw error;
     }
-
-    if (useCache) {
-      responseCache.set(key, {
-        value: data,
-        expiresAt: Date.now() + options.ttlSeconds * 1000,
-      });
+    if (controller.signal.aborted) {
+      throw new UpstreamTimeoutError(url, timeoutMs);
     }
-
-    return data;
+    if (phase === "parse") {
+      throw new UpstreamParseError(url, error);
+    }
+    const detail = error instanceof Error ? error.message : undefined;
+    throw new UpstreamNetworkError(url, detail);
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  mapper: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  if (!Number.isInteger(concurrency) || concurrency < 1) {
-    throw new RangeError(`concurrency must be a positive integer, received ${concurrency}`);
+export async function fetchJsonWithCache(
+  url: string,
+  options: FetchJsonWithCacheOptions,
+): Promise<unknown> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new RangeError(
+      `timeoutMs must be a positive finite number <= ${MAX_TIMEOUT_MS}, received ${timeoutMs}`,
+    );
   }
 
-  if (items.length === 0) {
-    return [];
+  const useCache = options.ttlSeconds > 0;
+  if (!useCache) {
+    return fetchJsonOnce(url, timeoutMs, options.headers);
   }
 
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  let failed = false;
+  const key = options.cacheKey ?? url;
+  const cached = responseCache.get(key, Date.now());
+  if (cached.hit) {
+    return cached.value;
+  }
 
-  const workerCount = Math.min(concurrency, items.length);
-  const workers = Array.from({ length: workerCount }, async () => {
-    while (!failed) {
-      const currentIndex = nextIndex;
-      if (currentIndex >= items.length) {
-        return;
-      }
-      nextIndex += 1;
+  const existing = inFlightRequests.get(key);
+  if (existing !== undefined) {
+    return existing;
+  }
 
-      try {
-        results[currentIndex] = await mapper(items[currentIndex] as T, currentIndex);
-      } catch (error: unknown) {
-        failed = true;
-        throw error;
-      }
+  const generation = cacheGeneration;
+  const requestPromise = fetchJsonOnce(url, timeoutMs, options.headers).then((data) => {
+    if (generation === cacheGeneration) {
+      responseCache.set(key, data, options.ttlSeconds * 1000, Date.now());
     }
+    return data;
   });
 
-  await Promise.all(workers);
-  return results;
+  inFlightRequests.set(key, requestPromise);
+
+  try {
+    return await requestPromise;
+  } finally {
+    if (inFlightRequests.get(key) === requestPromise) {
+      inFlightRequests.delete(key);
+    }
+  }
 }

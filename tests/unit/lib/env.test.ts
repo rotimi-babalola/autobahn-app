@@ -29,7 +29,7 @@ describe("server-only environment configuration", () => {
     expect(getServerEnv().OSRM_BASE_URL).toBe("https://osrm.internal.example/v1");
   });
 
-  it("rejects malformed or non-HTTP(S) OSRM_BASE_URL values", () => {
+  it("rejects malformed, non-HTTP(S), or query/fragment OSRM_BASE_URL values", () => {
     vi.stubEnv("OSRM_BASE_URL", "not-a-valid-url");
     expect(() => getServerEnv()).toThrow();
 
@@ -38,6 +38,12 @@ describe("server-only environment configuration", () => {
 
     vi.stubEnv("OSRM_BASE_URL", "javascript:alert(1)");
     expect(() => getServerEnv()).toThrow();
+
+    vi.stubEnv("OSRM_BASE_URL", "https://osrm.internal.example/v1?foo=bar");
+    expect(() => getServerEnv()).toThrow(/query|fragment/i);
+
+    vi.stubEnv("OSRM_BASE_URL", "https://osrm.internal.example/v1#section");
+    expect(() => getServerEnv()).toThrow(/query|fragment/i);
   });
 
   it("normalizes blank TANKERKOENIG_API_KEY values to undefined and trims configured keys", () => {

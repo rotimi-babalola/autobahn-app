@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   distancePointToPolylineKm,
   haversineDistanceKm,
+  preparePolyline,
   projectPointOnPolylineKm,
   type GeoPoint,
 } from "@/lib/geo";
@@ -146,5 +147,42 @@ describe("distancePointToPolylineKm and projectPointOnPolylineKm", () => {
 
     const distance = distancePointToPolylineKm(point3KmNorthOfGreatCircle, [start, end]);
     expect(Math.abs(distance - 3)).toBeLessThanOrEqual(0.05);
+  });
+
+  it("reuses precomputed geometry via preparePolyline identically across empty, single-point, and multi-segment routes", () => {
+    const emptyPrepared = preparePolyline([]);
+    expect(emptyPrepared.totalLengthKm).toBe(0);
+    expect(emptyPrepared.project(MUNICH)).toEqual({
+      distanceFromRouteKm: Number.POSITIVE_INFINITY,
+      routeProgressKm: 0,
+    });
+    expect(emptyPrepared.distanceTo(MUNICH)).toBe(Number.POSITIVE_INFINITY);
+
+    const singlePrepared = preparePolyline([FRANKFURT]);
+    expect(singlePrepared.totalLengthKm).toBe(0);
+    expect(singlePrepared.distanceTo(MUNICH)).toBeCloseTo(
+      haversineDistanceKm(MUNICH, FRANKFURT),
+      10,
+    );
+
+    const p0: GeoPoint = { lat: 50.0, lon: 8.5 };
+    const p1 = offsetPointByKm(p0, 10, 0);
+    const p2 = offsetPointByKm(p1, 0, 10);
+    const polyline = [p0, p1, p2];
+    const prepared = preparePolyline(polyline);
+
+    expect(Math.abs(prepared.totalLengthKm - 20)).toBeLessThanOrEqual(0.05);
+
+    const samples = [
+      offsetPointByKm(p0, -2, 0),
+      offsetPointByKm(p0, 4, 1.5),
+      offsetPointByKm(p1, 2, 6),
+      offsetPointByKm(p2, 0, 3),
+    ];
+
+    for (const sample of samples) {
+      expect(prepared.project(sample)).toEqual(projectPointOnPolylineKm(sample, polyline));
+      expect(prepared.distanceTo(sample)).toBe(distancePointToPolylineKm(sample, polyline));
+    }
   });
 });
