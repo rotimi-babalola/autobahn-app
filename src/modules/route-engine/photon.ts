@@ -1,11 +1,13 @@
 import { z } from "zod";
 import type { GeoPoint } from "./types";
 
+const GERMAN_COUNTRY_NAMES = new Set(["de", "deu", "deutschland", "germany"]);
+
 const optionalTrimmedString = z
   .string()
-  .optional()
+  .nullish()
   .transform((value) => {
-    if (value === undefined) {
+    if (value === undefined || value === null) {
       return undefined;
     }
     const trimmed = value.trim();
@@ -31,8 +33,6 @@ export const PhotonFeatureSchema = z.object({
     postcode: optionalTrimmedString,
     city: optionalTrimmedString,
     locality: optionalTrimmedString,
-    district: optionalTrimmedString,
-    county: optionalTrimmedString,
     state: optionalTrimmedString,
     country: optionalTrimmedString,
     countrycode: optionalTrimmedString,
@@ -45,14 +45,18 @@ export const PhotonFeatureCollectionSchema = z.object({
 });
 
 export type PhotonFeature = z.infer<typeof PhotonFeatureSchema>;
-export type PhotonFeatureCollection = z.infer<typeof PhotonFeatureCollectionSchema>;
 
-export function isGermanPhotonFeature(feature: PhotonFeature): boolean {
-  const code = feature.properties.countrycode;
-  if (code === undefined) {
-    return true;
+export type PhotonCountryMatch = "german" | "foreign" | "unknown";
+
+export function classifyPhotonCountry(feature: PhotonFeature): PhotonCountryMatch {
+  const { countrycode, country } = feature.properties;
+  if (countrycode !== undefined) {
+    return countrycode.toUpperCase() === "DE" ? "german" : "foreign";
   }
-  return code.toUpperCase() === "DE";
+  if (country !== undefined) {
+    return GERMAN_COUNTRY_NAMES.has(country.toLowerCase()) ? "german" : "foreign";
+  }
+  return "unknown";
 }
 
 export function photonCoordinatesToGeoPoint(coordinates: readonly [number, number]): GeoPoint {

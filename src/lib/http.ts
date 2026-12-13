@@ -255,38 +255,40 @@ export async function fetchJsonWithCache<T = unknown>(
     );
   }
 
+  const parse = options.parse;
+  const applyParse = (data: unknown): T | unknown => (parse ? parse(data) : data);
+
   const useCache = options.ttlSeconds > 0;
   if (!useCache) {
     const data = await fetchJsonOnce(url, timeoutMs, options.headers);
-    return options.parse ? options.parse(data) : data;
+    return applyParse(data);
   }
 
   const key = options.cacheKey ?? url;
   const cached = responseCache.get(key, Date.now());
   if (cached.hit) {
-    return cached.value;
-  }
-
-  const existing = inFlightRequests.get(key);
-  if (existing !== undefined) {
-    return existing;
+    return applyParse(cached.value);
   }
 
   const generation = cacheGeneration;
-  const requestPromise = fetchJsonOnce(url, timeoutMs, options.headers).then((data) => {
-    const parsed = options.parse ? options.parse(data) : data;
-    if (generation === cacheGeneration) {
-      responseCache.set(key, parsed, options.ttlSeconds * 1000, Date.now());
-    }
-    return parsed;
-  });
+  let requestPromise = inFlightRequests.get(key);
+  let ownsInFlight = false;
 
-  inFlightRequests.set(key, requestPromise);
+  if (requestPromise === undefined) {
+    requestPromise = fetchJsonOnce(url, timeoutMs, options.headers);
+    inFlightRequests.set(key, requestPromise);
+    ownsInFlight = true;
+  }
 
   try {
-    return await requestPromise;
+    const rawData = await requestPromise;
+    const parsed = applyParse(rawData);
+    if (generation === cacheGeneration) {
+      responseCache.set(key, rawData, options.ttlSeconds * 1000, Date.now());
+    }
+    return parsed;
   } finally {
-    if (inFlightRequests.get(key) === requestPromise) {
+    if (ownsInFlight && inFlightRequests.get(key) === requestPromise) {
       inFlightRequests.delete(key);
     }
   }

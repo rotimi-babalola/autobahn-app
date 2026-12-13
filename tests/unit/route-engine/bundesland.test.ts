@@ -17,6 +17,7 @@ import {
   resolveBundeslandByPostcode,
   resolveBundeslandCode,
   resolveBundeslandForPoint,
+  resolveCityStateCode,
 } from "@/modules/route-engine/bundesland";
 import openPlz60311Fixture from "../../fixtures/openplz/localities-60311.json";
 import reverseBayernFixture from "../../fixtures/photon/reverse-bayern.json";
@@ -186,6 +187,12 @@ describe("resolveBundeslandCode", () => {
     expect(resolveBundeslandCode("Niedersachsen", "Bremen")).toBe("NI");
     expect(resolveBundeslandCode(undefined, "München")).toBeUndefined();
     expect(resolveBundeslandCode(undefined, "Brandenburg")).toBeUndefined();
+
+    expect(resolveCityStateCode("Berlin")).toBe("BE");
+    expect(resolveCityStateCode("Freie und Hansestadt Hamburg")).toBe("HH");
+    expect(resolveCityStateCode("Bremerhaven")).toBe("HB");
+    expect(resolveCityStateCode("München")).toBeUndefined();
+    expect(resolveCityStateCode(null)).toBeUndefined();
   });
 
   it("returns undefined safely for blank, nullish, prototype, unknown, and foreign values", () => {
@@ -227,11 +234,13 @@ describe("resolveBundeslandByPostcode", () => {
     vi.unstubAllGlobals();
   });
 
-  it("queries openplzapi.org for valid 5-digit German postcodes, maps federal state name and AGS keys, and caches hits", async () => {
+  it("queries openplzapi.org for valid 5-digit German postcodes, maps federal state name and AGS keys (including nullable JSON fields), and caches hits", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse(openPlz60311Fixture))
-      .mockResolvedValueOnce(jsonResponse([{ federalState: { key: "16" } }]));
+      .mockResolvedValueOnce(
+        jsonResponse([{ federalState: null }, { federalState: { key: "16", name: null } }]),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     const hessen = await resolveBundeslandByPostcode(" 60311 ");
@@ -361,10 +370,60 @@ describe("resolveBundeslandForPoint", () => {
     );
   });
 
-  it("ignores explicitly non-German features and short-circuits invalid coordinates with zero fetch calls", async () => {
+  it("ignores foreign features (by countrycode or country), skips OpenPLZ when country is unknown, allows German country name fallback, tolerates null properties, and short-circuits invalid coordinates", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse(reverseForeignAustriaFixture));
+      .mockResolvedValueOnce(jsonResponse(reverseForeignAustriaFixture))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [7.7521, 48.5734] },
+              properties: {
+                name: "Strasbourg",
+                postcode: "67000",
+                country: "France",
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [7.7521, 48.5834] },
+              properties: {
+                name: "Unknown Border Point",
+                postcode: "67000",
+                housenumber: null,
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [8.6821, 50.1109] },
+              properties: {
+                name: "Römerberg",
+                postcode: "60311",
+                street: null,
+                country: "Deutschland",
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(openPlz60311Fixture));
     vi.stubGlobal("fetch", fetchMock);
 
     expect(await resolveBundeslandForPoint({ lat: Number.NaN, lon: 11.5 })).toBeUndefined();
@@ -373,7 +432,10 @@ describe("resolveBundeslandForPoint", () => {
     expect(fetchMock).not.toHaveBeenCalled();
 
     expect(await resolveBundeslandForPoint({ lat: 47.8095, lon: 13.055 })).toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await resolveBundeslandForPoint({ lat: 48.5734, lon: 7.7521 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 48.5834, lon: 7.7521 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 50.1109, lon: 8.6821 })).toBe("HE");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
   it("degrades safely to undefined on empty responses, HTTP errors, schema violations, and 8s timeouts without caching failures", async () => {
