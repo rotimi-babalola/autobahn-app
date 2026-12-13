@@ -2,14 +2,9 @@ import { z } from "zod";
 import { getServerEnv } from "@/lib/env";
 import { preparePolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache, UpstreamHttpError } from "@/lib/http";
-import { extractAutobahnIdsFromRefs, parseDepartureIso, type ParsedDeparture } from "./corridor";
-import {
-  isRouteEngineError,
-  RouteEngineError,
-  type GeoPoint,
-  type RouteContext,
-  type RouteWaypoint,
-} from "./types";
+import { extractAutobahnIdsFromRefs, parseDepartureIso } from "./corridor";
+import { isRouteEngineError, RouteEngineError, type GeoPoint, type RouteContext } from "./types";
+import { resolveWaypointStates, sampleRouteWaypoints } from "./waypoints";
 
 const OSRM_CACHE_TTL_SECONDS = 300;
 const GEOMETRY_SIMPLIFY_TOLERANCE_KM = 0.1;
@@ -49,7 +44,7 @@ const OsrmResponseEnvelopeSchema = z.object({
 
 const OsrmRoutesArraySchema = z.array(OsrmRouteSchema);
 
-export type OsrmRoute = z.infer<typeof OsrmRouteSchema>;
+type OsrmRoute = z.infer<typeof OsrmRouteSchema>;
 
 function isValidGeoPoint(point: GeoPoint): boolean {
   return (
@@ -163,32 +158,6 @@ function extractRouteAutobahnIds(route: OsrmRoute): string[] {
   return extractAutobahnIdsFromRefs(refs);
 }
 
-function buildBaselineWaypoints(
-  fullPoints: readonly GeoPoint[],
-  distanceKm: number,
-  departure: ParsedDeparture,
-  durationSeconds: number,
-): RouteWaypoint[] {
-  const startPoint = fullPoints[0];
-  const endPoint = fullPoints[fullPoints.length - 1];
-  const arrivalIsoUtc = new Date(
-    departure.epochMs + Math.round(durationSeconds * 1000),
-  ).toISOString();
-
-  return [
-    {
-      point: startPoint,
-      distanceFromStartKm: 0,
-      etaIso: departure.isoUtc,
-    },
-    {
-      point: endPoint,
-      distanceFromStartKm: distanceKm,
-      etaIso: arrivalIsoUtc,
-    },
-  ];
-}
-
 export async function buildTripRoute(
   origin: GeoPoint,
   destination: GeoPoint,
@@ -234,7 +203,8 @@ export async function buildTripRoute(
   const durationMinutes = Math.round(route.duration / 60);
   const geometry = simplifyPolyline(fullPoints, GEOMETRY_SIMPLIFY_TOLERANCE_KM);
   const autobahnIds = extractRouteAutobahnIds(route);
-  const waypoints = buildBaselineWaypoints(fullPoints, distanceKm, departure, route.duration);
+  const rawWaypoints = sampleRouteWaypoints(route, fullPoints, distanceKm, departure);
+  const { enrichedWaypoints, statesCrossed } = await resolveWaypointStates(rawWaypoints);
 
   return {
     mode: "trip",
@@ -243,7 +213,7 @@ export async function buildTripRoute(
     durationMinutes,
     geometry,
     autobahnIds,
-    waypoints,
-    statesCrossed: [],
+    waypoints: enrichedWaypoints,
+    statesCrossed,
   };
 }
