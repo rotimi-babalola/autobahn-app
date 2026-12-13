@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.5753822, 48.1371079]
+      },
+      "properties": {
+        "name": "Marienplatz",
+        "postcode": "80331",
+        "city": "München",
+        "state": "Bayern",
+        "country": "Deutschland",
+        "countrycode": "DE"
+      }
+    }
+  ]
+}

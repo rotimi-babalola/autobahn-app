@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BundeslandCode as DomainBundeslandCode } from "@/lib/domain";
 import type { GeoPoint as LibGeoPoint } from "@/lib/geo";
+import { clearHttpCache } from "@/lib/http";
 import {
   isRouteEngineError,
   RouteEngineError,
@@ -12,7 +13,18 @@ import {
   type RouteEngineErrorCode,
   type RouteWaypoint,
 } from "@/modules/route-engine/types";
-import { resolveBundeslandCode } from "@/modules/route-engine/bundesland";
+import {
+  resolveBundeslandByPostcode,
+  resolveBundeslandCode,
+  resolveBundeslandForPoint,
+} from "@/modules/route-engine/bundesland";
+import openPlz60311Fixture from "../../fixtures/openplz/localities-60311.json";
+import reverseBayernFixture from "../../fixtures/photon/reverse-bayern.json";
+import reverseBerlinCityStateFixture from "../../fixtures/photon/reverse-berlin-city-state.json";
+import reverseForeignAustriaFixture from "../../fixtures/photon/reverse-foreign-austria.json";
+import reverseMissingStatePostcodeFixture from "../../fixtures/photon/reverse-missing-state-postcode.json";
+import searchEmptyFixture from "../../fixtures/photon/search-empty.json";
+import { createHangingFetch, jsonResponse } from "../helpers/http";
 
 describe("route-engine boundary contracts and RouteEngineError", () => {
   it("constructs typed RouteEngineError instances with code, message, and optional cause and discriminates them via isRouteEngineError", () => {
@@ -201,5 +213,191 @@ describe("resolveBundeslandCode", () => {
         `expected undefined for "${String(value)}"`,
       ).toBeUndefined();
     }
+  });
+});
+
+describe("resolveBundeslandByPostcode", () => {
+  beforeEach(() => {
+    clearHttpCache();
+  });
+
+  afterEach(() => {
+    clearHttpCache();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("queries openplzapi.org for valid 5-digit German postcodes, maps federal state name and AGS keys, and caches hits", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(openPlz60311Fixture))
+      .mockResolvedValueOnce(jsonResponse([{ federalState: { key: "16" } }]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const hessen = await resolveBundeslandByPostcode(" 60311 ");
+    const cachedHessen = await resolveBundeslandByPostcode("60311");
+    const thuringiaByKey = await resolveBundeslandByPostcode("99084");
+
+    expect(hessen).toBe("HE");
+    expect(cachedHessen).toBe("HE");
+    expect(thuringiaByKey).toBe("TH");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const firstUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(firstUrl.origin + firstUrl.pathname).toBe("https://openplzapi.org/de/Localities");
+    expect(firstUrl.searchParams.get("postalCode")).toBe("60311");
+  });
+
+  it("short-circuits invalid postcodes with zero fetch calls", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await resolveBundeslandByPostcode("")).toBeUndefined();
+    expect(await resolveBundeslandByPostcode("1234")).toBeUndefined();
+    expect(await resolveBundeslandByPostcode("123456")).toBeUndefined();
+    expect(await resolveBundeslandByPostcode("D-60311")).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("degrades safely to undefined on HTTP errors, schema violations, and 8s timeouts without caching failures", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("error", { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse({ notAnArray: true }))
+      .mockImplementationOnce(createHangingFetch())
+      .mockResolvedValueOnce(jsonResponse(openPlz60311Fixture));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await resolveBundeslandByPostcode("60311")).toBeUndefined();
+    expect(await resolveBundeslandByPostcode("60311")).toBeUndefined();
+
+    const pending = resolveBundeslandByPostcode("60311");
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await pending).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Failures were not cached, so recovery succeeds immediately
+    expect(await resolveBundeslandByPostcode("60311")).toBe("HE");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("resolveBundeslandForPoint", () => {
+  beforeEach(() => {
+    clearHttpCache();
+  });
+
+  afterEach(() => {
+    clearHttpCache();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("queries Photon /reverse and caches nearby coordinates by ~2-decimal rounded grid", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(reverseBayernFixture));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await resolveBundeslandForPoint({ lat: 48.1371, lon: 11.5754 });
+    const nearby = await resolveBundeslandForPoint({ lat: 48.1389, lon: 11.5762 });
+
+    expect(first).toBe("BY");
+    expect(nearby).toBe("BY");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const requestedUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(requestedUrl.origin + requestedUrl.pathname).toBe("https://photon.komoot.io/reverse");
+    expect(requestedUrl.searchParams.get("lat")).toBe("48.1371");
+    expect(requestedUrl.searchParams.get("lon")).toBe("11.5754");
+    expect(requestedUrl.searchParams.get("lang")).toBe("de");
+  });
+
+  it("resolves city-states directly from Photon /reverse city or name hints without calling openplzapi.org", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(reverseBerlinCityStateFixture))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [13.4, 52.53] },
+              properties: {
+                name: "Berlin",
+                city: "Mitte",
+                countrycode: "DE",
+              },
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const state = await resolveBundeslandForPoint({ lat: 52.517, lon: 13.3889 });
+    const stateFromName = await resolveBundeslandForPoint({ lat: 52.53, lon: 13.4 });
+
+    expect(state).toBe("BE");
+    expect(stateFromName).toBe("BE");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to openplzapi.org when Photon /reverse omits state but provides a 5-digit German postcode", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(reverseMissingStatePostcodeFixture))
+      .mockResolvedValueOnce(jsonResponse(openPlz60311Fixture));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const state = await resolveBundeslandForPoint({ lat: 50.1109, lon: 8.6821 });
+
+    expect(state).toBe("HE");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("https://photon.komoot.io/reverse");
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain(
+      "https://openplzapi.org/de/Localities?postalCode=60311",
+    );
+  });
+
+  it("ignores explicitly non-German features and short-circuits invalid coordinates with zero fetch calls", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(reverseForeignAustriaFixture));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await resolveBundeslandForPoint({ lat: Number.NaN, lon: 11.5 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 95, lon: 11.5 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 48.1, lon: -190 })).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    expect(await resolveBundeslandForPoint({ lat: 47.8095, lon: 13.055 })).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("degrades safely to undefined on empty responses, HTTP errors, schema violations, and 8s timeouts without caching failures", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(searchEmptyFixture))
+      .mockResolvedValueOnce(new Response("Upstream down", { status: 502 }))
+      .mockResolvedValueOnce(jsonResponse({ type: "FeatureCollection", features: "bad" }))
+      .mockImplementationOnce(createHangingFetch())
+      .mockResolvedValueOnce(jsonResponse(reverseBayernFixture));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await resolveBundeslandForPoint({ lat: 54.0, lon: 10.0 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 })).toBeUndefined();
+
+    const pending = resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 });
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await pending).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Failures were not cached, so recovery succeeds on retry
+    expect(await resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 })).toBe("BY");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });
