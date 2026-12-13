@@ -405,4 +405,33 @@ describe("fetchJsonWithCache", () => {
     expect(thirdCallHeaders.get("accept")).toBe("application/geo+json");
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("parses and caches validated responses via options.parse, skips caching on parse errors, and runs parse even when ttlSeconds <= 0", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ invalid: true }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ invalid: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const parseOk = (data: unknown): { ok: boolean } => {
+      if (typeof data !== "object" || data === null || !("ok" in data)) {
+        throw new Error("Invalid payload shape");
+      }
+      return { ok: Boolean((data as { ok: unknown }).ok) };
+    };
+
+    const url = "https://photon.komoot.io/api/?q=Muenchen";
+    await expect(fetchJsonWithCache(url, { ttlSeconds: 600, parse: parseOk })).rejects.toThrow(
+      "Invalid payload shape",
+    );
+
+    const recovered = await fetchJsonWithCache(url, { ttlSeconds: 600, parse: parseOk });
+    expect(recovered).toEqual({ ok: true });
+
+    await expect(fetchJsonWithCache(url, { ttlSeconds: 0, parse: parseOk })).rejects.toThrow(
+      "Invalid payload shape",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

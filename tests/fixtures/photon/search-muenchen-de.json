@@ -1,0 +1,44 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.5753822, 48.1371079]
+      },
+      "properties": {
+        "osm_id": 62428,
+        "osm_type": "R",
+        "osm_key": "place",
+        "osm_value": "city",
+        "type": "city",
+        "name": "München",
+        "state": "Bayern",
+        "country": "Deutschland",
+        "countrycode": "DE"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.57549, 48.13743]
+      },
+      "properties": {
+        "osm_id": 123456,
+        "osm_type": "N",
+        "osm_key": "place",
+        "osm_value": "square",
+        "name": "Marienplatz",
+        "street": "Marienplatz",
+        "housenumber": "1",
+        "postcode": "80331",
+        "city": "München",
+        "state": "Bayern",
+        "country": "Deutschland",
+        "countrycode": "DE"
+      }
+    }
+  ]
+}

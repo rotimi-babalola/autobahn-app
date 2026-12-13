@@ -20,11 +20,12 @@ const URL_USERINFO_REGEX = /(https?:\/\/)([^/\s@]+)@/gi;
 
 export type UpstreamErrorKind = "timeout" | "http" | "parse" | "network";
 
-export interface FetchJsonWithCacheOptions {
+export interface FetchJsonWithCacheOptions<T = unknown> {
   ttlSeconds: number;
   timeoutMs?: number;
   cacheKey?: string;
   headers?: HeadersInit;
+  parse?: (data: unknown) => T;
 }
 
 function redactSensitiveText(text: string): string {
@@ -235,10 +236,18 @@ async function fetchJsonOnce(
   }
 }
 
+export async function fetchJsonWithCache<T>(
+  url: string,
+  options: FetchJsonWithCacheOptions<T> & { parse: (data: unknown) => T },
+): Promise<T>;
 export async function fetchJsonWithCache(
   url: string,
-  options: FetchJsonWithCacheOptions,
-): Promise<unknown> {
+  options: FetchJsonWithCacheOptions<unknown>,
+): Promise<unknown>;
+export async function fetchJsonWithCache<T = unknown>(
+  url: string,
+  options: FetchJsonWithCacheOptions<T>,
+): Promise<T | unknown> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
     throw new RangeError(
@@ -248,7 +257,8 @@ export async function fetchJsonWithCache(
 
   const useCache = options.ttlSeconds > 0;
   if (!useCache) {
-    return fetchJsonOnce(url, timeoutMs, options.headers);
+    const data = await fetchJsonOnce(url, timeoutMs, options.headers);
+    return options.parse ? options.parse(data) : data;
   }
 
   const key = options.cacheKey ?? url;
@@ -264,10 +274,11 @@ export async function fetchJsonWithCache(
 
   const generation = cacheGeneration;
   const requestPromise = fetchJsonOnce(url, timeoutMs, options.headers).then((data) => {
+    const parsed = options.parse ? options.parse(data) : data;
     if (generation === cacheGeneration) {
-      responseCache.set(key, data, options.ttlSeconds * 1000, Date.now());
+      responseCache.set(key, parsed, options.ttlSeconds * 1000, Date.now());
     }
-    return data;
+    return parsed;
   });
 
   inFlightRequests.set(key, requestPromise);
