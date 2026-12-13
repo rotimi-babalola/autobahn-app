@@ -1,7 +1,7 @@
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
-import { resolveBundeslandCode } from "./bundesland";
+import { resolveBundeslandCode, resolveCityStateCode } from "./bundesland";
 import {
-  isGermanPhotonFeature,
+  classifyPhotonCountry,
   photonCoordinatesToGeoPoint,
   PhotonFeatureCollectionSchema,
   type PhotonFeature,
@@ -11,12 +11,14 @@ import { RouteEngineError, type GeocodeLanguage, type PlaceSuggestion } from "./
 const PHOTON_SEARCH_URL = "https://photon.komoot.io/api/";
 const GERMANY_BBOX = "5.86,47.27,15.04,55.06";
 const MAX_SEARCH_RESULTS = 6;
+const MAX_QUERY_LENGTH = 200;
 const GEOCODE_CACHE_TTL_SECONDS = 600;
 
 const SETTLEMENT_TYPES = new Set(["city", "town", "village", "municipality"]);
+const CITY_STATE_FALLBACK_TYPES = new Set([...SETTLEMENT_TYPES, "state"]);
 
-function normalizeToken(value: string): string {
-  return value.trim().toLowerCase();
+function sameText(a: string | undefined, b: string | undefined): boolean {
+  return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 }
 
 function deriveCity(properties: PhotonFeature["properties"]): string | undefined {
@@ -26,14 +28,23 @@ function deriveCity(properties: PhotonFeature["properties"]): string | undefined
   if (properties.locality) {
     return properties.locality;
   }
-  if (properties.name) {
-    if (properties.type && SETTLEMENT_TYPES.has(properties.type.toLowerCase())) {
-      return properties.name;
-    }
-    if (resolveBundeslandCode(undefined, properties.name) !== undefined) {
+  if (!properties.name) {
+    return undefined;
+  }
+
+  const type = properties.type?.toLowerCase();
+  if (type && SETTLEMENT_TYPES.has(type)) {
+    return properties.name;
+  }
+
+  if (type === undefined || CITY_STATE_FALLBACK_TYPES.has(type)) {
+    const cityState = resolveCityStateCode(properties.name);
+    const explicitState = resolveBundeslandCode(properties.state);
+    if (cityState !== undefined && (explicitState === undefined || explicitState === cityState)) {
       return properties.name;
     }
   }
+
   return undefined;
 }
 
@@ -42,53 +53,31 @@ function formatSuggestionLabel(
   city: string | undefined,
 ): string | undefined {
   const streetLine = properties.street
-    ? properties.housenumber
-      ? `${properties.street} ${properties.housenumber}`
-      : properties.street
+    ? [properties.street, properties.housenumber].filter(Boolean).join(" ")
     : undefined;
 
-  const cityLine =
-    properties.postcode && city ? `${properties.postcode} ${city}` : (city ?? properties.postcode);
+  const cityLine = [properties.postcode, city].filter(Boolean).join(" ") || undefined;
+
+  const candidates = [
+    !sameText(properties.name, properties.street) && !sameText(properties.name, city)
+      ? properties.name
+      : undefined,
+    streetLine,
+    cityLine,
+    !sameText(properties.state, city) ? properties.state : undefined,
+  ];
 
   const parts: string[] = [];
   const seen = new Set<string>();
-
-  const pushUnique = (part: string | undefined) => {
+  for (const part of candidates) {
     if (!part) {
-      return;
+      continue;
     }
-    const key = normalizeToken(part);
-    if (!key || seen.has(key)) {
-      return;
+    const key = part.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      parts.push(part);
     }
-    seen.add(key);
-    parts.push(part);
-  };
-
-  const nameMatchesStreet =
-    properties.name !== undefined &&
-    properties.street !== undefined &&
-    normalizeToken(properties.name) === normalizeToken(properties.street);
-
-  const nameMatchesCity =
-    properties.name !== undefined &&
-    city !== undefined &&
-    normalizeToken(properties.name) === normalizeToken(city);
-
-  if (properties.name && !nameMatchesStreet && !nameMatchesCity) {
-    pushUnique(properties.name);
-  }
-
-  pushUnique(streetLine);
-  pushUnique(cityLine);
-
-  const stateMatchesCity =
-    properties.state !== undefined &&
-    city !== undefined &&
-    normalizeToken(properties.state) === normalizeToken(city);
-
-  if (!stateMatchesCity) {
-    pushUnique(properties.state);
   }
 
   return parts.length > 0 ? parts.join(", ") : undefined;
@@ -128,8 +117,11 @@ export async function searchPlaces(
   lang: GeocodeLanguage,
 ): Promise<PlaceSuggestion[]> {
   const trimmedQuery = query.trim();
-  if (!trimmedQuery) {
-    throw new RouteEngineError("GEOCODE_EMPTY", "Geocode search query must not be empty.");
+  if (!trimmedQuery || trimmedQuery.length > MAX_QUERY_LENGTH) {
+    throw new RouteEngineError(
+      "GEOCODE_EMPTY",
+      `Geocode search query must be between 1 and ${MAX_QUERY_LENGTH} characters.`,
+    );
   }
 
   const params = new URLSearchParams({
@@ -157,7 +149,7 @@ export async function searchPlaces(
 
   const suggestions: PlaceSuggestion[] = [];
   for (const feature of collection.features) {
-    if (!isGermanPhotonFeature(feature)) {
+    if (classifyPhotonCountry(feature) === "foreign") {
       continue;
     }
     const suggestion = toPlaceSuggestion(feature);

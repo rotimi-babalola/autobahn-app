@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.6821267, 50.1109221]
+      },
+      "properties": {
+        "name": "Römerberg",
+        "postcode": "60311",
+        "city": "Frankfurt am Main",
+        "country": "Deutschland",
+        "countrycode": "DE"
+      }
+    }
+  ]
+}

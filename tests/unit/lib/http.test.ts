@@ -9,23 +9,7 @@ import {
   UpstreamParseError,
   UpstreamTimeoutError,
 } from "@/lib/http";
-
-function jsonResponse(body: unknown, init?: ResponseInit): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "content-type": "application/json" },
-    ...init,
-  });
-}
-
-function createHangingFetch(): typeof fetch {
-  return (_input, init) =>
-    new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => {
-        reject(new DOMException("Aborted", "AbortError"));
-      });
-    });
-}
+import { createHangingFetch, jsonResponse } from "../helpers/http";
 
 describe("fetchJsonWithCache", () => {
   beforeEach(() => {
@@ -406,12 +390,19 @@ describe("fetchJsonWithCache", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("parses and caches validated responses via options.parse, skips caching on parse errors, and runs parse even when ttlSeconds <= 0", async () => {
+  it("parses and caches validated responses via options.parse, skips caching on parse errors, serves isolated parser views on cache and in-flight hits, and runs parse when ttlSeconds <= 0", async () => {
+    let resolveConcurrent!: (response: Response) => void;
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ invalid: true }))
-      .mockResolvedValueOnce(jsonResponse({ ok: true }))
-      .mockResolvedValueOnce(jsonResponse({ invalid: true }));
+      .mockResolvedValueOnce(jsonResponse({ ok: true, count: 42 }))
+      .mockResolvedValueOnce(jsonResponse({ invalid: true }))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveConcurrent = resolve;
+          }),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     const parseOk = (data: unknown): { ok: boolean } => {
@@ -419,6 +410,23 @@ describe("fetchJsonWithCache", () => {
         throw new Error("Invalid payload shape");
       }
       return { ok: Boolean((data as { ok: unknown }).ok) };
+    };
+    const parseCount = (data: unknown): { count: number } => {
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("count" in data) ||
+        typeof (data as { count: unknown }).count !== "number"
+      ) {
+        throw new Error("Missing numeric count");
+      }
+      return { count: (data as { count: number }).count };
+    };
+    const parseStrict = (data: unknown): { requiredField: string } => {
+      if (typeof data !== "object" || data === null || !("requiredField" in data)) {
+        throw new Error("Missing requiredField");
+      }
+      return { requiredField: String((data as { requiredField: unknown }).requiredField) };
     };
 
     const url = "https://photon.komoot.io/api/?q=Muenchen";
@@ -429,9 +437,41 @@ describe("fetchJsonWithCache", () => {
     const recovered = await fetchJsonWithCache(url, { ttlSeconds: 600, parse: parseOk });
     expect(recovered).toEqual({ ok: true });
 
+    // Cache hit with same parser returns a fresh parsed value with zero extra fetches
+    recovered.ok = false;
+    const cachedHit = await fetchJsonWithCache(url, { ttlSeconds: 600, parse: parseOk });
+    expect(cachedHit).toEqual({ ok: true });
+
+    // Cache hit with a different parser validates against raw JSON instead of returning the first parser's stripped shape
+    const cachedCount = await fetchJsonWithCache(url, { ttlSeconds: 600, parse: parseCount });
+    expect(cachedCount).toEqual({ count: 42 });
+
+    // Cache hit with an incompatible parser fails validation instead of leaking a wrongly-typed cached value
+    await expect(fetchJsonWithCache(url, { ttlSeconds: 600, parse: parseStrict })).rejects.toThrow(
+      "Missing requiredField",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
     await expect(fetchJsonWithCache(url, { ttlSeconds: 0, parse: parseOk })).rejects.toThrow(
       "Invalid payload shape",
     );
     expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // Concurrent in-flight requests with distinct parsers share one fetch while each validates its own contract
+    const concurrentUrl = "https://photon.komoot.io/api/?q=Hamburg";
+    const reqOk = fetchJsonWithCache(concurrentUrl, { ttlSeconds: 600, parse: parseOk });
+    const reqCount = fetchJsonWithCache(concurrentUrl, { ttlSeconds: 600, parse: parseCount });
+    const reqStrict = fetchJsonWithCache(concurrentUrl, {
+      ttlSeconds: 600,
+      parse: parseStrict,
+    }).catch((e: unknown) => e);
+
+    resolveConcurrent(jsonResponse({ ok: true, count: 7 }));
+    const [resOk, resCount, errStrict] = await Promise.all([reqOk, reqCount, reqStrict]);
+    expect(resOk).toEqual({ ok: true });
+    expect(resCount).toEqual({ count: 7 });
+    expect(errStrict).toBeInstanceOf(Error);
+    expect((errStrict as Error).message).toBe("Missing requiredField");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

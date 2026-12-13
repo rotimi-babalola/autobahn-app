@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [13.3888599, 52.5170365]
+      },
+      "properties": {
+        "name": "Unter den Linden",
+        "postcode": "10117",
+        "city": "Berlin",
+        "country": "Deutschland",
+        "countrycode": "DE"
+      }
+    }
+  ]
+}

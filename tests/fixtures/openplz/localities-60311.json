@@ -1,0 +1,20 @@
+[
+  {
+    "postalCode": "60311",
+    "name": "Frankfurt am Main",
+    "municipality": {
+      "key": "06412000",
+      "name": "Frankfurt am Main, Stadt",
+      "type": "Kreisfreie Stadt"
+    },
+    "district": {
+      "key": "06412",
+      "name": "Frankfurt am Main",
+      "type": "Kreisfreie Stadt"
+    },
+    "federalState": {
+      "key": "06",
+      "name": "Hessen"
+    }
+  }
+]

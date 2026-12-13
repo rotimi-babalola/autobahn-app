@@ -174,7 +174,66 @@ describe("searchPlaces", () => {
     ]);
   });
 
-  it("throws GEOCODE_EMPTY without calling fetch on blank queries and when Photon returns no usable German features", async () => {
+  it("excludes foreign features identified only by country, tolerates nullable/unused upstream properties, and does not mislabel non-settlement city-state names as city", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [7.7521, 48.5734] },
+            properties: {
+              name: "Strasbourg",
+              postcode: "67000",
+              country: "France",
+            },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [11.57, 48.13] },
+            properties: {
+              type: "street",
+              name: "Berlin",
+              street: null,
+              housenumber: null,
+              postcode: null,
+              state: "Bayern",
+              district: 123,
+              county: null,
+              countrycode: "DE",
+            },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [11.58, 48.14] },
+            properties: {
+              name: "Hamburg",
+              state: "Bayern",
+              countrycode: "DE",
+            },
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Berlin", "de");
+
+    expect(results).toEqual([
+      {
+        label: "Berlin, Bayern",
+        state: "BY",
+        point: { lat: 48.13, lon: 11.57 },
+      },
+      {
+        label: "Hamburg, Bayern",
+        state: "BY",
+        point: { lat: 48.14, lon: 11.58 },
+      },
+    ]);
+  });
+
+  it("throws GEOCODE_EMPTY without calling fetch on blank or oversized queries and when Photon returns no usable German features", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse(searchEmptyFixture))
@@ -200,6 +259,10 @@ describe("searchPlaces", () => {
     const blankErr = await searchPlaces("   ", "de").catch((e: unknown) => e);
     expect(isRouteEngineError(blankErr)).toBe(true);
     expect((blankErr as RouteEngineError).code).toBe("GEOCODE_EMPTY");
+
+    const oversizedErr = await searchPlaces("a".repeat(201), "de").catch((e: unknown) => e);
+    expect(isRouteEngineError(oversizedErr)).toBe(true);
+    expect((oversizedErr as RouteEngineError).code).toBe("GEOCODE_EMPTY");
     expect(fetchMock).not.toHaveBeenCalled();
 
     const emptyErr = await searchPlaces("zzzzzznotaplace", "de").catch((e: unknown) => e);
