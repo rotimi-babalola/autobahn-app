@@ -1,0 +1,61 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.5753822, 48.1371079]
+      },
+      "properties": {
+        "name": "Munich",
+        "city": "Munich",
+        "state": "Bavaria",
+        "country": "Germany",
+        "countrycode": "DE"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [13.05501, 47.80949]
+      },
+      "properties": {
+        "name": "Salzburg",
+        "city": "Salzburg",
+        "state": "Salzburg",
+        "country": "Austria",
+        "countrycode": "AT"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [13.3888599, 52.5170365]
+      },
+      "properties": {
+        "name": "Berlin",
+        "city": "Berlin",
+        "postcode": "10117",
+        "country": "Germany",
+        "countrycode": "DE"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [9.993682, 53.551086]
+      },
+      "properties": {
+        "name": "Autohof Nord",
+        "postcode": "20095",
+        "state": "Unknown Region",
+        "country": "Germany",
+        "countrycode": "DE"
+      }
+    }
+  ]
+}
