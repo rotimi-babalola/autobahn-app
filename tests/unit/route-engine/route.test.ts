@@ -1,15 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { distancePointToPolylineKm } from "@/lib/geo";
 import { clearHttpCache, UpstreamHttpError, UpstreamTimeoutError } from "@/lib/http";
-import { buildCorridorRoute } from "@/modules/route-engine/corridor";
-import { buildTripRoute } from "@/modules/route-engine/osrm";
 import {
+  buildCorridorRoute,
+  buildTripRoute,
+  distancePointToPolylineKm,
   isRouteEngineError,
-  type RouteEngineError,
+  RouteEngineError,
+  searchPlaces,
+  type BundeslandCode,
+  type GeocodeLanguage,
+  type GeoPoint,
+  type PlaceSuggestion,
+  type RouteContext,
   type RouteEngineErrorCode,
-} from "@/modules/route-engine/types";
+  type RouteWaypoint,
+} from "@/modules/route-engine";
+import openPlz60311Fixture from "../../fixtures/openplz/localities-60311.json";
 import munichHamburgFixture from "../../fixtures/osrm/munich-hamburg-750km.json";
 import shortTripFixture from "../../fixtures/osrm/short-trip-20km.json";
+import reverseBayernFixture from "../../fixtures/photon/reverse-bayern.json";
+import reverseForeignAustriaFixture from "../../fixtures/photon/reverse-foreign-austria.json";
+import reverseMissingStatePostcodeFixture from "../../fixtures/photon/reverse-missing-state-postcode.json";
+import searchEmptyFixture from "../../fixtures/photon/search-empty.json";
+import searchMuenchenDeFixture from "../../fixtures/photon/search-muenchen-de.json";
 import { createHangingFetch, jsonResponse } from "../helpers/http";
 
 async function expectRouteEngineError(
@@ -25,6 +38,103 @@ async function expectRouteEngineError(
   expect(error.code, context).toBe(expectedCode);
   return error;
 }
+
+function photonReverseFeature(state: string, lat: number, lon: number, city?: string) {
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lon, lat] },
+        properties: {
+          name: city ?? state,
+          ...(city ? { city } : {}),
+          state,
+          countrycode: "DE",
+        },
+      },
+    ],
+  };
+}
+
+function resolveMunichHamburgReverseFixture(url: URL): Response {
+  const lat = Number(url.searchParams.get("lat"));
+  const lon = Number(url.searchParams.get("lon"));
+
+  if (lat < 50.0) {
+    return jsonResponse(photonReverseFeature("Bayern", lat, lon));
+  }
+  if (lat < 51.4) {
+    // Missing state with 5-digit German postcode exercises OpenPLZ fallback -> HE
+    return jsonResponse(reverseMissingStatePostcodeFixture);
+  }
+  if (lat < 53.45) {
+    return jsonResponse(photonReverseFeature("Niedersachsen", lat, lon));
+  }
+  return jsonResponse({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lon, lat] },
+        properties: {
+          name: "Hamburg",
+          city: "Hamburg",
+          countrycode: "DE",
+        },
+      },
+    ],
+  });
+}
+
+function getRequestUrl(input: Parameters<typeof fetch>[0]): URL {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  if (input instanceof URL) {
+    return input;
+  }
+  return new URL(input.url);
+}
+
+describe("route-engine public barrel contract", () => {
+  beforeEach(() => {
+    clearHttpCache();
+  });
+
+  afterEach(() => {
+    clearHttpCache();
+    vi.unstubAllGlobals();
+  });
+
+  it("exports searchPlaces, buildTripRoute, buildCorridorRoute, distancePointToPolylineKm, error helpers, and boundary types", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(searchMuenchenDeFixture));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const lang: GeocodeLanguage = "de";
+    const places: PlaceSuggestion[] = await searchPlaces("München", lang);
+    expect(places[0]?.state).toBe("BY");
+
+    const point: GeoPoint = { lat: 48.1371, lon: 11.5754 };
+    const distanceKm = distancePointToPolylineKm(point, [
+      { lat: 48.1371, lon: 11.5754 },
+      { lat: 48.299, lon: 11.642 },
+    ]);
+    expect(distanceKm).toBeCloseTo(0, 6);
+
+    const code: RouteEngineErrorCode = "ROUTE_NOT_FOUND";
+    const err = new RouteEngineError(code, "test");
+    expect(isRouteEngineError(err)).toBe(true);
+
+    const corridor: RouteContext = await buildCorridorRoute("A9", "2026-06-01T08:00:00.000Z");
+    const states: BundeslandCode[] = corridor.statesCrossed;
+    const waypoints: RouteWaypoint[] = corridor.waypoints;
+    expect(states).toEqual([]);
+    expect(waypoints).toEqual([]);
+  });
+});
 
 describe("buildCorridorRoute", () => {
   afterEach(() => {
@@ -118,11 +228,17 @@ describe("buildTripRoute", () => {
     vi.unstubAllGlobals();
   });
 
-  it("queries OSRM with longitude-first coordinates, extracts ordered Autobahn IDs, simplifies geometry, and returns normalized trip RouteContext", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse(shortTripFixture))
-      .mockResolvedValueOnce(jsonResponse(munichHamburgFixture));
+  it("queries OSRM for a short ~20 km trip with 2 waypoints, monotonic UTC etaIso, simplified geometry, and resolved Bundesland", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.startsWith("/route/v1/driving/")) {
+        return jsonResponse(shortTripFixture);
+      }
+      if (url.origin === "https://photon.komoot.io" && url.pathname === "/reverse") {
+        return jsonResponse(reverseBayernFixture);
+      }
+      throw new Error(`Unexpected fetch URL: ${url.toString()}`);
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const shortRoute = await buildTripRoute(
@@ -131,13 +247,15 @@ describe("buildTripRoute", () => {
       "2026-06-01T10:00:00+02:00",
     );
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const requestedUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
-    expect(requestedUrl.origin).toBe("https://router.project-osrm.org");
-    expect(requestedUrl.pathname).toBe("/route/v1/driving/11.5754,48.1371;11.642,48.299");
-    expect(requestedUrl.searchParams.get("overview")).toBe("full");
-    expect(requestedUrl.searchParams.get("geometries")).toBe("geojson");
-    expect(requestedUrl.searchParams.get("steps")).toBe("true");
+    const osrmCalls = fetchMock.mock.calls
+      .map(([input]) => getRequestUrl(input))
+      .filter((url) => url.pathname.startsWith("/route/v1/driving/"));
+    expect(osrmCalls).toHaveLength(1);
+    expect(osrmCalls[0]?.origin).toBe("https://router.project-osrm.org");
+    expect(osrmCalls[0]?.pathname).toBe("/route/v1/driving/11.5754,48.1371;11.642,48.299");
+    expect(osrmCalls[0]?.searchParams.get("overview")).toBe("full");
+    expect(osrmCalls[0]?.searchParams.get("geometries")).toBe("geojson");
+    expect(osrmCalls[0]?.searchParams.get("steps")).toBe("true");
 
     expect(shortRoute.mode).toBe("trip");
     expect(shortRoute.departureIso).toBe("2026-06-01T08:00:00.000Z");
@@ -158,16 +276,39 @@ describe("buildTripRoute", () => {
         0.15,
       );
     }
-    expect(shortRoute.waypoints[0]).toMatchObject({
-      point: { lat: 48.1371, lon: 11.5754 },
-      distanceFromStartKm: 0,
-      etaIso: "2026-06-01T08:00:00.000Z",
+
+    expect(shortRoute.waypoints).toEqual([
+      {
+        point: { lat: 48.1371, lon: 11.5754 },
+        distanceFromStartKm: 0,
+        etaIso: "2026-06-01T08:00:00.000Z",
+        state: "BY",
+      },
+      {
+        point: { lat: 48.299, lon: 11.642 },
+        distanceFromStartKm: 20.4,
+        etaIso: "2026-06-01T08:19:00.000Z",
+        state: "BY",
+      },
+    ]);
+    expect(shortRoute.statesCrossed).toEqual(["BY"]);
+  });
+
+  it("samples 12 bounded ~50 km waypoints with monotonic step-derived UTC etaIso, simplified geometry, and multi-state statesCrossed (including OpenPLZ fallback) for a ~750 km Munich-Hamburg trip", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.startsWith("/route/v1/driving/")) {
+        return jsonResponse(munichHamburgFixture);
+      }
+      if (url.origin === "https://photon.komoot.io" && url.pathname === "/reverse") {
+        return resolveMunichHamburgReverseFixture(url);
+      }
+      if (url.origin === "https://openplzapi.org" && url.pathname === "/de/Localities") {
+        return jsonResponse(openPlz60311Fixture);
+      }
+      throw new Error(`Unexpected fetch URL: ${url.toString()}`);
     });
-    expect(shortRoute.waypoints[shortRoute.waypoints.length - 1]).toMatchObject({
-      point: { lat: 48.299, lon: 11.642 },
-      distanceFromStartKm: 20.4,
-      etaIso: "2026-06-01T08:19:00.000Z",
-    });
+    vi.stubGlobal("fetch", fetchMock);
 
     const longRoute = await buildTripRoute(
       munichOrigin,
@@ -190,17 +331,187 @@ describe("buildTripRoute", () => {
     for (const [lon, lat] of munichHamburgFixture.routes[0].geometry.coordinates) {
       expect(distancePointToPolylineKm({ lat, lon }, longRoute.geometry)).toBeLessThanOrEqual(0.15);
     }
-    expect(longRoute.waypoints[0]?.etaIso).toBe("2026-06-01T08:00:00.000Z");
-    expect(longRoute.waypoints[longRoute.waypoints.length - 1]?.etaIso).toBe(
-      "2026-06-01T15:12:00.000Z",
+
+    expect(longRoute.waypoints).toHaveLength(12);
+    expect(longRoute.waypoints[0]).toMatchObject({
+      point: { lat: 48.1371, lon: 11.5754 },
+      distanceFromStartKm: 0,
+      etaIso: "2026-06-01T08:00:00.000Z",
+      state: "BY",
+    });
+    expect(longRoute.waypoints[11]).toMatchObject({
+      point: { lat: 53.5511, lon: 9.9937 },
+      distanceFromStartKm: 756.4,
+      etaIso: "2026-06-01T15:12:00.000Z",
+      state: "HH",
+    });
+
+    const fullPolyline: GeoPoint[] = munichHamburgFixture.routes[0].geometry.coordinates.map(
+      ([lon, lat]) => ({ lat, lon }),
     );
+    for (let i = 0; i < longRoute.waypoints.length; i += 1) {
+      const wp = longRoute.waypoints[i];
+      expect(wp.etaIso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      expect(distancePointToPolylineKm(wp.point, fullPolyline)).toBeLessThanOrEqual(0.5);
+      if (i > 0) {
+        const prev = longRoute.waypoints[i - 1];
+        expect(wp.distanceFromStartKm).toBeGreaterThan(prev.distanceFromStartKm);
+        expect(Date.parse(wp.etaIso)).toBeGreaterThanOrEqual(Date.parse(prev.etaIso));
+      }
+    }
+
+    expect(longRoute.statesCrossed).toEqual(["BY", "HE", "NI", "HH"]);
+  });
+
+  it("derives intermediate waypoint ETAs from OSRM step durations rather than uniform speed and falls back proportionally when steps are empty", async () => {
+    const nonUniformRoute = {
+      code: "Ok",
+      routes: [
+        {
+          distance: 100000,
+          duration: 5400, // 90 min total: first 50 km takes 60 min (3600s), second 50 km takes 30 min (1800s)
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [10.0, 50.0],
+              [10.0, 50.45],
+              [10.0, 50.9],
+            ],
+          },
+          legs: [
+            {
+              steps: [
+                { distance: 50000, duration: 3600, ref: "B 2" },
+                { distance: 50000, duration: 1800, ref: "A 7" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const steplessRoute = {
+      code: "Ok",
+      routes: [
+        {
+          distance: 100000,
+          duration: 3600,
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [10.5, 50.0],
+              [10.5, 50.9],
+            ],
+          },
+          legs: [],
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.includes("10,50;10,50.9")) {
+        return jsonResponse(nonUniformRoute);
+      }
+      if (url.pathname.includes("10.5,50;10.5,50.9")) {
+        return jsonResponse(steplessRoute);
+      }
+      return jsonResponse(searchEmptyFixture);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const routeWithSteps = await buildTripRoute(
+      { lat: 50.0, lon: 10.0 },
+      { lat: 50.9, lon: 10.0 },
+      "2026-06-01T08:00:00.000Z",
+    );
+    expect(routeWithSteps.waypoints).toHaveLength(3);
+    expect(routeWithSteps.waypoints[1]?.distanceFromStartKm).toBe(50);
+    // 60 minutes into the 90-minute trip (not 45 minutes from uniform speed)
+    expect(routeWithSteps.waypoints[1]?.etaIso).toBe("2026-06-01T09:00:00.000Z");
+    expect(routeWithSteps.waypoints[2]?.etaIso).toBe("2026-06-01T09:30:00.000Z");
+
+    const routeWithoutSteps = await buildTripRoute(
+      { lat: 50.0, lon: 10.5 },
+      { lat: 50.9, lon: 10.5 },
+      "2026-06-01T08:00:00.000Z",
+    );
+    expect(routeWithoutSteps.waypoints).toHaveLength(3);
+    expect(routeWithoutSteps.waypoints[1]?.etaIso).toBe("2026-06-01T08:30:00.000Z");
+    expect(routeWithoutSteps.waypoints[2]?.etaIso).toBe("2026-06-01T09:00:00.000Z");
+  });
+
+  it("tolerates partial, total, and timed-out waypoint Bundesland reverse-geocoding failures without failing the route", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.startsWith("/route/v1/driving/")) {
+        return jsonResponse(munichHamburgFixture);
+      }
+      if (url.origin === "https://photon.komoot.io" && url.pathname === "/reverse") {
+        const lat = Number(url.searchParams.get("lat"));
+        if (lat < 49.0) {
+          return jsonResponse(reverseBayernFixture);
+        }
+        if (lat < 51.4) {
+          return new Response("Upstream error", { status: 502 });
+        }
+        if (lat < 52.5) {
+          return jsonResponse(reverseForeignAustriaFixture);
+        }
+        return resolveMunichHamburgReverseFixture(url);
+      }
+      throw new Error(`Unexpected fetch URL: ${url.toString()}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const partialStatesRoute = await buildTripRoute(
+      munichOrigin,
+      hamburgDestination,
+      "2026-06-01T08:00:00.000Z",
+    );
+    expect(partialStatesRoute.geometry.length).toBeGreaterThanOrEqual(2);
+    expect(partialStatesRoute.autobahnIds).toEqual(["A9", "A3", "A7", "A255"]);
+    expect(partialStatesRoute.waypoints).toHaveLength(12);
+    expect(partialStatesRoute.statesCrossed).toEqual(["BY", "NI", "HH"]);
+    expect(partialStatesRoute.waypoints.some((wp) => wp.state === undefined)).toBe(true);
+
+    clearHttpCache();
+    vi.useFakeTimers();
+    const hangingFetch = createHangingFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>((input, init) => {
+        const url = getRequestUrl(input);
+        if (url.pathname.startsWith("/route/v1/driving/")) {
+          return Promise.resolve(jsonResponse(shortTripFixture));
+        }
+        return hangingFetch(input, init);
+      }),
+    );
+
+    const pendingTimeoutRoute = buildTripRoute(
+      munichOrigin,
+      echingDestination,
+      "2026-06-01T08:00:00.000Z",
+    );
+    await vi.advanceTimersByTimeAsync(8_000);
+    const timedOutStatesRoute = await pendingTimeoutRoute;
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(timedOutStatesRoute.distanceKm).toBe(20.4);
+    expect(timedOutStatesRoute.autobahnIds).toEqual(["A9"]);
+    expect(timedOutStatesRoute.geometry.length).toBeGreaterThanOrEqual(2);
+    expect(timedOutStatesRoute.waypoints).toHaveLength(2);
+    expect(timedOutStatesRoute.waypoints[0]?.state).toBeUndefined();
+    expect(timedOutStatesRoute.waypoints[1]?.state).toBeUndefined();
+    expect(timedOutStatesRoute.statesCrossed).toEqual([]);
   });
 
   it("extracts ordered deduplicated Autobahn IDs across multi-ref, lowercase, 3-digit, and non-Autobahn steps", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.includes("13.3889,52.517")) {
+        return jsonResponse({
           code: "Ok",
           routes: [
             {
@@ -228,10 +539,10 @@ describe("buildTripRoute", () => {
               ],
             },
           ],
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
+        });
+      }
+      if (url.pathname.includes("11.57,48.13")) {
+        return jsonResponse({
           code: "Ok",
           routes: [
             {
@@ -254,8 +565,10 @@ describe("buildTripRoute", () => {
               ],
             },
           ],
-        }),
-      );
+        });
+      }
+      return jsonResponse(searchEmptyFixture);
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const multiAutobahn = await buildTripRoute(
@@ -275,7 +588,15 @@ describe("buildTripRoute", () => {
 
   it("honors OSRM_BASE_URL env override and caches OSRM responses independent of departureIso", async () => {
     vi.stubEnv("OSRM_BASE_URL", "https://osrm.internal.example/v1/");
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(shortTripFixture));
+    let osrmFetchCount = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.origin === "https://osrm.internal.example") {
+        osrmFetchCount += 1;
+        return jsonResponse(shortTripFixture);
+      }
+      return jsonResponse(reverseBayernFixture);
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const morning = await buildTripRoute(
@@ -289,7 +610,7 @@ describe("buildTripRoute", () => {
       "2026-06-01T14:00:00.000Z",
     );
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(osrmFetchCount).toBe(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(
       /^https:\/\/osrm\.internal\.example\/v1\/route\/v1\/driving\//,
     );
@@ -304,26 +625,35 @@ describe("buildTripRoute", () => {
   });
 
   it("rejects invalid coordinates, invalid departureIso, and OSRM no-route responses (including routes: null) with ROUTE_NOT_FOUND without caching failures", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({ code: "NoRoute", routes: null }))
-      .mockResolvedValueOnce(jsonResponse({ code: "NoSegment", message: "No segment found" }))
-      .mockResolvedValueOnce(jsonResponse({ code: "Ok", routes: [] }))
-      .mockResolvedValueOnce(
-        jsonResponse({
-          code: "Ok",
-          routes: [
-            {
-              distance: 0,
-              duration: 0,
-              geometry: { type: "LineString", coordinates: [[11.5754, 48.1371]] },
-              legs: [],
-            },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "NoRoute" }), { status: 400 }))
-      .mockResolvedValueOnce(jsonResponse(shortTripFixture));
+    const osrmResponses: Response[] = [
+      jsonResponse({ code: "NoRoute", routes: null }),
+      jsonResponse({ code: "NoSegment", message: "No segment found" }),
+      jsonResponse({ code: "Ok", routes: [] }),
+      jsonResponse({
+        code: "Ok",
+        routes: [
+          {
+            distance: 0,
+            duration: 0,
+            geometry: { type: "LineString", coordinates: [[11.5754, 48.1371]] },
+            legs: [],
+          },
+        ],
+      }),
+      new Response(JSON.stringify({ code: "NoRoute" }), { status: 400 }),
+      jsonResponse(shortTripFixture),
+    ];
+    let osrmIndex = 0;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.startsWith("/route/v1/driving/")) {
+        const next = osrmResponses[osrmIndex];
+        osrmIndex += 1;
+        return next;
+      }
+      return jsonResponse(reverseBayernFixture);
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const invalidInputs = [
@@ -347,28 +677,44 @@ describe("buildTripRoute", () => {
 
     const recovered = await buildTripRoute(munichOrigin, echingDestination, "2026-06-01T08:00:00Z");
     expect(recovered.distanceKm).toBe(20.4);
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(osrmIndex).toBe(6);
   });
 
   it("aborts hung OSRM requests after 8000ms and maps upstream errors and schema violations to UPSTREAM_UNAVAILABLE without caching failures", async () => {
     vi.useFakeTimers();
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockImplementationOnce(createHangingFetch())
-      .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }))
-      .mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }))
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(new Response("<html>error</html>", { status: 200 }))
-      .mockResolvedValueOnce(jsonResponse({ code: "Ok", routes: "not-an-array" }))
-      .mockResolvedValueOnce(jsonResponse({ code: "TooBig", routes: [] }))
-      .mockResolvedValueOnce(jsonResponse(shortTripFixture));
+    const hangingFetch = createHangingFetch();
+    const osrmSteps: Array<
+      (input: Parameters<typeof fetch>[0], init?: RequestInit) => Promise<Response>
+    > = [
+      (input, init) => hangingFetch(input, init),
+      async () => new Response("Service Unavailable", { status: 503 }),
+      async () => new Response("Too Many Requests", { status: 429 }),
+      async () => {
+        throw new TypeError("network down");
+      },
+      async () => new Response("<html>error</html>", { status: 200 }),
+      async () => jsonResponse({ code: "Ok", routes: "not-an-array" }),
+      async () => jsonResponse({ code: "TooBig", routes: [] }),
+      async () => jsonResponse(shortTripFixture),
+    ];
+    let osrmIndex = 0;
+
+    const fetchMock = vi.fn<typeof fetch>((input, init) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.startsWith("/route/v1/driving/")) {
+        const index = osrmIndex;
+        osrmIndex += 1;
+        return osrmSteps[index](input, init);
+      }
+      return Promise.resolve(jsonResponse(reverseBayernFixture));
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = buildTripRoute(munichOrigin, echingDestination, "2026-06-01T08:00:00Z");
     const caught = expectRouteEngineError(pending, "UPSTREAM_UNAVAILABLE");
 
     await vi.advanceTimersByTimeAsync(7_999);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(osrmIndex).toBe(1);
 
     await vi.advanceTimersByTimeAsync(1);
     const timeoutError = await caught;
@@ -390,6 +736,6 @@ describe("buildTripRoute", () => {
 
     const recovered = await buildTripRoute(munichOrigin, echingDestination, "2026-06-01T08:00:00Z");
     expect(recovered.distanceKm).toBe(20.4);
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(osrmIndex).toBe(8);
   });
 });
