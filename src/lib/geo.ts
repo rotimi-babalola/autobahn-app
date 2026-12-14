@@ -73,6 +73,17 @@ function sphericalDistanceKm(a: Vec3, b: Vec3): number {
   return EARTH_RADIUS_KM * Math.atan2(magnitude(cross(a, b)), dot(a, b));
 }
 
+export function isValidGeoPoint(point: GeoPoint): boolean {
+  return (
+    Number.isFinite(point.lat) &&
+    Number.isFinite(point.lon) &&
+    point.lat >= -90 &&
+    point.lat <= 90 &&
+    point.lon >= -180 &&
+    point.lon <= 180
+  );
+}
+
 export function haversineDistanceKm(a: GeoPoint, b: GeoPoint): number {
   if (a.lat === b.lat && a.lon === b.lon) {
     return 0;
@@ -259,6 +270,78 @@ export function projectPointOnPolylineKm(
   polyline: readonly GeoPoint[],
 ): PolylineProjection {
   return preparePolyline(polyline).project(point);
+}
+
+function distanceToPreparedSegmentKm(pointVec: Vec3, segment: PreparedSegment): number {
+  const arc = segment.arc;
+  if (arc !== null) {
+    const alongStart = dot(pointVec, arc.startTangent);
+    if (alongStart >= 0) {
+      const beforeEnd = dot(pointVec, arc.endInwardTangent);
+      if (beforeEnd >= 0) {
+        const absSin = Math.abs(dot(pointVec, arc.unitNormal));
+        if (absSin < MAX_POLE_SIN) {
+          return EARTH_RADIUS_KM * Math.asin(Math.min(1, absSin));
+        }
+      }
+    }
+  }
+
+  return Math.min(
+    sphericalDistanceKm(pointVec, segment.startVec),
+    sphericalDistanceKm(pointVec, segment.endVec),
+  );
+}
+
+export function simplifyPolyline(points: readonly GeoPoint[], toleranceKm: number): GeoPoint[] {
+  if (points.length <= 2 || !Number.isFinite(toleranceKm) || toleranceKm < 0) {
+    return [...points];
+  }
+
+  const unitVectors = points.map(toUnitVector);
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+
+  const stack: Array<readonly [number, number]> = [[0, points.length - 1]];
+
+  while (stack.length > 0) {
+    const range = stack.pop();
+    if (range === undefined) {
+      break;
+    }
+
+    const [startIndex, endIndex] = range;
+    if (endIndex - startIndex <= 1) {
+      continue;
+    }
+
+    const segment = buildPreparedSegment(unitVectors[startIndex], unitVectors[endIndex], 0);
+    let maxDistanceKm = -1;
+    let farthestIndex = -1;
+
+    for (let i = startIndex + 1; i < endIndex; i += 1) {
+      const distanceKm = distanceToPreparedSegmentKm(unitVectors[i], segment);
+      if (distanceKm > maxDistanceKm) {
+        maxDistanceKm = distanceKm;
+        farthestIndex = i;
+      }
+    }
+
+    if (farthestIndex !== -1 && maxDistanceKm > toleranceKm) {
+      keep[farthestIndex] = 1;
+      stack.push([startIndex, farthestIndex], [farthestIndex, endIndex]);
+    }
+  }
+
+  const simplified: GeoPoint[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    if (keep[i] === 1) {
+      simplified.push(points[i]);
+    }
+  }
+
+  return simplified;
 }
 
 export function distancePointToPolylineKm(point: GeoPoint, polyline: readonly GeoPoint[]): number {

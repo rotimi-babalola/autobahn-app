@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { GeoPoint } from "./types";
+import { GeoJsonCoordinateSchema } from "./shared";
 
 const GERMAN_COUNTRY_NAMES = new Set(["de", "deu", "deutschland", "germany"]);
 
@@ -14,16 +14,11 @@ const optionalTrimmedString = z
     return trimmed.length > 0 ? trimmed : undefined;
   });
 
-const PhotonCoordinatesSchema = z.tuple([
-  z.number().finite().min(-180).max(180),
-  z.number().finite().min(-90).max(90),
-]);
-
 export const PhotonFeatureSchema = z.object({
   type: z.literal("Feature"),
   geometry: z.object({
     type: z.literal("Point"),
-    coordinates: PhotonCoordinatesSchema,
+    coordinates: GeoJsonCoordinateSchema,
   }),
   properties: z.object({
     type: optionalTrimmedString,
@@ -57,11 +52,4 @@ export function classifyPhotonCountry(feature: PhotonFeature): PhotonCountryMatc
     return GERMAN_COUNTRY_NAMES.has(country.toLowerCase()) ? "german" : "foreign";
   }
   return "unknown";
-}
-
-export function photonCoordinatesToGeoPoint(coordinates: readonly [number, number]): GeoPoint {
-  return {
-    lat: coordinates[1],
-    lon: coordinates[0],
-  };
 }

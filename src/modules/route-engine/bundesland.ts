@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidGeoPoint } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import { classifyPhotonCountry, PhotonFeatureCollectionSchema } from "./photon";
 import type { BundeslandCode, GeoPoint } from "./types";
@@ -135,9 +136,19 @@ export function resolveBundeslandCode(
   return undefined;
 }
 
+export interface ResolveBundeslandOptions {
+  readonly timeoutMs?: number;
+}
+
 export async function resolveBundeslandByPostcode(
   postcode: string,
+  options?: ResolveBundeslandOptions,
 ): Promise<BundeslandCode | undefined> {
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return undefined;
+  }
+
   const normalizedPostcode = postcode.trim();
   if (!GERMAN_POSTCODE_REGEX.test(normalizedPostcode)) {
     return undefined;
@@ -149,7 +160,7 @@ export async function resolveBundeslandByPostcode(
   try {
     const localities = await fetchJsonWithCache(url, {
       ttlSeconds: OPENPLZ_CACHE_TTL_SECONDS,
-      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+      timeoutMs,
       cacheKey: `openplz:postcode:${normalizedPostcode}`,
       parse: (data) => OpenPlzLocalitiesSchema.parse(data),
     });
@@ -178,17 +189,6 @@ export async function resolveBundeslandByPostcode(
   }
 }
 
-function isValidGeoPoint(point: GeoPoint): boolean {
-  return (
-    Number.isFinite(point.lat) &&
-    Number.isFinite(point.lon) &&
-    point.lat >= -90 &&
-    point.lat <= 90 &&
-    point.lon >= -180 &&
-    point.lon <= 180
-  );
-}
-
 function formatRoundedCoord(value: number): string {
   const formatted = value.toFixed(2);
   return formatted === "-0.00" ? "0.00" : formatted;
@@ -196,11 +196,18 @@ function formatRoundedCoord(value: number): string {
 
 export async function resolveBundeslandForPoint(
   point: GeoPoint,
+  options?: ResolveBundeslandOptions,
 ): Promise<BundeslandCode | undefined> {
   if (!isValidGeoPoint(point)) {
     return undefined;
   }
 
+  const budgetMs = options?.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  if (!Number.isFinite(budgetMs) || budgetMs <= 0) {
+    return undefined;
+  }
+
+  const deadlineMs = Date.now() + budgetMs;
   const params = new URLSearchParams({
     lat: String(point.lat),
     lon: String(point.lon),
@@ -212,7 +219,7 @@ export async function resolveBundeslandForPoint(
   try {
     const collection = await fetchJsonWithCache(url, {
       ttlSeconds: PHOTON_REVERSE_CACHE_TTL_SECONDS,
-      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+      timeoutMs: budgetMs,
       cacheKey,
       parse: (data) => PhotonFeatureCollectionSchema.parse(data),
     });
@@ -242,7 +249,11 @@ export async function resolveBundeslandForPoint(
     }
 
     if (fallbackPostcode !== undefined) {
-      return await resolveBundeslandByPostcode(fallbackPostcode);
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        return undefined;
+      }
+      return await resolveBundeslandByPostcode(fallbackPostcode, { timeoutMs: remainingMs });
     }
 
     return undefined;

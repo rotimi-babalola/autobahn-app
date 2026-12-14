@@ -1,19 +1,20 @@
 import { z } from "zod";
 import { getServerEnv } from "@/lib/env";
-import { preparePolyline } from "@/lib/geo";
+import { isValidGeoPoint, simplifyPolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache, UpstreamHttpError } from "@/lib/http";
-import { extractAutobahnIdsFromRefs, parseDepartureIso } from "./corridor";
+import {
+  GeoJsonCoordinateSchema,
+  geoJsonCoordinateToGeoPoint,
+  normalizeAutobahnId,
+  parseDepartureIso,
+  roundToOneDecimal,
+} from "./shared";
 import { isRouteEngineError, RouteEngineError, type GeoPoint, type RouteContext } from "./types";
 import { resolveWaypointStates, sampleRouteWaypoints } from "./waypoints";
 
 const OSRM_CACHE_TTL_SECONDS = 300;
 const GEOMETRY_SIMPLIFY_TOLERANCE_KM = 0.1;
 const OSRM_NO_ROUTE_CODES = new Set(["NoRoute", "NoSegment"]);
-
-const OsrmCoordinateSchema = z.tuple([
-  z.number().finite().min(-180).max(180),
-  z.number().finite().min(-90).max(90),
-]);
 
 const OsrmStepSchema = z.object({
   distance: z.number().finite().nonnegative(),
@@ -32,7 +33,7 @@ const OsrmRouteSchema = z.object({
   duration: z.number().finite().nonnegative(),
   geometry: z.object({
     type: z.literal("LineString"),
-    coordinates: z.array(OsrmCoordinateSchema),
+    coordinates: z.array(GeoJsonCoordinateSchema),
   }),
   legs: z.array(OsrmLegSchema).default([]),
 });
@@ -45,79 +46,6 @@ const OsrmResponseEnvelopeSchema = z.object({
 const OsrmRoutesArraySchema = z.array(OsrmRouteSchema);
 
 type OsrmRoute = z.infer<typeof OsrmRouteSchema>;
-
-function isValidGeoPoint(point: GeoPoint): boolean {
-  return (
-    Number.isFinite(point.lat) &&
-    Number.isFinite(point.lon) &&
-    point.lat >= -90 &&
-    point.lat <= 90 &&
-    point.lon >= -180 &&
-    point.lon <= 180
-  );
-}
-
-function roundToOneDecimal(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
-  return rounded === 0 ? 0 : rounded;
-}
-
-function osrmCoordinateToGeoPoint(coordinate: readonly [number, number]): GeoPoint {
-  return {
-    lat: coordinate[1],
-    lon: coordinate[0],
-  };
-}
-
-function simplifyPolyline(points: readonly GeoPoint[], toleranceKm: number): GeoPoint[] {
-  if (points.length <= 2) {
-    return [...points];
-  }
-
-  const keep = new Uint8Array(points.length);
-  keep[0] = 1;
-  keep[points.length - 1] = 1;
-
-  const stack: Array<readonly [number, number]> = [[0, points.length - 1]];
-
-  while (stack.length > 0) {
-    const range = stack.pop();
-    if (range === undefined) {
-      break;
-    }
-
-    const [startIndex, endIndex] = range;
-    if (endIndex - startIndex <= 1) {
-      continue;
-    }
-
-    const segment = preparePolyline([points[startIndex], points[endIndex]]);
-    let maxDistanceKm = -1;
-    let farthestIndex = -1;
-
-    for (let i = startIndex + 1; i < endIndex; i += 1) {
-      const distanceKm = segment.distanceTo(points[i]);
-      if (distanceKm > maxDistanceKm) {
-        maxDistanceKm = distanceKm;
-        farthestIndex = i;
-      }
-    }
-
-    if (farthestIndex !== -1 && maxDistanceKm > toleranceKm) {
-      keep[farthestIndex] = 1;
-      stack.push([startIndex, farthestIndex], [farthestIndex, endIndex]);
-    }
-  }
-
-  const simplified: GeoPoint[] = [];
-  for (let i = 0; i < points.length; i += 1) {
-    if (keep[i] === 1) {
-      simplified.push(points[i]);
-    }
-  }
-
-  return simplified;
-}
 
 function parsePrimaryOsrmRoute(raw: unknown): OsrmRoute {
   const envelope = OsrmResponseEnvelopeSchema.parse(raw);
@@ -149,13 +77,25 @@ function parsePrimaryOsrmRoute(raw: unknown): OsrmRoute {
 }
 
 function extractRouteAutobahnIds(route: OsrmRoute): string[] {
-  const refs: Array<string | null | undefined> = [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+
   for (const leg of route.legs) {
     for (const step of leg.steps) {
-      refs.push(step.ref);
+      if (!step.ref) {
+        continue;
+      }
+      for (const token of step.ref.split(";")) {
+        const normalized = normalizeAutobahnId(token);
+        if (normalized !== undefined && !seen.has(normalized)) {
+          seen.add(normalized);
+          result.push(normalized);
+        }
+      }
     }
   }
-  return extractAutobahnIdsFromRefs(refs);
+
+  return result;
 }
 
 export async function buildTripRoute(
@@ -198,12 +138,12 @@ export async function buildTripRoute(
     });
   }
 
-  const fullPoints = route.geometry.coordinates.map(osrmCoordinateToGeoPoint);
+  const fullPoints = route.geometry.coordinates.map(geoJsonCoordinateToGeoPoint);
   const distanceKm = roundToOneDecimal(route.distance / 1000);
   const durationMinutes = Math.round(route.duration / 60);
   const geometry = simplifyPolyline(fullPoints, GEOMETRY_SIMPLIFY_TOLERANCE_KM);
   const autobahnIds = extractRouteAutobahnIds(route);
-  const rawWaypoints = sampleRouteWaypoints(route, fullPoints, distanceKm, departure);
+  const rawWaypoints = sampleRouteWaypoints(route, fullPoints, departure);
   const { enrichedWaypoints, statesCrossed } = await resolveWaypointStates(rawWaypoints);
 
   return {
