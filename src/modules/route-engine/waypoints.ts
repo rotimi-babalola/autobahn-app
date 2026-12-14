@@ -1,13 +1,15 @@
 import { mapWithConcurrency } from "@/lib/async";
 import { haversineDistanceKm } from "@/lib/geo";
+import { DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
 import { resolveBundeslandForPoint } from "./bundesland";
-import type { ParsedDeparture } from "./corridor";
+import { roundToOneDecimal, type ParsedDeparture } from "./shared";
 import type { BundeslandCode, GeoPoint, RouteWaypoint } from "./types";
 
 const WAYPOINT_INTERVAL_KM = 50;
 const MIN_WAYPOINTS = 2;
 const MAX_WAYPOINTS = 12;
 const WAYPOINT_STATE_CONCURRENCY = 4;
+const WAYPOINT_STATE_BUDGET_MS = DEFAULT_HTTP_TIMEOUT_MS;
 
 export interface RouteStepTiming {
   readonly distance: number;
@@ -27,9 +29,22 @@ interface CumulativeStepProfile {
   readonly totalDurationS: number;
 }
 
-function roundToOneDecimal(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
-  return rounded === 0 ? 0 : rounded;
+function locateCumulativeSegment(
+  cumulative: readonly number[],
+  target: number,
+): { readonly index: number; readonly ratio: number } {
+  for (let i = 1; i < cumulative.length; i += 1) {
+    const end = cumulative[i];
+    if (end >= target) {
+      const start = cumulative[i - 1];
+      const span = end - start;
+      return {
+        index: i,
+        ratio: span > 0 ? (target - start) / span : 1,
+      };
+    }
+  }
+  return { index: cumulative.length - 1, ratio: 1 };
 }
 
 function buildCumulativePolylineDistancesKm(points: readonly GeoPoint[]): number[] {
@@ -55,25 +70,13 @@ function interpolatePointAtPolylineDistance(
     return points[points.length - 1];
   }
 
-  for (let i = 1; i < cumulativeKm.length; i += 1) {
-    const endKm = cumulativeKm[i];
-    if (endKm >= targetKm) {
-      const startKm = cumulativeKm[i - 1];
-      const segmentLengthKm = endKm - startKm;
-      if (segmentLengthKm <= 0) {
-        return points[i];
-      }
-      const ratio = (targetKm - startKm) / segmentLengthKm;
-      const startPoint = points[i - 1];
-      const endPoint = points[i];
-      return {
-        lat: startPoint.lat + (endPoint.lat - startPoint.lat) * ratio,
-        lon: startPoint.lon + (endPoint.lon - startPoint.lon) * ratio,
-      };
-    }
-  }
-
-  return points[points.length - 1];
+  const { index, ratio } = locateCumulativeSegment(cumulativeKm, targetKm);
+  const startPoint = points[index - 1];
+  const endPoint = points[index];
+  return {
+    lat: startPoint.lat + (endPoint.lat - startPoint.lat) * ratio,
+    lon: startPoint.lon + (endPoint.lon - startPoint.lon) * ratio,
+  };
 }
 
 function buildStepProfile(route: RouteTimingSource): CumulativeStepProfile {
@@ -101,7 +104,6 @@ function buildStepProfile(route: RouteTimingSource): CumulativeStepProfile {
 
 function interpolateElapsedDurationSeconds(
   profile: CumulativeStepProfile,
-  routeDistanceM: number,
   routeDurationS: number,
   fraction: number,
 ): number {
@@ -111,36 +113,26 @@ function interpolateElapsedDurationSeconds(
   if (fraction >= 1) {
     return routeDurationS;
   }
-  if (routeDistanceM <= 0 || profile.totalDistanceM <= 0 || profile.totalDurationS <= 0) {
+  if (profile.totalDistanceM <= 0 || profile.totalDurationS <= 0) {
     return routeDurationS * fraction;
   }
 
-  const targetStepDistanceM = profile.totalDistanceM * fraction;
-
-  for (let i = 1; i < profile.cumulativeDistancesM.length; i += 1) {
-    const endDistM = profile.cumulativeDistancesM[i];
-    if (endDistM >= targetStepDistanceM) {
-      const startDistM = profile.cumulativeDistancesM[i - 1];
-      const startDurS = profile.cumulativeDurationsS[i - 1];
-      const endDurS = profile.cumulativeDurationsS[i];
-      const segmentDistM = endDistM - startDistM;
-      const stepElapsedS =
-        segmentDistM > 0
-          ? startDurS + ((targetStepDistanceM - startDistM) / segmentDistM) * (endDurS - startDurS)
-          : endDurS;
-      return (stepElapsedS / profile.totalDurationS) * routeDurationS;
-    }
-  }
-
-  return routeDurationS;
+  const { index, ratio } = locateCumulativeSegment(
+    profile.cumulativeDistancesM,
+    profile.totalDistanceM * fraction,
+  );
+  const startDurS = profile.cumulativeDurationsS[index - 1];
+  const endDurS = profile.cumulativeDurationsS[index];
+  const stepElapsedS = startDurS + (endDurS - startDurS) * ratio;
+  return (stepElapsedS / profile.totalDurationS) * routeDurationS;
 }
 
 export function sampleRouteWaypoints(
   route: RouteTimingSource,
   fullPoints: readonly GeoPoint[],
-  distanceKm: number,
   departure: ParsedDeparture,
 ): RouteWaypoint[] {
+  const distanceKm = roundToOneDecimal(route.distance / 1000);
   const targetCount = Math.round(distanceKm / WAYPOINT_INTERVAL_KM) + 1;
   const waypointCount = Math.min(MAX_WAYPOINTS, Math.max(MIN_WAYPOINTS, targetCount));
 
@@ -153,25 +145,6 @@ export function sampleRouteWaypoints(
   let previousEtaMs = departure.epochMs;
 
   for (let i = 0; i < waypointCount; i += 1) {
-    if (i === 0) {
-      waypoints.push({
-        point: fullPoints[0],
-        distanceFromStartKm: 0,
-        etaIso: departure.isoUtc,
-      });
-      continue;
-    }
-
-    if (i === waypointCount - 1) {
-      const finalEtaMs = Math.max(previousEtaMs, arrivalEpochMs);
-      waypoints.push({
-        point: fullPoints[fullPoints.length - 1],
-        distanceFromStartKm: distanceKm,
-        etaIso: new Date(finalEtaMs).toISOString(),
-      });
-      continue;
-    }
-
     const fraction = i / (waypointCount - 1);
     const point = interpolatePointAtPolylineDistance(
       fullPoints,
@@ -179,12 +152,7 @@ export function sampleRouteWaypoints(
       totalPolylineKm * fraction,
     );
     const distanceFromStartKm = roundToOneDecimal((route.distance * fraction) / 1000);
-    const elapsedSeconds = interpolateElapsedDurationSeconds(
-      stepProfile,
-      route.distance,
-      route.duration,
-      fraction,
-    );
+    const elapsedSeconds = interpolateElapsedDurationSeconds(stepProfile, route.duration, fraction);
     const etaMs = Math.min(
       arrivalEpochMs,
       Math.max(previousEtaMs, departure.epochMs + Math.round(elapsedSeconds * 1000)),
@@ -205,10 +173,17 @@ export async function resolveWaypointStates(waypoints: readonly RouteWaypoint[])
   readonly enrichedWaypoints: RouteWaypoint[];
   readonly statesCrossed: BundeslandCode[];
 }> {
+  const deadlineMs = Date.now() + WAYPOINT_STATE_BUDGET_MS;
   const resolvedStates = await mapWithConcurrency(
     waypoints,
     WAYPOINT_STATE_CONCURRENCY,
-    (waypoint) => resolveBundeslandForPoint(waypoint.point),
+    (waypoint) => {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        return Promise.resolve(undefined);
+      }
+      return resolveBundeslandForPoint(waypoint.point, { timeoutMs: remainingMs });
+    },
   );
 
   const statesCrossed: BundeslandCode[] = [];

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   distancePointToPolylineKm,
   haversineDistanceKm,
+  isValidGeoPoint,
   preparePolyline,
   projectPointOnPolylineKm,
+  simplifyPolyline,
   type GeoPoint,
 } from "@/lib/geo";
 
@@ -184,5 +186,64 @@ describe("distancePointToPolylineKm and projectPointOnPolylineKm", () => {
       expect(prepared.project(sample)).toEqual(projectPointOnPolylineKm(sample, polyline));
       expect(prepared.distanceTo(sample)).toBe(distancePointToPolylineKm(sample, polyline));
     }
+  });
+});
+
+describe("isValidGeoPoint", () => {
+  it("accepts finite WGS-84 bounds and rejects out-of-range or non-finite values", () => {
+    expect(isValidGeoPoint(MUNICH)).toBe(true);
+    expect(isValidGeoPoint({ lat: -90, lon: -180 })).toBe(true);
+    expect(isValidGeoPoint({ lat: 90, lon: 180 })).toBe(true);
+
+    expect(isValidGeoPoint({ lat: 90.001, lon: 10 })).toBe(false);
+    expect(isValidGeoPoint({ lat: -90.001, lon: 10 })).toBe(false);
+    expect(isValidGeoPoint({ lat: 50, lon: 180.001 })).toBe(false);
+    expect(isValidGeoPoint({ lat: 50, lon: -180.001 })).toBe(false);
+    expect(isValidGeoPoint({ lat: Number.NaN, lon: 10 })).toBe(false);
+    expect(isValidGeoPoint({ lat: 50, lon: Number.POSITIVE_INFINITY })).toBe(false);
+  });
+});
+
+describe("simplifyPolyline", () => {
+  it("preserves short polylines, drops collinear points within tolerance, and preserves sharp bends and closed loops", () => {
+    expect(simplifyPolyline([], 0.1)).toEqual([]);
+    expect(simplifyPolyline([MUNICH], 0.1)).toEqual([MUNICH]);
+    expect(simplifyPolyline([MUNICH, HAMBURG], 0.1)).toEqual([MUNICH, HAMBURG]);
+
+    const start: GeoPoint = { lat: 50.0, lon: 10.0 };
+    const midCollinear = offsetPointByKm(start, 5, 0.02);
+    const bend = offsetPointByKm(start, 10, 2);
+    const end = offsetPointByKm(start, 20, 0);
+    const simplified = simplifyPolyline([start, midCollinear, bend, end], 0.1);
+
+    expect(simplified[0]).toEqual(start);
+    expect(simplified[simplified.length - 1]).toEqual(end);
+    expect(simplified).toContainEqual(bend);
+    expect(simplified.length).toBeLessThanOrEqual(4);
+    for (const point of [start, midCollinear, bend, end]) {
+      expect(distancePointToPolylineKm(point, simplified)).toBeLessThanOrEqual(0.11);
+    }
+
+    // Straight line with small jitter <= 20m simplifies down to endpoints at 0.1 km tolerance
+    const straight = [
+      start,
+      offsetPointByKm(start, 5, 0.01),
+      offsetPointByKm(start, 10, -0.01),
+      offsetPointByKm(start, 15, 0.01),
+      offsetPointByKm(start, 20, 0),
+    ];
+    expect(simplifyPolyline(straight, 0.1)).toEqual([straight[0], straight[straight.length - 1]]);
+
+    // Closed loop where start === end preserves farthest excursion
+    const loopMid = offsetPointByKm(start, 10, 0);
+    const loop = [
+      start,
+      offsetPointByKm(start, 5, 0),
+      loopMid,
+      offsetPointByKm(start, 5, 0),
+      start,
+    ];
+    const simplifiedLoop = simplifyPolyline(loop, 0.1);
+    expect(simplifiedLoop).toEqual([start, loopMid, start]);
   });
 });

@@ -1,11 +1,7 @@
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import { resolveBundeslandCode, resolveCityStateCode } from "./bundesland";
-import {
-  classifyPhotonCountry,
-  photonCoordinatesToGeoPoint,
-  PhotonFeatureCollectionSchema,
-  type PhotonFeature,
-} from "./photon";
+import { classifyPhotonCountry, PhotonFeatureCollectionSchema, type PhotonFeature } from "./photon";
+import { geoJsonCoordinateToGeoPoint } from "./shared";
 import { RouteEngineError, type GeocodeLanguage, type PlaceSuggestion } from "./types";
 
 const PHOTON_SEARCH_URL = "https://photon.komoot.io/api/";
@@ -96,7 +92,7 @@ function toPlaceSuggestion(feature: PhotonFeature): PlaceSuggestion | undefined 
 
   const suggestion: PlaceSuggestion = {
     label,
-    point: photonCoordinatesToGeoPoint(feature.geometry.coordinates),
+    point: geoJsonCoordinateToGeoPoint(feature.geometry.coordinates),
   };
 
   if (city !== undefined) {

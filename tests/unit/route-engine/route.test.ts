@@ -199,6 +199,8 @@ describe("buildCorridorRoute", () => {
       "2026-06-01T25:00:00Z",
       "2026-06-01T08:61:00Z",
       "2026-06-01T08:00:00+25:00",
+      "2026-06-01T08:00:00+24:00",
+      "2026-06-01T08:00:00+02:60",
     ];
     for (const departureIso of invalidDepartures) {
       await expectRouteEngineError(
@@ -478,33 +480,97 @@ describe("buildTripRoute", () => {
     clearHttpCache();
     vi.useFakeTimers();
     const hangingFetch = createHangingFetch();
+    let reverseAttempts = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>((input, init) => {
         const url = getRequestUrl(input);
         if (url.pathname.startsWith("/route/v1/driving/")) {
-          return Promise.resolve(jsonResponse(shortTripFixture));
+          return Promise.resolve(jsonResponse(munichHamburgFixture));
         }
+        reverseAttempts += 1;
         return hangingFetch(input, init);
       }),
     );
 
     const pendingTimeoutRoute = buildTripRoute(
       munichOrigin,
-      echingDestination,
+      hamburgDestination,
       "2026-06-01T08:00:00.000Z",
     );
     await vi.advanceTimersByTimeAsync(8_000);
     const timedOutStatesRoute = await pendingTimeoutRoute;
 
+    // 12-waypoint route must degrade within a single 8s budget (not 3 × 8s = 24s)
     expect(vi.getTimerCount()).toBe(0);
-    expect(timedOutStatesRoute.distanceKm).toBe(20.4);
-    expect(timedOutStatesRoute.autobahnIds).toEqual(["A9"]);
+    expect(reverseAttempts).toBe(4);
+    expect(timedOutStatesRoute.distanceKm).toBe(756.4);
+    expect(timedOutStatesRoute.autobahnIds).toEqual(["A9", "A3", "A7", "A255"]);
     expect(timedOutStatesRoute.geometry.length).toBeGreaterThanOrEqual(2);
-    expect(timedOutStatesRoute.waypoints).toHaveLength(2);
-    expect(timedOutStatesRoute.waypoints[0]?.state).toBeUndefined();
-    expect(timedOutStatesRoute.waypoints[1]?.state).toBeUndefined();
+    expect(timedOutStatesRoute.waypoints).toHaveLength(12);
+    expect(timedOutStatesRoute.waypoints.every((wp) => wp.state === undefined)).toBe(true);
     expect(timedOutStatesRoute.statesCrossed).toEqual([]);
+  });
+
+  it("caps concurrent reverse-geocoding requests to 4 on 12-waypoint routes and handles 0 km degenerate trips", async () => {
+    let activeReverse = 0;
+    let peakReverse = 0;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = getRequestUrl(input);
+      if (url.pathname.startsWith("/route/v1/driving/")) {
+        if (url.pathname.includes("11.5754,48.1371;11.5754,48.1371")) {
+          return jsonResponse({
+            code: "Ok",
+            routes: [
+              {
+                distance: 0,
+                duration: 0,
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [11.5754, 48.1371],
+                    [11.5754, 48.1371],
+                  ],
+                },
+                legs: [],
+              },
+            ],
+          });
+        }
+        return jsonResponse(munichHamburgFixture);
+      }
+      if (url.origin === "https://photon.komoot.io" && url.pathname === "/reverse") {
+        activeReverse += 1;
+        peakReverse = Math.max(peakReverse, activeReverse);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        activeReverse -= 1;
+        return resolveMunichHamburgReverseFixture(url);
+      }
+      if (url.origin === "https://openplzapi.org" && url.pathname === "/de/Localities") {
+        return jsonResponse(openPlz60311Fixture);
+      }
+      throw new Error(`Unexpected fetch URL: ${url.toString()}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const longRoute = await buildTripRoute(
+      munichOrigin,
+      hamburgDestination,
+      "2026-06-01T08:00:00.000Z",
+    );
+    expect(longRoute.waypoints).toHaveLength(12);
+    expect(peakReverse).toBeLessThanOrEqual(4);
+    expect(peakReverse).toBeGreaterThan(1);
+
+    const zeroTrip = await buildTripRoute(munichOrigin, munichOrigin, "2026-06-01T08:00:00.000Z");
+    expect(zeroTrip.distanceKm).toBe(0);
+    expect(zeroTrip.durationMinutes).toBe(0);
+    expect(zeroTrip.waypoints).toHaveLength(2);
+    expect(zeroTrip.waypoints[0]?.distanceFromStartKm).toBe(0);
+    expect(zeroTrip.waypoints[1]?.distanceFromStartKm).toBe(0);
+    expect(zeroTrip.waypoints[0]?.etaIso).toBe("2026-06-01T08:00:00.000Z");
+    expect(zeroTrip.waypoints[1]?.etaIso).toBe("2026-06-01T08:00:00.000Z");
   });
 
   it("extracts ordered deduplicated Autobahn IDs across multi-ref, lowercase, 3-digit, and non-Autobahn steps", async () => {
