@@ -1,0 +1,57 @@
+{
+  "code": "Ok",
+  "routes": [
+    {
+      "distance": 20400,
+      "duration": 1140,
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [11.5754, 48.1371],
+          [11.582, 48.152],
+          [11.592, 48.17],
+          [11.605, 48.188],
+          [11.6135, 48.203],
+          [11.622, 48.218],
+          [11.6305, 48.233],
+          [11.639, 48.248],
+          [11.646, 48.268],
+          [11.649, 48.285],
+          [11.642, 48.299]
+        ]
+      },
+      "legs": [
+        {
+          "distance": 20400,
+          "duration": 1140,
+          "steps": [
+            {
+              "distance": 3800,
+              "duration": 360,
+              "name": "Leopoldstraße",
+              "ref": "B 2"
+            },
+            {
+              "distance": 8400,
+              "duration": 360,
+              "name": "Autobahn A9",
+              "ref": "A 9;E 45"
+            },
+            {
+              "distance": 5900,
+              "duration": 240,
+              "name": "Autobahn A9",
+              "ref": "A9"
+            },
+            {
+              "distance": 2300,
+              "duration": 180,
+              "name": "Freisinger Straße",
+              "ref": "St 2053"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
