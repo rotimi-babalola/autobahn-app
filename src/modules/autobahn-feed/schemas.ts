@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { AutobahnServiceKey } from "@/lib/domain";
+import { normalizeAutobahnId, type AutobahnServiceKey } from "@/lib/domain";
 import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { AutobahnEventKind, AutobahnItem } from "./types";
 
 const STRICT_NUMBER_STRING_REGEX = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
-const EV_POWER_KW_REGEX = /(?<![\d.,])([+-]?\d+(?:[.,]\d+)?)\s*kW\b/gi;
+const EV_POWER_KW_REGEX = /(?<![\d.,])((?:(?<!\w)[+-])?\d+(?:[.,]\d+)?)\s*kW\b/gi;
 
 const AutobahnRoadsResponseSchema = z.object({
   roads: z.array(z.string()),
@@ -17,17 +17,17 @@ const RawCoordinateSchema = z.object({
 
 const RawAutobahnItemSchema = z.object({
   identifier: z.string(),
-  title: z.string().nullish(),
-  subtitle: z.string().nullish(),
-  description: z.array(z.unknown()).nullish(),
+  title: z.unknown().optional(),
+  subtitle: z.unknown().optional(),
+  description: z.unknown().optional(),
   coordinate: RawCoordinateSchema,
-  isBlocked: z.union([z.boolean(), z.string()]).nullish(),
-  startTimestamp: z.string().nullish(),
-  extent: z.string().nullish(),
-  imageurl: z.string().nullish(),
-  imageUrl: z.string().nullish(),
-  linkurl: z.string().nullish(),
-  streamUrl: z.string().nullish(),
+  isBlocked: z.unknown().optional(),
+  startTimestamp: z.unknown().optional(),
+  extent: z.unknown().optional(),
+  imageurl: z.unknown().optional(),
+  imageUrl: z.unknown().optional(),
+  linkurl: z.unknown().optional(),
+  streamUrl: z.unknown().optional(),
 });
 
 const SERVICE_ENVELOPE_SCHEMAS: Readonly<
@@ -50,12 +50,12 @@ export function normalizeUniqueRoadIds(rawRoadIds: readonly string[]): string[] 
   const seen = new Set<string>();
 
   for (const rawId of rawRoadIds) {
-    const trimmed = rawId.trim();
-    if (trimmed.length === 0 || seen.has(trimmed)) {
+    const normalized = normalizeAutobahnId(rawId);
+    if (normalized === undefined || seen.has(normalized)) {
       continue;
     }
-    seen.add(trimmed);
-    unique.push(trimmed);
+    seen.add(normalized);
+    unique.push(normalized);
   }
 
   return unique;
@@ -86,7 +86,7 @@ function parseCoordinate(raw: {
   return isValidGeoPoint(point) ? point : undefined;
 }
 
-function normalizeOptionalString(raw: string | null | undefined): string | undefined {
+function normalizeOptionalString(raw: unknown): string | undefined {
   if (typeof raw !== "string") {
     return undefined;
   }
@@ -94,15 +94,19 @@ function normalizeOptionalString(raw: string | null | undefined): string | undef
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function normalizeHttpUrl(raw: string | null | undefined): string | undefined {
+function normalizeHttpUrl(raw: unknown): string | undefined {
   const candidate = normalizeOptionalString(raw);
   if (candidate === undefined) {
     return undefined;
   }
   try {
     const parsed = new URL(candidate);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return candidate;
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.username === "" &&
+      parsed.password === ""
+    ) {
+      return parsed.toString();
     }
   } catch {
     return undefined;
@@ -110,7 +114,7 @@ function normalizeHttpUrl(raw: string | null | undefined): string | undefined {
   return undefined;
 }
 
-function normalizeIsBlocked(raw: boolean | string | null | undefined): boolean {
+function normalizeIsBlocked(raw: unknown): boolean {
   if (typeof raw === "boolean") {
     return raw;
   }
@@ -120,7 +124,11 @@ function normalizeIsBlocked(raw: boolean | string | null | undefined): boolean {
   return false;
 }
 
-function normalizeDescription(raw: readonly unknown[] | null | undefined): string[] {
+function normalizeDescription(raw: unknown): string[] {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? [trimmed] : [];
+  }
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -141,14 +149,11 @@ function extractMaxPowerKw(description: readonly string[]): number | undefined {
   let maxKw: number | undefined;
 
   for (const line of description) {
-    EV_POWER_KW_REGEX.lastIndex = 0;
-    let match = EV_POWER_KW_REGEX.exec(line);
-    while (match !== null) {
+    for (const match of line.matchAll(EV_POWER_KW_REGEX)) {
       const value = Number(match[1].replace(",", "."));
       if (Number.isFinite(value) && value > 0 && (maxKw === undefined || value > maxKw)) {
         maxKw = value;
       }
-      match = EV_POWER_KW_REGEX.exec(line);
     }
   }
 
@@ -176,8 +181,9 @@ function normalizeAutobahnItem(
     return undefined;
   }
 
+  const rawTitle = normalizeOptionalString(data.title);
   const subtitle = normalizeOptionalString(data.subtitle);
-  const title = normalizeOptionalString(data.title) ?? subtitle;
+  const title = rawTitle ?? subtitle;
   if (title === undefined) {
     return undefined;
   }
@@ -193,7 +199,7 @@ function normalizeAutobahnItem(
     isBlocked: normalizeIsBlocked(data.isBlocked),
   };
 
-  if (subtitle !== undefined) {
+  if (rawTitle !== undefined && subtitle !== undefined && subtitle !== title) {
     item.subtitle = subtitle;
   }
 

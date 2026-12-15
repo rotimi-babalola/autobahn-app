@@ -1,4 +1,5 @@
-import { normalizeAutobahnId, parseDepartureIso } from "./shared";
+import { normalizeAutobahnId } from "@/lib/domain";
+import { parseDepartureIso } from "./shared";
 import { RouteEngineError, type RouteContext } from "./types";
 
 export async function buildCorridorRoute(

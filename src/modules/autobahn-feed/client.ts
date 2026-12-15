@@ -1,6 +1,7 @@
+import "server-only";
 import { mapWithConcurrency } from "@/lib/async";
 import type { AutobahnServiceKey } from "@/lib/domain";
-import { preparePolyline, type PreparedPolyline } from "@/lib/geo";
+import { preparePolyline, roundToOneDecimal, type PreparedPolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import {
@@ -94,11 +95,6 @@ interface ProjectedItem {
   readonly routeProgressKm: number;
 }
 
-function roundToOneDecimal(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
-  return rounded === 0 ? 0 : rounded;
-}
-
 function validateCorridorKm(corridorKm: number | undefined): number {
   const resolved = corridorKm ?? DEFAULT_CORRIDOR_KM;
   if (!Number.isFinite(resolved) || resolved < 0) {
@@ -131,7 +127,7 @@ function filterAndSortTripItems(
 
   for (const item of items) {
     const { distanceFromRouteKm, routeProgressKm } = preparedRoute.project(item.point);
-    if (distanceFromRouteKm > corridorKm) {
+    if (!Number.isFinite(distanceFromRouteKm) || distanceFromRouteKm > corridorKm) {
       continue;
     }
 
@@ -178,6 +174,19 @@ function mapBuckets(
   };
 }
 
+function finalizeBuckets(
+  buckets: FeedBuckets,
+  route: RouteContext,
+  corridorKm: number,
+): FeedBuckets {
+  if (route.mode === "trip") {
+    const preparedRoute = preparePolyline(route.geometry);
+    return mapBuckets(buckets, (items) => filterAndSortTripItems(items, preparedRoute, corridorKm));
+  }
+
+  return mapBuckets(buckets, deduplicateCorridorItems);
+}
+
 export async function listAutobahnRoads(): Promise<string[]> {
   return fetchJsonWithCache(`${AUTOBAHN_API_BASE_URL}/`, {
     ttlSeconds: ROADS_CACHE_TTL_SECONDS,
@@ -203,7 +212,7 @@ export async function getAutobahnFeed(
     evStations: [],
   };
 
-  if (roadsQueried.length === 0) {
+  if (roadsQueried.length === 0 || (route.mode === "trip" && route.geometry.length === 0)) {
     return {
       roadsQueried: [],
       ...buckets,
@@ -250,15 +259,7 @@ export async function getAutobahnFeed(
     }
   }
 
-  const finalBuckets =
-    route.mode === "trip"
-      ? (() => {
-          const preparedRoute = preparePolyline(route.geometry);
-          return mapBuckets(buckets, (items) =>
-            filterAndSortTripItems(items, preparedRoute, corridorKm),
-          );
-        })()
-      : mapBuckets(buckets, deduplicateCorridorItems);
+  const finalBuckets = finalizeBuckets(buckets, route, corridorKm);
 
   return {
     roadsQueried,

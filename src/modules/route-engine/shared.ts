@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { RouteEngineError, type GeoPoint } from "./types";
 
-const AUTOBAHN_ID_REGEX = /^A\s?(\d{1,3})$/i;
 const DepartureIsoSchema = z.string().datetime({ offset: true });
 
 export const GeoJsonCoordinateSchema = z.tuple([
@@ -19,19 +18,6 @@ export function geoJsonCoordinateToGeoPoint(coordinate: readonly [number, number
     lat: coordinate[1],
     lon: coordinate[0],
   };
-}
-
-export function roundToOneDecimal(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
-  return rounded === 0 ? 0 : rounded;
-}
-
-export function normalizeAutobahnId(raw: string): string | undefined {
-  const match = AUTOBAHN_ID_REGEX.exec(raw.trim());
-  if (!match) {
-    return undefined;
-  }
-  return `A${match[1]}`;
 }
 
 export function parseDepartureIso(departureIso: string): ParsedDeparture {

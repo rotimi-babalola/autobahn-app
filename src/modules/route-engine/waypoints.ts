@@ -1,8 +1,8 @@
 import { mapWithConcurrency } from "@/lib/async";
-import { haversineDistanceKm } from "@/lib/geo";
+import { haversineDistanceKm, roundToOneDecimal } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
 import { resolveBundeslandForPoint } from "./bundesland";
-import { roundToOneDecimal, type ParsedDeparture } from "./shared";
+import type { ParsedDeparture } from "./shared";
 import type { BundeslandCode, GeoPoint, RouteWaypoint } from "./types";
 
 const WAYPOINT_INTERVAL_KM = 50;

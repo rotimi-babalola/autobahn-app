@@ -69,6 +69,11 @@ function createA3TripRoute(overrides?: Partial<RouteContext>): RouteContext {
   };
 }
 
+function emptyServiceResponse(url: string): Response {
+  const service = url.split("/services/")[1];
+  return jsonResponse({ [service]: [] });
+}
+
 function createA3ServiceFetchMock() {
   const byUrl: Record<string, unknown> = {
     "https://verkehr.autobahn.de/o/autobahn/A3/services/roadworks": a3RoadworksFixture,
@@ -100,10 +105,10 @@ describe("autobahn-feed", () => {
   });
 
   describe("listAutobahnRoads", () => {
-    it("fetches, validates, trims, and deduplicates German Autobahn road IDs", async () => {
+    it("fetches, validates, canonicalizes, deduplicates, and rejects invalid or traversal road IDs", async () => {
       const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
         jsonResponse({
-          roads: [" A1 ", "A2", "A1", "", "  ", "A3", "A100"],
+          roads: [" A1 ", "a2", "A1", "", "  ", "..", ".", "A3/secret", "B10", "A 3", "A100"],
         }),
       );
       vi.stubGlobal("fetch", fetchMock);
@@ -315,7 +320,7 @@ describe("autobahn-feed", () => {
       ]);
     });
 
-    it("falls back to camelCase webcam URLs when primary lowercase fields are empty/invalid and parses dot-decimal EV kW", async () => {
+    it("falls back to camelCase webcam URLs, strips control chars, rejects credentialed URLs, and parses hyphenated/dot-decimal EV kW", async () => {
       const fetchMock = vi.fn<typeof fetch>(async (input) => {
         const url = getRequestUrl(input);
         if (url.endsWith("/A3/services/webcam")) {
@@ -326,8 +331,8 @@ describe("autobahn-feed", () => {
                 title: "A3 Fallback Webcam",
                 description: [],
                 coordinate: { lat: "50.01", long: "8.86" },
-                imageurl: "   ",
-                imageUrl: "https://verkehr.autobahn.de/fallback.jpg",
+                imageurl: "https://user:pass@verkehr.autobahn.de/secret.jpg",
+                imageUrl: "https://verkehr.autobahn.de/fall\nback.jpg",
                 linkurl: "javascript:void(0)",
                 streamUrl: "http://verkehr.autobahn.de/fallback-stream",
               },
@@ -343,11 +348,16 @@ describe("autobahn-feed", () => {
                 description: ["Ladepunkt 1: 50.5 kW", "Ladepunkt 2: -100 kW"],
                 coordinate: { lat: "50.01", long: "8.86" },
               },
+              {
+                identifier: "ev-hyphenated-prefix",
+                title: "Raststätte Hyphenated Prefix",
+                description: ["AC-22 kW", "DC-150 kW", "CCS-300 kW", "Korrektur: -400 kW"],
+                coordinate: { lat: "50.02", long: "8.87" },
+              },
             ],
           });
         }
-        const service = url.split("/services/")[1];
-        return jsonResponse({ [service]: [] });
+        return emptyServiceResponse(url);
       });
       vi.stubGlobal("fetch", fetchMock);
 
@@ -358,7 +368,52 @@ describe("autobahn-feed", () => {
         imageUrl: "https://verkehr.autobahn.de/fallback.jpg",
         streamUrl: "http://verkehr.autobahn.de/fallback-stream",
       });
-      expect(result.evStations[0]?.maxPowerKw).toBe(50.5);
+      expect(result.evStations.map((s) => ({ id: s.id, maxPowerKw: s.maxPowerKw }))).toEqual([
+        { id: "ev-dot-decimal", maxPowerKw: 50.5 },
+        { id: "ev-hyphenated-prefix", maxPowerKw: 300 },
+      ]);
+    });
+
+    it("tolerates unexpected upstream types on optional metadata and canonicalizes/filters roadIds before fetching", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = getRequestUrl(input);
+        if (url.endsWith("/A3/services/closure")) {
+          return jsonResponse({
+            closure: [
+              {
+                identifier: "cl-quirky-metadata",
+                title: "A3 Vollsperrung",
+                subtitle: "A3 Vollsperrung",
+                description: "  Vollsperrung wegen Unfall  ",
+                coordinate: { lat: "50.015", long: "8.862" },
+                isBlocked: "true",
+                startTimestamp: 1712345678,
+                extent: [8.8, 50.0, 8.9, 50.1],
+              },
+            ],
+          });
+        }
+        return emptyServiceResponse(url);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await getAutobahnFeed(
+        createA3CorridorRoute({ autobahnIds: ["a3", "A 3", "..", ".", "A3/../admin", "B10"] }),
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(result.roadsQueried).toEqual(["A3"]);
+      expect(result.closures).toEqual([
+        {
+          id: "cl-quirky-metadata",
+          roadId: "A3",
+          kind: "closure",
+          title: "A3 Vollsperrung",
+          description: ["Vollsperrung wegen Unfall"],
+          point: { lat: 50.015, lon: 8.862 },
+          isBlocked: true,
+        },
+      ]);
     });
   });
 
@@ -448,8 +503,7 @@ describe("autobahn-feed", () => {
             ],
           });
         }
-        const service = url.split("/services/")[1];
-        return jsonResponse({ [service]: [] });
+        return emptyServiceResponse(url);
       });
       vi.stubGlobal("fetch", fetchMock);
 
@@ -461,13 +515,14 @@ describe("autobahn-feed", () => {
       expect(result.closures[0]?.distanceToRouteKm).toBeCloseTo(0.1, 1);
     });
 
-    it("returns empty item buckets in trip mode when route.geometry is empty", async () => {
+    it("short-circuits without issuing upstream fetch calls in trip mode when route.geometry is empty", async () => {
       const fetchMock = createA3ServiceFetchMock();
       vi.stubGlobal("fetch", fetchMock);
 
       const result = await getAutobahnFeed(createA3TripRoute({ geometry: [] }));
 
-      expect(result.roadsQueried).toEqual(["A3"]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.roadsQueried).toEqual([]);
       expect(result.roadworks).toEqual([]);
       expect(result.closures).toEqual([]);
       expect(result.warnings).toEqual([]);
@@ -475,6 +530,67 @@ describe("autobahn-feed", () => {
       expect(result.parking).toEqual([]);
       expect(result.evStations).toEqual([]);
       expect(result.degradedSources).toEqual([]);
+    });
+
+    it("enforces exact corridorKm: 0 boundary and deterministic tie-breaking by distance then id", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = getRequestUrl(input);
+        if (url.endsWith("/A3/services/warning")) {
+          return jsonResponse({
+            warning: [
+              {
+                identifier: "warn-b",
+                title: "Exact vertex B",
+                description: [],
+                coordinate: { lat: "50.05", long: "8.57" },
+              },
+              {
+                identifier: "warn-a",
+                title: "Exact vertex A",
+                description: [],
+                coordinate: { lat: "50.05", long: "8.57" },
+              },
+              {
+                identifier: "warn-slightly-off",
+                title: "Slightly north of start",
+                description: [],
+                coordinate: { lat: "50.06", long: "8.57" },
+              },
+            ],
+          });
+        }
+        return emptyServiceResponse(url);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const zeroCorridor = await getAutobahnFeed(createA3TripRoute(), { corridorKm: 0 });
+      expect(zeroCorridor.warnings.map((w) => w.id)).toEqual(["warn-a", "warn-b"]);
+      expect(zeroCorridor.warnings.map((w) => w.distanceToRouteKm)).toEqual([0, 0]);
+
+      // With wider corridor, all three tie on routeProgressKm (0); closer items sort before farther, then by id
+      const widerCorridor = await getAutobahnFeed(createA3TripRoute(), { corridorKm: 3 });
+      expect(widerCorridor.warnings.map((w) => w.id)).toEqual([
+        "warn-a",
+        "warn-b",
+        "warn-slightly-off",
+      ]);
+    });
+
+    it("handles 1-point trip geometry safely and drops items when a 1-point geometry contains NaN", async () => {
+      const fetchMock = createA3ServiceFetchMock();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const validSinglePoint = await getAutobahnFeed(
+        createA3TripRoute({ geometry: [{ lat: 50.048, lon: 8.585 }] }),
+      );
+      expect(validSinglePoint.roadworks.map((r) => r.id)).toEqual(["rw-a3-frankfurt"]);
+
+      const nanSinglePoint = await getAutobahnFeed(
+        createA3TripRoute({ geometry: [{ lat: Number.NaN, lon: 8.585 }] }),
+      );
+      expect(nanSinglePoint.roadworks).toEqual([]);
+      expect(nanSinglePoint.closures).toEqual([]);
+      expect(nanSinglePoint.warnings).toEqual([]);
     });
   });
 
@@ -715,8 +831,7 @@ describe("autobahn-feed", () => {
             ],
           });
         }
-        const service = url.split("/services/")[1];
-        return jsonResponse({ [service]: [] });
+        return emptyServiceResponse(url);
       });
       vi.stubGlobal("fetch", fetchMock);
 
@@ -731,12 +846,12 @@ describe("autobahn-feed", () => {
           roadId: "A3",
           kind: "warning",
           title: "Gefahr durch Gegenstände",
-          subtitle: "Gefahr durch Gegenstände",
           description: ["Achtung", "Rechter Fahrstreifen"],
           point: { lat: 50.015, lon: 8.862 },
           isBlocked: false,
         },
       ]);
+      expect(result.warnings[0]?.subtitle).toBeUndefined();
     });
   });
 });
