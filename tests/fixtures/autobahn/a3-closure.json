@@ -1,0 +1,28 @@
+{
+  "closure": [
+    {
+      "identifier": "cl-a3-aschaffenburg",
+      "title": "A3 | AS Aschaffenburg-West",
+      "subtitle": "Vollsperrung Auffahrt Richtung Würzburg",
+      "description": ["Umleitung über U14 eingerichtet"],
+      "coordinate": {
+        "lat": "49.9720",
+        "long": "9.1520"
+      },
+      "isBlocked": "true",
+      "startTimestamp": "2026-04-15T20:00:00.000+0200",
+      "extent": "9.1400,49.9680,9.1650,49.9800"
+    },
+    {
+      "identifier": "cl-a3-koeln-far",
+      "title": "A3 | Kreuz Köln-Ost",
+      "subtitle": "Sperrung Überleitung",
+      "description": ["Gesperrt wegen Brückenprüfung"],
+      "coordinate": {
+        "lat": "50.9413",
+        "long": "7.0321"
+      },
+      "isBlocked": true
+    }
+  ]
+}

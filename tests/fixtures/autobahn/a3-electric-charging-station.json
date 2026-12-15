@@ -1,0 +1,53 @@
+{
+  "electric_charging_station": [
+    {
+      "identifier": "ev-a3-wuerzburg-hpc",
+      "title": "Raststätte Würzburg Nord",
+      "subtitle": "Ionity / EnBW Schnellladepark",
+      "description": [
+        "Betreiber: EnBW mobility+ AG",
+        "Ladepunkt 1: CCS 150.0 kW",
+        "Ladepunkt 2: CCS 50-300 kW",
+        "Ladepunkt 3: Typ 2 22,5 kW"
+      ],
+      "coordinate": {
+        "lat": "49.7650",
+        "long": "9.9350"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "ev-a3-weiskirchen-comma",
+      "title": "Raststätte Weiskirchen Süd",
+      "subtitle": "Schnelllader",
+      "description": ["Anschlussleistung: 43,5 kW AC", "Schnellladung: 150,5kW DC"],
+      "coordinate": {
+        "lat": "50.0320",
+        "long": "8.7500"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "ev-a3-no-power",
+      "title": "Autohof Marktheidenfeld",
+      "subtitle": "E-Ladesäule",
+      "description": ["24h zugänglich", "CCS / Typ 2", "Korrektur: -50 kW", "0 kW"],
+      "coordinate": {
+        "lat": "49.8520",
+        "long": "9.5480"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "ev-a3-passau-far",
+      "title": "Raststätte Donautal Ost",
+      "subtitle": "350 kW HPC",
+      "description": ["Ladepunkt 1: 350 kW"],
+      "coordinate": {
+        "lat": "48.5700",
+        "long": "13.4200"
+      },
+      "isBlocked": "false"
+    }
+  ]
+}
