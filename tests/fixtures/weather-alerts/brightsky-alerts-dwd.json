@@ -1,0 +1,54 @@
+{
+  "alerts": [
+    {
+      "id": 9001,
+      "alert_id": "2.49.0.0.276.0.DWD.PVW.1763240400000.severe-wind",
+      "status": "actual",
+      "effective": "2026-11-15T20:00:00+00:00",
+      "onset": "2026-11-15T21:00:00+00:00",
+      "expires": "2026-11-16T06:00:00+00:00",
+      "category": "met",
+      "response_type": "prepare",
+      "urgency": "immediate",
+      "severity": "severe",
+      "certainty": "likely",
+      "event_code": 51,
+      "event_en": "WIND GUSTS",
+      "event_de": "STURMBÖEN",
+      "headline_en": "Official WARNING of WIND GUSTS",
+      "headline_de": "Amtliche WARNUNG vor STURMBÖEN",
+      "description_en": "Severe wind gusts up to 85 km/h expected.",
+      "description_de": "Es treten Sturmböen mit Geschwindigkeiten bis 85 km/h auf."
+    },
+    {
+      "id": 9002,
+      "alert_id": "2.49.0.0.276.0.DWD.PVW.1763240400000.minor-frost",
+      "status": "actual",
+      "effective": "2026-11-15T21:00:00+00:00",
+      "onset": null,
+      "expires": "2026-11-16T08:00:00+00:00",
+      "severity": "minor",
+      "event_de": "FROST",
+      "headline_de": "Amtliche WARNUNG vor FROST",
+      "description_de": "Leichter Frost bis -2 °C."
+    },
+    {
+      "id": 9003,
+      "alert_id": "2.49.0.0.276.0.DWD.PVW.expired",
+      "status": "actual",
+      "effective": "2026-11-14T08:00:00+00:00",
+      "expires": "2026-11-15T18:00:00+00:00",
+      "severity": "extreme",
+      "headline_de": "Abgelaufene Unwetterwarnung"
+    },
+    {
+      "id": 9004,
+      "alert_id": "2.49.0.0.276.0.DWD.PVW.test-only",
+      "status": "test",
+      "effective": "2026-11-15T20:00:00+00:00",
+      "expires": "2026-11-16T10:00:00+00:00",
+      "severity": "extreme",
+      "headline_de": "Testwarnung"
+    }
+  ]
+}

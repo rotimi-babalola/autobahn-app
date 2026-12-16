@@ -78,6 +78,12 @@ export function roundToOneDecimal(value: number): number {
   return rounded === 0 ? 0 : rounded;
 }
 
+export function formatRoundedCoord(value: number, decimals = 2): string {
+  const formatted = value.toFixed(decimals);
+  const negativeZero = decimals > 0 ? `-0.${"0".repeat(decimals)}` : "-0";
+  return formatted === negativeZero ? formatted.slice(1) : formatted;
+}
+
 export function isValidGeoPoint(point: GeoPoint): boolean {
   return (
     Number.isFinite(point.lat) &&

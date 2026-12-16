@@ -1,0 +1,69 @@
+[
+  {
+    "id": "mow.DE-BY-WUE-SE007-20261115-001",
+    "version": 1,
+    "startDate": "2026-11-15T20:00:00+01:00",
+    "expiresDate": "2026-11-16T08:00:00+01:00",
+    "severity": "Extreme",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Gefahrenmeldung: Großbrand mit starker Rauchentwicklung nahe A3",
+      "en": "Hazard Warning: Major fire with heavy smoke near A3"
+    }
+  },
+  {
+    "id": "mow.DE-BY-PA-SE009-20261115-002",
+    "version": 1,
+    "startDate": "2026-11-15T20:00:00+01:00",
+    "expiresDate": "2026-11-16T08:00:00+01:00",
+    "severity": "Severe",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Lokale Warnung Raum Passau (weit abseits der Route)"
+    }
+  },
+  {
+    "id": "mow.DE-SH-KI-SE001-20261115-003",
+    "version": 1,
+    "startDate": "2026-11-15T20:00:00+01:00",
+    "expiresDate": "2026-11-16T08:00:00+01:00",
+    "severity": "Extreme",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Sturmflutwarnung Schleswig-Holstein"
+    }
+  },
+  {
+    "id": "mow.DE-HE-F-SE004-20261115-004",
+    "version": 2,
+    "startDate": "2026-11-15T18:00:00+01:00",
+    "expiresDate": "2026-11-16T08:00:00+01:00",
+    "severity": "Severe",
+    "type": "Cancel",
+    "i18nTitle": {
+      "de": "Entwarnung Frankfurt"
+    }
+  },
+  {
+    "id": "mow.DE-HE-F-SE005-20261114-005",
+    "version": 1,
+    "startDate": "2026-11-14T10:00:00+01:00",
+    "expiresDate": "2026-11-15T12:00:00+01:00",
+    "severity": "Severe",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Abgelaufene Meldung Hessen"
+    }
+  },
+  {
+    "id": "mow.GENERIC-PROXIMITY-20261115-006",
+    "version": 1,
+    "startDate": "2026-11-15T21:00:00+01:00",
+    "expiresDate": "2026-11-16T06:00:00+01:00",
+    "severity": "Moderate",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Verkehrsbeeinträchtigung durch Gefahrstoffaustritt"
+    }
+  }
+]

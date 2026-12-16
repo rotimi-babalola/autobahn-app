@@ -1,0 +1,24 @@
+[
+  {
+    "id": "pol.DE-BE-20261115-001",
+    "version": 1,
+    "startDate": "2026-11-15T20:00:00+01:00",
+    "expiresDate": "2026-11-16T06:00:00+01:00",
+    "severity": "Severe",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Polizeimeldung Berlin Mitte"
+    }
+  },
+  {
+    "id": "pol.DE-BY-WUE-20261115-002",
+    "version": 1,
+    "startDate": "2026-11-15T20:30:00+01:00",
+    "expiresDate": "2026-11-16T04:00:00+01:00",
+    "severity": "Moderate",
+    "type": "Alert",
+    "i18nTitle": {
+      "de": "Polizeiwarnung: Falschfahrer-Prävention & Vollsperrung A3"
+    }
+  }
+]

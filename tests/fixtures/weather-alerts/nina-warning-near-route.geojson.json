@@ -1,0 +1,15 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "description": "Pegel steigt im Bereich Hanau / Aschaffenburg."
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.92, 50.08]
+      }
+    }
+  ]
+}
