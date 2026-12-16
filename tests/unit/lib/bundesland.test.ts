@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  getBundeslandSlug,
   isBundeslandCode,
   resolveBundeslandByAgsPrefix,
   resolveBundeslandCode,
   resolveCityStateCode,
 } from "@/lib/bundesland";
+import type { BundeslandCode } from "@/lib/domain";
 import { formatRoundedCoord } from "@/lib/geo";
 
 describe("shared bundesland registry", () => {
@@ -45,6 +47,31 @@ describe("shared bundesland registry", () => {
     expect(resolveBundeslandCode("North Rhine-Westphalia")).toBe("NW");
     expect(resolveCityStateCode("Bremerhaven")).toBe("HB");
     expect(resolveBundeslandCode(undefined, "Berlin")).toBe("BE");
+  });
+
+  it("maps all 16 Bundesland codes to canonical mehr-schulferien.de API v2.1 slugs", () => {
+    const expectedSlugs: Record<BundeslandCode, string> = {
+      BW: "baden-wuerttemberg",
+      BY: "bayern",
+      BE: "berlin",
+      BB: "brandenburg",
+      HB: "bremen",
+      HH: "hamburg",
+      HE: "hessen",
+      MV: "mecklenburg-vorpommern",
+      NI: "niedersachsen",
+      NW: "nordrhein-westfalen",
+      RP: "rheinland-pfalz",
+      SL: "saarland",
+      SN: "sachsen",
+      ST: "sachsen-anhalt",
+      SH: "schleswig-holstein",
+      TH: "thueringen",
+    };
+
+    for (const [code, slug] of Object.entries(expectedSlugs) as Array<[BundeslandCode, string]>) {
+      expect(getBundeslandSlug(code)).toBe(slug);
+    }
   });
 
   it("formats rounded coordinates and avoids negative zero", () => {

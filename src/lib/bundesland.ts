@@ -6,6 +6,7 @@ const OFFICIAL_PREFIX_REGEX =
 interface BundeslandDefinition<K extends BundeslandCode = BundeslandCode> {
   readonly code: K;
   readonly ags: string;
+  readonly slug: string;
   readonly names: readonly string[];
   readonly cityStateNames?: readonly string[];
 }
@@ -15,30 +16,67 @@ type BundeslandRegistry = {
 };
 
 const BUNDESLAND_REGISTRY: BundeslandRegistry = {
-  SH: { code: "SH", ags: "01", names: ["schleswig holstein"] },
-  HH: { code: "HH", ags: "02", names: ["hamburg"], cityStateNames: ["hamburg"] },
-  NI: { code: "NI", ags: "03", names: ["niedersachsen", "lower saxony"] },
-  HB: { code: "HB", ags: "04", names: ["bremen"], cityStateNames: ["bremen", "bremerhaven"] },
-  NW: { code: "NW", ags: "05", names: ["nordrhein westfalen", "north rhine westphalia"] },
-  HE: { code: "HE", ags: "06", names: ["hessen", "hesse"] },
-  RP: { code: "RP", ags: "07", names: ["rheinland pfalz", "rhineland palatinate"] },
-  BW: { code: "BW", ags: "08", names: ["baden wurttemberg", "baden wuerttemberg"] },
-  BY: { code: "BY", ags: "09", names: ["bayern", "bavaria"] },
-  SL: { code: "SL", ags: "10", names: ["saarland"] },
-  BE: { code: "BE", ags: "11", names: ["berlin"], cityStateNames: ["berlin"] },
-  BB: { code: "BB", ags: "12", names: ["brandenburg"] },
+  SH: { code: "SH", ags: "01", slug: "schleswig-holstein", names: ["schleswig holstein"] },
+  HH: { code: "HH", ags: "02", slug: "hamburg", names: ["hamburg"], cityStateNames: ["hamburg"] },
+  NI: {
+    code: "NI",
+    ags: "03",
+    slug: "niedersachsen",
+    names: ["niedersachsen", "lower saxony"],
+  },
+  HB: {
+    code: "HB",
+    ags: "04",
+    slug: "bremen",
+    names: ["bremen"],
+    cityStateNames: ["bremen", "bremerhaven"],
+  },
+  NW: {
+    code: "NW",
+    ags: "05",
+    slug: "nordrhein-westfalen",
+    names: ["nordrhein westfalen", "north rhine westphalia"],
+  },
+  HE: { code: "HE", ags: "06", slug: "hessen", names: ["hessen", "hesse"] },
+  RP: {
+    code: "RP",
+    ags: "07",
+    slug: "rheinland-pfalz",
+    names: ["rheinland pfalz", "rhineland palatinate"],
+  },
+  BW: {
+    code: "BW",
+    ags: "08",
+    slug: "baden-wuerttemberg",
+    names: ["baden wurttemberg", "baden wuerttemberg"],
+  },
+  BY: { code: "BY", ags: "09", slug: "bayern", names: ["bayern", "bavaria"] },
+  SL: { code: "SL", ags: "10", slug: "saarland", names: ["saarland"] },
+  BE: { code: "BE", ags: "11", slug: "berlin", names: ["berlin"], cityStateNames: ["berlin"] },
+  BB: { code: "BB", ags: "12", slug: "brandenburg", names: ["brandenburg"] },
   MV: {
     code: "MV",
     ags: "13",
+    slug: "mecklenburg-vorpommern",
     names: [
       "mecklenburg vorpommern",
       "mecklenburg western pomerania",
       "mecklenburg west pomerania",
     ],
   },
-  SN: { code: "SN", ags: "14", names: ["sachsen", "saxony"] },
-  ST: { code: "ST", ags: "15", names: ["sachsen anhalt", "saxony anhalt"] },
-  TH: { code: "TH", ags: "16", names: ["thuringen", "thueringen", "thuringia"] },
+  SN: { code: "SN", ags: "14", slug: "sachsen", names: ["sachsen", "saxony"] },
+  ST: {
+    code: "ST",
+    ags: "15",
+    slug: "sachsen-anhalt",
+    names: ["sachsen anhalt", "saxony anhalt"],
+  },
+  TH: {
+    code: "TH",
+    ags: "16",
+    slug: "thueringen",
+    names: ["thuringen", "thueringen", "thuringia"],
+  },
 };
 
 const VALID_BUNDESLAND_CODES = new Set<string>();
@@ -94,6 +132,10 @@ function lookupBundesland(
 
 export function isBundeslandCode(value: string): value is BundeslandCode {
   return VALID_BUNDESLAND_CODES.has(value);
+}
+
+export function getBundeslandSlug(code: BundeslandCode): string {
+  return BUNDESLAND_REGISTRY[code].slug;
 }
 
 export function resolveBundeslandByAgsPrefix(

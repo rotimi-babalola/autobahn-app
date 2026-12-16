@@ -87,3 +87,33 @@ export interface OfficialAlertsResult {
   alerts: OfficialAlert[];
   degradedSources: string[];
 }
+
+export interface PublicHolidayEntry {
+  name: string;
+  date: string;
+}
+
+export interface SchoolVacationEntry {
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface StateHolidayData {
+  state: BundeslandCode;
+  publicHolidays: readonly PublicHolidayEntry[];
+  schoolVacations: readonly SchoolVacationEntry[];
+}
+
+export interface HolidayEvaluationInput {
+  departureDate: string;
+  states: readonly StateHolidayData[];
+}
+
+/**
+ * Bundesland public and school holiday advisories. Upstream failures report provider key `"holidays"`.
+ */
+export interface HolidayAdvisoriesResult {
+  holidayAdvisories: HolidayAdvisory[];
+  degradedSources: string[];
+}
