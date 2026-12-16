@@ -1,10 +1,10 @@
 import "server-only";
 import type { RouteContext } from "@/modules/route-engine";
-import { deduplicateAndSortAlerts, resolveDepartureMs } from "./alert-merge";
+import { deduplicateAndSortAlerts } from "./alert-merge";
 import { fetchBrightSkyAlertsForRoute } from "./brightsky-alerts";
 import { fetchNinaAlertsForRoute } from "./nina-alerts";
-import { sampleWaypointsForIntelligence } from "./shared";
-import type { OfficialAlertsResult } from "./types";
+import { resolveDepartureMs, sampleWaypointsForIntelligence } from "./shared";
+import type { OfficialAlertsResult, TripIntelligenceDegradedSource } from "./types";
 
 export async function getOfficialAlerts(route: RouteContext): Promise<OfficialAlertsResult> {
   const sampledWaypoints = sampleWaypointsForIntelligence(route.waypoints);
@@ -15,7 +15,7 @@ export async function getOfficialAlerts(route: RouteContext): Promise<OfficialAl
     fetchNinaAlertsForRoute(route, departureMs),
   ]);
 
-  const degradedSources: string[] = [];
+  const degradedSources: TripIntelligenceDegradedSource[] = [];
   if (brightSkyResult.degraded) {
     degradedSources.push("brightsky");
   }

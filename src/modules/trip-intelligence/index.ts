@@ -17,6 +17,7 @@ export type {
   RouteWeatherResult,
   SchoolVacationEntry,
   StateHolidayData,
+  TripIntelligenceDegradedSource,
   TripIntelligenceResult,
   TripIntelligenceSummary,
   WeatherHazard,

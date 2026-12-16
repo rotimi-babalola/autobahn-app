@@ -21,11 +21,6 @@ export function normalizeSeverity(raw: string | null | undefined): AlertSeverity
   return "minor";
 }
 
-export function resolveDepartureMs(departureIso: string): number {
-  const parsed = Date.parse(departureIso);
-  return Number.isFinite(parsed) ? parsed : Date.now();
-}
-
 export function isExpiredBeforeDeparture(
   expiresIso: string | undefined,
   departureMs: number,

@@ -1,3 +1,4 @@
+import { parseCivilDateDayNumber, resolveDepartureMs } from "./shared";
 import type {
   HolidayAdvisory,
   HolidayAdvisoryKind,
@@ -5,8 +6,8 @@ import type {
   RiskLevel,
 } from "./types";
 
-const ISO_CIVIL_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
-const ISO_LEADING_DATE_REGEX = /^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/;
+export { parseCivilDateDayNumber };
+
 const MS_PER_DAY = 86_400_000;
 const GERMAN_TIMEZONE = "Europe/Berlin";
 
@@ -36,27 +37,9 @@ const berlinDateFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-export function parseCivilDateDayNumber(rawDate: string): number | undefined {
-  const match = ISO_CIVIL_DATE_REGEX.exec(rawDate.trim());
-  if (match === null) {
-    return undefined;
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utcMs = Date.UTC(year, month - 1, day);
-  const date = new Date(utcMs);
-
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return undefined;
-  }
-
-  return Math.floor(utcMs / MS_PER_DAY);
+export interface ResolvedCivilDate {
+  readonly date: string;
+  readonly dayNumber: number;
 }
 
 export function formatCivilDateFromDayNumber(dayNumber: number): string {
@@ -75,36 +58,28 @@ export function getCivilYear(dayNumber: number): number {
   return new Date(dayNumber * MS_PER_DAY).getUTCFullYear();
 }
 
-function parseValidDepartureTimestamp(departureIso: string): number | undefined {
-  const trimmed = departureIso.trim();
-  const leadingDateMatch = ISO_LEADING_DATE_REGEX.exec(trimmed);
-  if (leadingDateMatch !== null && parseCivilDateDayNumber(leadingDateMatch[1]) === undefined) {
-    return undefined;
-  }
-
-  const parsedMs = Date.parse(trimmed);
-  return Number.isFinite(parsedMs) ? parsedMs : undefined;
-}
-
-export function resolveGermanCalendarDate(departureIso: string): string {
-  const parsedMs = parseValidDepartureTimestamp(departureIso);
-  const referenceDate = parsedMs !== undefined ? new Date(parsedMs) : new Date();
+export function resolveGermanCalendarDate(departureIso: string): ResolvedCivilDate {
+  const referenceDate = new Date(resolveDepartureMs(departureIso));
   const parts = berlinDateFormatter.formatToParts(referenceDate);
 
-  let year = "";
-  let month = "";
-  let day = "";
+  let year = 0;
+  let month = 0;
+  let day = 0;
   for (const part of parts) {
     if (part.type === "year") {
-      year = part.value;
+      year = Number(part.value);
     } else if (part.type === "month") {
-      month = part.value;
+      month = Number(part.value);
     } else if (part.type === "day") {
-      day = part.value;
+      day = Number(part.value);
     }
   }
 
-  return `${year}-${month}-${day}`;
+  const dayNumber = Math.floor(Date.UTC(year, month - 1, day) / MS_PER_DAY);
+  return {
+    date: formatCivilDateFromDayNumber(dayNumber),
+    dayNumber,
+  };
 }
 
 function isHighRiskOnHolidayDate(
@@ -144,6 +119,13 @@ function advisoryKey(advisory: HolidayAdvisory): string {
   return `${advisory.state}|${advisory.kind}|${advisory.name}|${advisory.startDate}|${advisory.endDate}`;
 }
 
+function compareCodepoint(a: string, b: string): number {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+}
+
 function compareAdvisories(a: HolidayAdvisory, b: HolidayAdvisory): number {
   const riskDiff = RISK_RANK[b.congestionRisk] - RISK_RANK[a.congestionRisk];
   if (riskDiff !== 0) {
@@ -155,17 +137,22 @@ function compareAdvisories(a: HolidayAdvisory, b: HolidayAdvisory): number {
     return kindDiff;
   }
 
-  const stateDiff = a.state.localeCompare(b.state);
+  const stateDiff = compareCodepoint(a.state, b.state);
   if (stateDiff !== 0) {
     return stateDiff;
   }
 
-  const startDiff = a.startDate.localeCompare(b.startDate);
+  const startDiff = compareCodepoint(a.startDate, b.startDate);
   if (startDiff !== 0) {
     return startDiff;
   }
 
-  return a.name.localeCompare(b.name);
+  const nameDiff = compareCodepoint(a.name, b.name);
+  if (nameDiff !== 0) {
+    return nameDiff;
+  }
+
+  return compareCodepoint(a.endDate, b.endDate);
 }
 
 export function evaluateHolidayAdvisories(input: HolidayEvaluationInput): HolidayAdvisory[] {

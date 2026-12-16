@@ -7,6 +7,9 @@ import type { RouteWaypoint } from "@/modules/route-engine";
 import type { BundeslandCode } from "./types";
 
 const MAX_SAMPLED_WAYPOINTS = 6;
+const ISO_CIVIL_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_LEADING_DATE_REGEX = /^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/;
+const MS_PER_DAY = 86_400_000;
 const NINA_STATE_ID_REGEX = /\bDE-([A-Z]{2})(?:[-.]|$)/gi;
 const ARS_12_REGEX = /^(0[1-9]|1[0-6])\d{10}$/;
 const AGS_8_REGEX = /^(0[1-9]|1[0-6])\d{6}$/;
@@ -25,6 +28,40 @@ export function normalizeNonEmptyString(raw: unknown): string | undefined {
   }
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function parseCivilDateDayNumber(rawDate: string): number | undefined {
+  const match = ISO_CIVIL_DATE_REGEX.exec(rawDate.trim());
+  if (match === null) {
+    return undefined;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utcMs = Date.UTC(year, month - 1, day);
+  const date = new Date(utcMs);
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+
+  return Math.floor(utcMs / MS_PER_DAY);
+}
+
+export function resolveDepartureMs(departureIso: string): number {
+  const trimmed = departureIso.trim();
+  const leadingDateMatch = ISO_LEADING_DATE_REGEX.exec(trimmed);
+  if (leadingDateMatch !== null && parseCivilDateDayNumber(leadingDateMatch[1]) === undefined) {
+    return Date.now();
+  }
+
+  const parsedMs = Date.parse(trimmed);
+  return Number.isFinite(parsedMs) ? parsedMs : Date.now();
 }
 
 export function sampleWaypointsForIntelligence(

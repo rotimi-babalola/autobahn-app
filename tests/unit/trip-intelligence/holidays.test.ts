@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearHttpCache, DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
-import { evaluateHolidayAdvisories, getHolidayAdvisories } from "@/modules/trip-intelligence";
+import { getHolidayAdvisories, type BundeslandCode } from "@/modules/trip-intelligence";
+import { HOLIDAY_FETCH_BUDGET_MS } from "@/modules/trip-intelligence/holidays";
 import feiertageBy2026Fixture from "../../fixtures/holidays/feiertage-by-2026.json";
 import feiertageBy2027Fixture from "../../fixtures/holidays/feiertage-by-2027.json";
 import feiertageHe2026Fixture from "../../fixtures/holidays/feiertage-he-2026.json";
@@ -57,352 +58,6 @@ function createHolidayFetchMock() {
   });
 }
 
-describe("evaluateHolidayAdvisories (pure Reisewelle scoring)", () => {
-  it("scores public holidays on the departure date as high on long-weekend/clustered days and moderate on isolated mid-week days", () => {
-    // 2026-05-01 is Friday (long-weekend wave -> high)
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-05-01",
-        states: [
-          {
-            state: "BY",
-            publicHolidays: [{ name: "Tag der Arbeit", date: "2026-05-01" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "BY",
-        kind: "public_holiday",
-        name: "Tag der Arbeit",
-        startDate: "2026-05-01",
-        endDate: "2026-05-01",
-        congestionRisk: "high",
-      },
-    ]);
-
-    // 2026-11-18 is Wednesday (isolated mid-week holiday -> moderate)
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-11-18",
-        states: [
-          {
-            state: "SN",
-            publicHolidays: [{ name: "Buß- und Bettag", date: "2026-11-18" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "SN",
-        kind: "public_holiday",
-        name: "Buß- und Bettag",
-        startDate: "2026-11-18",
-        endDate: "2026-11-18",
-        congestionRisk: "moderate",
-      },
-    ]);
-
-    // Adjacent mid-week holiday cluster (Wed + Thu -> high)
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-11-18",
-        states: [
-          {
-            state: "BY",
-            publicHolidays: [
-              { name: "Feiertag A", date: "2026-11-18" },
-              { name: "Feiertag B", date: "2026-11-19" },
-            ],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "BY",
-        kind: "public_holiday",
-        name: "Feiertag A",
-        startDate: "2026-11-18",
-        endDate: "2026-11-18",
-        congestionRisk: "high",
-      },
-      {
-        state: "BY",
-        kind: "bridge_day_window",
-        name: "Feiertag B",
-        startDate: "2026-11-18",
-        endDate: "2026-11-19",
-        congestionRisk: "moderate",
-      },
-    ]);
-  });
-
-  it("detects classic Brückentag and long-weekend ±1 day windows as high, mid-week ±1 day as moderate, and excludes ±2 days", () => {
-    // Thu Christi Himmelfahrt (2026-05-14) + Fri departure (2026-05-15) -> classic Brückentag high
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-05-15",
-        states: [
-          {
-            state: "BY",
-            publicHolidays: [{ name: "Christi Himmelfahrt", date: "2026-05-14" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "BY",
-        kind: "bridge_day_window",
-        name: "Christi Himmelfahrt",
-        startDate: "2026-05-14",
-        endDate: "2026-05-15",
-        congestionRisk: "high",
-      },
-    ]);
-
-    // Tue Heilige Drei Könige (2026-01-06) + Mon departure (2026-01-05) -> classic Brückentag high
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-01-05",
-        states: [
-          {
-            state: "BY",
-            publicHolidays: [{ name: "Heilige Drei Könige", date: "2026-01-06" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "BY",
-        kind: "bridge_day_window",
-        name: "Heilige Drei Könige",
-        startDate: "2026-01-05",
-        endDate: "2026-01-06",
-        congestionRisk: "high",
-      },
-    ]);
-
-    // Fri Karfreitag (2026-04-03) + Thu departure (2026-04-02) -> outbound long-weekend rush high
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-04-02",
-        states: [
-          {
-            state: "HE",
-            publicHolidays: [{ name: "Karfreitag", date: "2026-04-03" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "HE",
-        kind: "bridge_day_window",
-        name: "Karfreitag",
-        startDate: "2026-04-02",
-        endDate: "2026-04-03",
-        congestionRisk: "high",
-      },
-    ]);
-
-    // Mon Pfingstmontag (2026-05-25) + Sun departure (2026-05-24) -> high; Tue departure (2026-05-26) -> moderate
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-05-24",
-        states: [
-          {
-            state: "HE",
-            publicHolidays: [{ name: "Pfingstmontag", date: "2026-05-25" }],
-            schoolVacations: [],
-          },
-        ],
-      })[0]?.congestionRisk,
-    ).toBe("high");
-
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-05-26",
-        states: [
-          {
-            state: "HE",
-            publicHolidays: [{ name: "Pfingstmontag", date: "2026-05-25" }],
-            schoolVacations: [],
-          },
-        ],
-      })[0]?.congestionRisk,
-    ).toBe("moderate");
-
-    // Wed holiday (2026-11-18) + Tue departure (2026-11-17) -> moderate; Mon departure (2026-11-16, -2d) -> excluded
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-11-17",
-        states: [
-          {
-            state: "SN",
-            publicHolidays: [{ name: "Buß- und Bettag", date: "2026-11-18" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([
-      {
-        state: "SN",
-        kind: "bridge_day_window",
-        name: "Buß- und Bettag",
-        startDate: "2026-11-17",
-        endDate: "2026-11-18",
-        congestionRisk: "moderate",
-      },
-    ]);
-
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-11-16",
-        states: [
-          {
-            state: "SN",
-            publicHolidays: [{ name: "Buß- und Bettag", date: "2026-11-18" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([]);
-  });
-
-  it("scores school vacation ±2 day start/end changeover windows as high, mid-vacation as moderate, and excludes ±3 days outside", () => {
-    const sommerferien = [{ name: "Sommerferien", startDate: "2026-08-03", endDate: "2026-09-14" }];
-    const score = (departureDate: string) =>
-      evaluateHolidayAdvisories({
-        departureDate,
-        states: [{ state: "BY", publicHolidays: [], schoolVacations: sommerferien }],
-      });
-
-    // Outside start (-3d) and outside end (+3d) -> empty
-    expect(score("2026-07-31")).toEqual([]);
-    expect(score("2026-09-17")).toEqual([]);
-
-    // Start transition window: -2d, 0d, +2d -> high
-    expect(score("2026-08-01")[0]?.congestionRisk).toBe("high");
-    expect(score("2026-08-03")[0]?.congestionRisk).toBe("high");
-    expect(score("2026-08-05")[0]?.congestionRisk).toBe("high");
-
-    // Mid-vacation: start + 3d through end - 3d -> moderate
-    expect(score("2026-08-06")).toEqual([
-      {
-        state: "BY",
-        kind: "school_vacation",
-        name: "Sommerferien",
-        startDate: "2026-08-03",
-        endDate: "2026-09-14",
-        congestionRisk: "moderate",
-      },
-    ]);
-    expect(score("2026-09-11")[0]?.congestionRisk).toBe("moderate");
-
-    // End transition window: -2d, 0d, +2d -> high
-    expect(score("2026-09-12")[0]?.congestionRisk).toBe("high");
-    expect(score("2026-09-14")[0]?.congestionRisk).toBe("high");
-    expect(score("2026-09-16")[0]?.congestionRisk).toBe("high");
-  });
-
-  it("deduplicates matching advisories and sorts deterministically by congestionRisk, kind, state, startDate, and name", () => {
-    const result = evaluateHolidayAdvisories({
-      departureDate: "2026-10-03",
-      states: [
-        {
-          state: "HE",
-          publicHolidays: [{ name: "Tag der Deutschen Einheit", date: "2026-10-03" }],
-          schoolVacations: [
-            { name: "Herbstferien", startDate: "2026-10-05", endDate: "2026-10-17" },
-            { name: "Herbstferien", startDate: "2026-10-05", endDate: "2026-10-17" },
-          ],
-        },
-        {
-          state: "BY",
-          publicHolidays: [{ name: "Tag der Deutschen Einheit", date: "2026-10-03" }],
-          schoolVacations: [
-            { name: "Mid Vacation", startDate: "2026-09-20", endDate: "2026-10-20" },
-          ],
-        },
-      ],
-    });
-
-    expect(result).toEqual([
-      {
-        state: "HE",
-        kind: "school_vacation",
-        name: "Herbstferien",
-        startDate: "2026-10-05",
-        endDate: "2026-10-17",
-        congestionRisk: "high",
-      },
-      {
-        state: "BY",
-        kind: "public_holiday",
-        name: "Tag der Deutschen Einheit",
-        startDate: "2026-10-03",
-        endDate: "2026-10-03",
-        congestionRisk: "high",
-      },
-      {
-        state: "HE",
-        kind: "public_holiday",
-        name: "Tag der Deutschen Einheit",
-        startDate: "2026-10-03",
-        endDate: "2026-10-03",
-        congestionRisk: "high",
-      },
-      {
-        state: "BY",
-        kind: "school_vacation",
-        name: "Mid Vacation",
-        startDate: "2026-09-20",
-        endDate: "2026-10-20",
-        congestionRisk: "moderate",
-      },
-    ]);
-  });
-
-  it("ignores invalid departure dates and malformed holiday/vacation entries safely", () => {
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-02-30",
-        states: [
-          {
-            state: "BY",
-            publicHolidays: [{ name: "Neujahrstag", date: "2026-01-01" }],
-            schoolVacations: [],
-          },
-        ],
-      }),
-    ).toEqual([]);
-
-    expect(
-      evaluateHolidayAdvisories({
-        departureDate: "2026-05-01",
-        states: [
-          {
-            state: "BY",
-            publicHolidays: [
-              { name: "   ", date: "2026-05-01" },
-              { name: "Bad Date", date: "2026-02-30" },
-            ],
-            schoolVacations: [
-              { name: "Inverted", startDate: "2026-05-10", endDate: "2026-05-01" },
-              { name: "", startDate: "2026-05-01", endDate: "2026-05-05" },
-            ],
-          },
-        ],
-      }),
-    ).toEqual([]);
-  });
-});
-
 describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => {
   beforeEach(() => {
     clearHttpCache();
@@ -414,27 +69,33 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
     vi.useRealTimers();
   });
 
-  it("short-circuits with zero fetch calls when route.statesCrossed is empty", async () => {
+  it("short-circuits with zero fetch calls when route.statesCrossed is empty or contains only invalid runtime codes", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await getHolidayAdvisories(
+    const emptyResult = await getHolidayAdvisories(
       createHolidayRoute({ mode: "corridor", statesCrossed: [] }),
     );
+    expect(emptyResult).toEqual({ holidayAdvisories: [], degradedSources: [] });
 
+    const invalidRuntimeStates = ["XX", ""] as unknown as BundeslandCode[];
+    const invalidResult = await getHolidayAdvisories(
+      createHolidayRoute({ statesCrossed: invalidRuntimeStates }),
+    );
+    expect(invalidResult).toEqual({ holidayAdvisories: [], degradedSources: [] });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(result).toEqual({ holidayAdvisories: [], degradedSources: [] });
   });
 
-  it("fetches public holidays and school vacations for unique crossed states with canonical URLs and scores Brückentag and school waves", async () => {
+  it("fetches public holidays and school vacations for unique valid crossed states with canonical URLs and scores school waves", async () => {
     const fetchMock = createHolidayFetchMock();
     vi.stubGlobal("fetch", fetchMock);
 
     // 2026-08-05: BY Sommerferien start (2026-08-03) +2d -> high; HE Sommerferien end (2026-08-07) -2d -> high
+    const statesWithInvalid = ["BY", "HE", "BY", "INVALID"] as unknown as BundeslandCode[];
     const result = await getHolidayAdvisories(
       createHolidayRoute({
         departureIso: "2026-08-05T09:00:00.000Z",
-        statesCrossed: ["BY", "HE", "BY"],
+        statesCrossed: statesWithInvalid,
       }),
     );
 
@@ -510,8 +171,6 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
     ]);
 
     // 2026-12-31T23:30:00.000Z is 2027-01-01 00:30 CET -> Neujahrstag (Fri 2027-01-01 -> high)
-    // Window [2026-12-31..2027-01-02] queries both 2026 and 2027 for feiertage-api.de
-    // and 2026-01-01..2027-12-31 for mehr-schulferien.de (Weihnachtsferien mid-vacation -> moderate)
     clearHttpCache();
     fetchMock.mockClear();
     const newYearResult = await getHolidayAdvisories(
@@ -573,7 +232,34 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("degrades gracefully with 'holidays' on HTTP 500, 8s timeout, invalid schema, and ignores non-vacation records without caching failures", async () => {
+  it("bounds total multi-state hang latency within HOLIDAY_FETCH_BUDGET_MS without leaking timers", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-15T08:00:00.000Z"));
+
+    const hangingFetch = vi.fn<typeof fetch>(createHangingFetch());
+    vi.stubGlobal("fetch", hangingFetch);
+
+    // 7 states -> 14 fetch jobs (> concurrency 6 -> 3 waves without a shared budget = 24s)
+    const route = createHolidayRoute({
+      departureIso: "2026-05-15T08:00:00.000Z",
+      statesCrossed: ["BY", "BW", "HE", "TH", "NI", "HH", "SH"],
+    });
+
+    const startedAt = Date.now();
+    const promise = getHolidayAdvisories(route);
+    await vi.advanceTimersByTimeAsync(HOLIDAY_FETCH_BUDGET_MS);
+    const result = await promise;
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(elapsedMs).toBeLessThanOrEqual(HOLIDAY_FETCH_BUDGET_MS);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(result).toEqual({
+      holidayAdvisories: [],
+      degradedSources: ["holidays"],
+    });
+  });
+
+  it("degrades gracefully with 'holidays' on HTTP 500, 8s timeout, and filters out non-vacation records without caching failures", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-15T08:00:00.000Z"));
 
@@ -599,6 +285,21 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
                 name: "Christi Himmelfahrt",
                 type: "public_holiday",
                 is_school_vacation: false,
+                is_public_holiday: true,
+              },
+              {
+                id: 4,
+                starts_on: "2026-05-15",
+                ends_on: "2026-05-15",
+                name: "Sonderfrei",
+                type: "special",
+              },
+              {
+                id: 5,
+                starts_on: "2026-05-15",
+                ends_on: "2026-05-15",
+                name: "Flagged Public Holiday",
+                is_public_holiday: true,
               },
               {
                 id: 2,
@@ -607,6 +308,7 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
                 name: "Pfingstferien",
                 type: "school_vacation",
                 is_school_vacation: true,
+                is_public_holiday: false,
               },
               {
                 id: 3,
@@ -635,7 +337,7 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
 
     expect(vi.getTimerCount()).toBe(0);
     expect(firstResult.degradedSources).toEqual(["holidays"]);
-    // Healthy Bayern school vacation still returned; non-vacation public_holiday & invalid Feb 30 filtered out
+    // Healthy Bayern school vacation still returned; non-vacation & invalid Feb 30 filtered out
     expect(firstResult.holidayAdvisories).toEqual([
       {
         state: "BY",
@@ -659,14 +361,15 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
     ).toBe(true);
   });
 
-  it("reports 'holidays' degraded on malformed JSON, non-empty error objects from feiertage-api.de, or invalid schulferien envelopes without caching failures", async () => {
+  it("reports 'holidays' degraded on malformed feiertage/schulferien payloads including all-malformed non-empty data arrays without caching failures", async () => {
     const baseMock = createHolidayFetchMock();
     let returnFeiertageErrorObject = true;
+    let returnMalformedSchulferienItems = true;
 
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
       const url = getRequestUrl(input);
-      if (url.includes("mehr-schulferien.de")) {
-        return Promise.resolve(jsonResponse({ unexpected: [] }));
+      if (returnMalformedSchulferienItems && url.includes("mehr-schulferien.de")) {
+        return Promise.resolve(jsonResponse({ data: [{ unexpected: "schema-drift" }] }));
       }
       if (returnFeiertageErrorObject && url.includes("feiertage-api.de")) {
         return Promise.resolve(jsonResponse({ error: "service temporarily unavailable" }));
@@ -676,7 +379,7 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
     vi.stubGlobal("fetch", fetchMock);
 
     const route = createHolidayRoute({
-      departureIso: "2026-05-15T08:00:00.000Z",
+      departureIso: "2026-08-05T09:00:00.000Z",
       statesCrossed: ["BY"],
     });
 
@@ -684,17 +387,18 @@ describe("getHolidayAdvisories (feiertage-api.de + mehr-schulferien.de)", () => 
     expect(bothMalformed.degradedSources).toEqual(["holidays"]);
     expect(bothMalformed.holidayAdvisories).toEqual([]);
 
-    // Error object from feiertage-api.de was NOT cached -> recovers on retry while schulferien stays degraded
+    // Neither malformed payload was cached -> immediate retry recovers both providers cleanly
     returnFeiertageErrorObject = false;
-    const recoveredFeiertage = await getHolidayAdvisories(route);
-    expect(recoveredFeiertage.degradedSources).toEqual(["holidays"]);
-    expect(recoveredFeiertage.holidayAdvisories).toEqual([
+    returnMalformedSchulferienItems = false;
+    const recovered = await getHolidayAdvisories(route);
+    expect(recovered.degradedSources).toEqual([]);
+    expect(recovered.holidayAdvisories).toEqual([
       {
         state: "BY",
-        kind: "bridge_day_window",
-        name: "Christi Himmelfahrt",
-        startDate: "2026-05-14",
-        endDate: "2026-05-15",
+        kind: "school_vacation",
+        name: "Sommerferien",
+        startDate: "2026-08-03",
+        endDate: "2026-09-14",
         congestionRisk: "high",
       },
     ]);

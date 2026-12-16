@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { mapWithConcurrency } from "@/lib/async";
-import { getBundeslandSlug } from "@/lib/bundesland";
+import { getBundeslandSlug, isBundeslandCode } from "@/lib/bundesland";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import {
@@ -23,6 +23,7 @@ const FEIERTAGE_API_URL = "https://feiertage-api.de/api/";
 const MEHR_SCHULFERIEN_BASE_URL = "https://www.mehr-schulferien.de/api/v2.1/federal-states";
 const HOLIDAY_CACHE_TTL_SECONDS = 86_400;
 const MAX_CONCURRENT_HOLIDAY_REQUESTS = 6;
+export const HOLIDAY_FETCH_BUDGET_MS = 12_000;
 
 const FeiertageEnvelopeSchema = z
   .unknown()
@@ -47,6 +48,7 @@ const RawSchulferienPeriodSchema = z.object({
   ends_on: z.string(),
   type: z.string().nullable().optional(),
   is_school_vacation: z.boolean().nullable().optional(),
+  is_public_holiday: z.boolean().nullable().optional(),
 });
 
 function parseFeiertageResponse(raw: unknown): PublicHolidayEntry[] {
@@ -86,15 +88,11 @@ function parseFeiertageResponse(raw: unknown): PublicHolidayEntry[] {
 function parseSchulferienResponse(raw: unknown): SchoolVacationEntry[] {
   const envelope = SchulferienEnvelopeSchema.parse(raw);
   const vacations: SchoolVacationEntry[] = [];
+  let validRecordCount = 0;
 
   for (const rawPeriod of envelope.data) {
     const parsed = RawSchulferienPeriodSchema.safeParse(rawPeriod);
     if (!parsed.success) {
-      continue;
-    }
-
-    const normalizedType = parsed.data.type?.trim().toLowerCase();
-    if (parsed.data.is_school_vacation === false || normalizedType === "public_holiday") {
       continue;
     }
 
@@ -105,6 +103,21 @@ function parseSchulferienResponse(raw: unknown): SchoolVacationEntry[] {
       continue;
     }
 
+    validRecordCount += 1;
+
+    const normalizedType = parsed.data.type?.trim().toLowerCase();
+    const isNonVacationType =
+      normalizedType !== undefined &&
+      normalizedType !== "school_vacation" &&
+      normalizedType !== "vacation";
+    if (
+      parsed.data.is_school_vacation === false ||
+      parsed.data.is_public_holiday === true ||
+      isNonVacationType
+    ) {
+      continue;
+    }
+
     vacations.push({
       name,
       startDate: formatCivilDateFromDayNumber(startDay),
@@ -112,95 +125,44 @@ function parseSchulferienResponse(raw: unknown): SchoolVacationEntry[] {
     });
   }
 
+  if (envelope.data.length > 0 && validRecordCount === 0) {
+    throw new Error("mehr-schulferien.de response contained no usable period entries");
+  }
+
   return vacations;
 }
 
-type HolidayFetchTask =
-  | {
-      readonly kind: "public_holidays";
-      readonly state: BundeslandCode;
-      readonly year: number;
-    }
-  | {
-      readonly kind: "school_vacations";
-      readonly state: BundeslandCode;
-      readonly startDate: string;
-      readonly endDate: string;
-    };
+interface MutableStateHolidayData {
+  readonly state: BundeslandCode;
+  readonly publicHolidays: PublicHolidayEntry[];
+  readonly schoolVacations: SchoolVacationEntry[];
+}
 
-type HolidayFetchOutcome =
-  | {
-      readonly kind: "public_holidays";
-      readonly state: BundeslandCode;
-      readonly status: "fulfilled";
-      readonly entries: PublicHolidayEntry[];
-    }
-  | {
-      readonly kind: "school_vacations";
-      readonly state: BundeslandCode;
-      readonly status: "fulfilled";
-      readonly entries: SchoolVacationEntry[];
-    }
-  | {
-      readonly status: "degraded";
-    };
+interface HolidayFetchJob {
+  readonly run: (timeoutMs: number) => Promise<void>;
+}
 
-async function executeHolidayFetchTask(task: HolidayFetchTask): Promise<HolidayFetchOutcome> {
-  if (task.kind === "public_holidays") {
-    const params = new URLSearchParams({
-      jahr: String(task.year),
-      nur_land: task.state,
-    });
-    const url = `${FEIERTAGE_API_URL}?${params.toString()}`;
-    const cacheKey = `holidays:feiertage:${task.year}:${task.state}`;
-
-    try {
+function createFetchJob<T>(
+  url: string,
+  cacheKey: string,
+  parse: (raw: unknown) => T,
+  onSuccess: (entries: T) => void,
+): HolidayFetchJob {
+  return {
+    run: async (timeoutMs) => {
       const entries = await fetchJsonWithCache(url, {
         ttlSeconds: HOLIDAY_CACHE_TTL_SECONDS,
-        timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+        timeoutMs,
         cacheKey,
-        parse: parseFeiertageResponse,
+        parse,
       });
-      return {
-        kind: "public_holidays",
-        state: task.state,
-        status: "fulfilled",
-        entries,
-      };
-    } catch {
-      return { status: "degraded" };
-    }
-  }
-
-  const slug = getBundeslandSlug(task.state);
-  const params = new URLSearchParams({
-    start_date: task.startDate,
-    end_date: task.endDate,
-    type: "vacation",
-  });
-  const url = `${MEHR_SCHULFERIEN_BASE_URL}/${slug}/periods?${params.toString()}`;
-  const cacheKey = `holidays:schulferien:${slug}:${task.startDate}:${task.endDate}`;
-
-  try {
-    const entries = await fetchJsonWithCache(url, {
-      ttlSeconds: HOLIDAY_CACHE_TTL_SECONDS,
-      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
-      cacheKey,
-      parse: parseSchulferienResponse,
-    });
-    return {
-      kind: "school_vacations",
-      state: task.state,
-      status: "fulfilled",
-      entries,
-    };
-  } catch {
-    return { status: "degraded" };
-  }
+      onSuccess(entries);
+    },
+  };
 }
 
 export async function getHolidayAdvisories(route: RouteContext): Promise<HolidayAdvisoriesResult> {
-  const uniqueStates = Array.from(new Set(route.statesCrossed));
+  const uniqueStates = Array.from(new Set(route.statesCrossed.filter(isBundeslandCode)));
   if (uniqueStates.length === 0) {
     return {
       holidayAdvisories: [],
@@ -208,14 +170,9 @@ export async function getHolidayAdvisories(route: RouteContext): Promise<Holiday
     };
   }
 
-  const departureDate = resolveGermanCalendarDate(route.departureIso);
-  const departureDay = parseCivilDateDayNumber(departureDate);
-  if (departureDay === undefined) {
-    return {
-      holidayAdvisories: [],
-      degradedSources: [],
-    };
-  }
+  const { date: departureDate, dayNumber: departureDay } = resolveGermanCalendarDate(
+    route.departureIso,
+  );
 
   const publicHolidayYears = Array.from(
     new Set([
@@ -230,51 +187,70 @@ export async function getHolidayAdvisories(route: RouteContext): Promise<Holiday
   const vacationStartDate = `${String(minVacationYear).padStart(4, "0")}-01-01`;
   const vacationEndDate = `${String(maxVacationYear).padStart(4, "0")}-12-31`;
 
-  const tasks: HolidayFetchTask[] = [];
+  const stateDataList: MutableStateHolidayData[] = [];
+  const jobs: HolidayFetchJob[] = [];
+
   for (const state of uniqueStates) {
-    for (const year of publicHolidayYears) {
-      tasks.push({ kind: "public_holidays", state, year });
-    }
-    tasks.push({
-      kind: "school_vacations",
+    const bucket: MutableStateHolidayData = {
       state,
-      startDate: vacationStartDate,
-      endDate: vacationEndDate,
+      publicHolidays: [],
+      schoolVacations: [],
+    };
+    stateDataList.push(bucket);
+
+    for (const year of publicHolidayYears) {
+      const params = new URLSearchParams({ jahr: String(year), nur_land: state });
+      jobs.push(
+        createFetchJob(
+          `${FEIERTAGE_API_URL}?${params.toString()}`,
+          `holidays:feiertage:${year}:${state}`,
+          parseFeiertageResponse,
+          (entries) => {
+            bucket.publicHolidays.push(...entries);
+          },
+        ),
+      );
+    }
+
+    const slug = getBundeslandSlug(state);
+    const vacationParams = new URLSearchParams({
+      start_date: vacationStartDate,
+      end_date: vacationEndDate,
+      type: "vacation",
     });
+    jobs.push(
+      createFetchJob(
+        `${MEHR_SCHULFERIEN_BASE_URL}/${slug}/periods?${vacationParams.toString()}`,
+        `holidays:schulferien:${slug}:${vacationStartDate}:${vacationEndDate}`,
+        parseSchulferienResponse,
+        (entries) => {
+          bucket.schoolVacations.push(...entries);
+        },
+      ),
+    );
   }
 
-  const outcomes = await mapWithConcurrency(
-    tasks,
+  const deadlineMs = Date.now() + HOLIDAY_FETCH_BUDGET_MS;
+  const degradedFlags = await mapWithConcurrency(
+    jobs,
     MAX_CONCURRENT_HOLIDAY_REQUESTS,
-    executeHolidayFetchTask,
+    async (job): Promise<boolean> => {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        return true;
+      }
+
+      try {
+        await job.run(Math.min(DEFAULT_HTTP_TIMEOUT_MS, remainingMs));
+        return false;
+      } catch {
+        return true;
+      }
+    },
   );
 
-  const publicHolidaysByState = new Map<BundeslandCode, PublicHolidayEntry[]>();
-  const schoolVacationsByState = new Map<BundeslandCode, SchoolVacationEntry[]>();
-  for (const state of uniqueStates) {
-    publicHolidaysByState.set(state, []);
-    schoolVacationsByState.set(state, []);
-  }
-
-  let hasDegraded = false;
-  for (const outcome of outcomes) {
-    if (outcome.status === "degraded") {
-      hasDegraded = true;
-      continue;
-    }
-
-    if (outcome.kind === "public_holidays") {
-      publicHolidaysByState.get(outcome.state)?.push(...outcome.entries);
-    } else {
-      schoolVacationsByState.get(outcome.state)?.push(...outcome.entries);
-    }
-  }
-
-  const states: StateHolidayData[] = uniqueStates.map((state) => ({
-    state,
-    publicHolidays: publicHolidaysByState.get(state) ?? [],
-    schoolVacations: schoolVacationsByState.get(state) ?? [],
-  }));
+  const hasDegraded = degradedFlags.some(Boolean);
+  const states: readonly StateHolidayData[] = stateDataList;
 
   return {
     holidayAdvisories: evaluateHolidayAdvisories({ departureDate, states }),
