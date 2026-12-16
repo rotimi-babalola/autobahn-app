@@ -1,0 +1,60 @@
+{
+  "weather": [
+    {
+      "timestamp": "2026-11-15T22:00:00+00:00",
+      "source_id": 23869,
+      "temperature": 4.2,
+      "precipitation": 0.0,
+      "wind_speed": 18.5,
+      "visibility": 12000,
+      "condition": "dry",
+      "icon": "clear-night"
+    },
+    {
+      "timestamp": "2026-11-15T23:00:00+00:00",
+      "source_id": 23869,
+      "temperature": 0.8,
+      "precipitation": 0.6,
+      "wind_speed": 26.0,
+      "visibility": 1800,
+      "condition": "sleet",
+      "icon": "sleet"
+    },
+    {
+      "timestamp": "2026-11-16T00:00:00+00:00",
+      "source_id": 23869,
+      "temperature": 2.4,
+      "precipitation": 5.2,
+      "wind_speed": 64.0,
+      "visibility": 420,
+      "condition": "rain",
+      "icon": "rain"
+    },
+    {
+      "timestamp": "2026-11-16T01:00:00+00:00",
+      "source_id": 23869,
+      "temperature": 3.1,
+      "precipitation": 0.0,
+      "wind_speed": 22.0,
+      "visibility": null,
+      "condition": null,
+      "icon": "partly-cloudy-night"
+    },
+    {
+      "timestamp": "not-a-timestamp",
+      "temperature": 99.0,
+      "precipitation": 99.0,
+      "wind_speed": 99.0,
+      "visibility": 10,
+      "condition": "snow",
+      "icon": "snow"
+    }
+  ],
+  "sources": [
+    {
+      "id": 23869,
+      "dwd_station_id": "01420",
+      "station_name": "Frankfurt/Main"
+    }
+  ]
+}

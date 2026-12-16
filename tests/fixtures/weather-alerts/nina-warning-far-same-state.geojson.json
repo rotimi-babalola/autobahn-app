@@ -1,0 +1,23 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "description": "Warnung betrifft ausschließlich das Stadtgebiet Passau."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [13.35, 48.5],
+            [13.55, 48.5],
+            [13.55, 48.65],
+            [13.35, 48.65],
+            [13.35, 48.5]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "description": "Sichtbehinderung durch dichten Rauch zwischen Aschaffenburg und Würzburg.",
+        "geocode": [
+          {
+            "valueName": "ARS",
+            "value": "096630000000"
+          }
+        ]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [9.1, 49.7],
+            [10.05, 49.7],
+            [10.05, 50.05],
+            [9.1, 50.05],
+            [9.1, 49.7]
+          ]
+        ]
+      }
+    }
+  ]
+}
