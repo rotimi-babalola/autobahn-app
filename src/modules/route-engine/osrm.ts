@@ -1,14 +1,9 @@
 import { z } from "zod";
+import { normalizeAutobahnId } from "@/lib/domain";
 import { getServerEnv } from "@/lib/env";
-import { isValidGeoPoint, simplifyPolyline } from "@/lib/geo";
+import { isValidGeoPoint, roundToOneDecimal, simplifyPolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache, UpstreamHttpError } from "@/lib/http";
-import {
-  GeoJsonCoordinateSchema,
-  geoJsonCoordinateToGeoPoint,
-  normalizeAutobahnId,
-  parseDepartureIso,
-  roundToOneDecimal,
-} from "./shared";
+import { GeoJsonCoordinateSchema, geoJsonCoordinateToGeoPoint, parseDepartureIso } from "./shared";
 import { isRouteEngineError, RouteEngineError, type GeoPoint, type RouteContext } from "./types";
 import { resolveWaypointStates, sampleRouteWaypoints } from "./waypoints";
 

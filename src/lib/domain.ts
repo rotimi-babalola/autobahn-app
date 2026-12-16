@@ -39,6 +39,16 @@ export type KnownDegradedSource =
 export type AutobahnServiceKey =
   "roadworks" | "closure" | "warning" | "webcam" | "parking_lorry" | "electric_charging_station";
 
+const AUTOBAHN_ID_REGEX = /^A\s?(\d{1,3})$/i;
+
+export function normalizeAutobahnId(raw: string): string | undefined {
+  const match = AUTOBAHN_ID_REGEX.exec(raw.trim());
+  if (!match) {
+    return undefined;
+  }
+  return `A${match[1]}`;
+}
+
 export type TripReasonKey =
   | "closures_active"
   | "roadworks_active"

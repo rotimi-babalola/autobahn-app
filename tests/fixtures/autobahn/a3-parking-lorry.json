@@ -1,0 +1,15 @@
+{
+  "parking_lorry": [
+    {
+      "identifier": "park-a3-spessart",
+      "title": "Rastanlage Spessart Süd",
+      "subtitle": "A3 Richtung Würzburg",
+      "description": ["WC vorhanden", "LKW Stellplätze: 45"],
+      "coordinate": {
+        "lat": "49.9000",
+        "long": "9.4100"
+      },
+      "isBlocked": "false"
+    }
+  ]
+}

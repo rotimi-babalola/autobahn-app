@@ -1,0 +1,16 @@
+{
+  "warning": [
+    {
+      "identifier": "warn-a3-seligenstadt",
+      "title": "A3 | Seligenstädter Dreieck",
+      "subtitle": "Stau 4 km",
+      "description": ["Stockender Verkehr zwischen Hanau und Seligenstadt"],
+      "coordinate": {
+        "lat": "50.0150",
+        "long": "8.8620"
+      },
+      "isBlocked": "false",
+      "startTimestamp": "2026-04-15T14:20:00.000+0200"
+    }
+  ]
+}

@@ -73,6 +73,11 @@ function sphericalDistanceKm(a: Vec3, b: Vec3): number {
   return EARTH_RADIUS_KM * Math.atan2(magnitude(cross(a, b)), dot(a, b));
 }
 
+export function roundToOneDecimal(value: number): number {
+  const rounded = Math.round(value * 10) / 10;
+  return rounded === 0 ? 0 : rounded;
+}
+
 export function isValidGeoPoint(point: GeoPoint): boolean {
   return (
     Number.isFinite(point.lat) &&

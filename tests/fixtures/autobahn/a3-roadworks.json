@@ -1,0 +1,90 @@
+{
+  "roadworks": [
+    {
+      "identifier": "rw-a3-wuerzburg",
+      "title": "A3 | Würzburg-Heidingsfeld - Randersacker",
+      "subtitle": "Brückenbauarbeiten",
+      "description": [
+        "Beginn: 10.04.2026 07:00",
+        "Ende: 30.09.2026 18:00",
+        "Verengte Fahrstreifen in beiden Richtungen"
+      ],
+      "coordinate": {
+        "lat": "49.7680",
+        "long": "9.9400"
+      },
+      "isBlocked": "false",
+      "startTimestamp": "2026-04-10T07:00:00.000+0200",
+      "extent": "9.9200,49.7580,9.9600,49.7780"
+    },
+    {
+      "identifier": "rw-a3-frankfurt",
+      "title": "A3 | Frankfurter Kreuz - Offenbach",
+      "subtitle": "Fahrbahnerneuerung",
+      "description": [
+        "  Tagesbaustelle rechter Fahrstreifen  ",
+        "",
+        "Geschwindigkeitsbegrenzung 80 km/h"
+      ],
+      "coordinate": {
+        "lat": "50.0480",
+        "long": "8.5850"
+      },
+      "isBlocked": false,
+      "startTimestamp": "2026-04-12T06:00:00.000+0200",
+      "extent": "8.5700,50.0400,8.6100,50.0550"
+    },
+    {
+      "identifier": "rw-a3-aschaffenburg-5km",
+      "title": "A3 | Zubringer Aschaffenburg-Süd",
+      "subtitle": "Anschlussstelle",
+      "description": ["Ausfahrt verengt"],
+      "coordinate": {
+        "lat": "49.9450",
+        "long": "9.1500"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "rw-a3-passau-far",
+      "title": "A3 | Passau-Nord - Suben",
+      "subtitle": "Dauerbaustelle",
+      "description": ["Weit außerhalb der Route"],
+      "coordinate": {
+        "lat": "48.5667",
+        "long": "13.4319"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "rw-a3-malformed-coord",
+      "title": "A3 | Defekte Koordinate",
+      "description": ["Sollte verworfen werden"],
+      "coordinate": {
+        "lat": "not-a-lat",
+        "long": "8.654"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "rw-a3-out-of-range-coord",
+      "title": "A3 | Ungültiger Breitengrad",
+      "description": ["Sollte verworfen werden"],
+      "coordinate": {
+        "lat": "95.5",
+        "long": "8.654"
+      },
+      "isBlocked": "false"
+    },
+    {
+      "identifier": "   ",
+      "title": "A3 | Fehlende ID",
+      "description": ["Sollte verworfen werden"],
+      "coordinate": {
+        "lat": "50.0150",
+        "long": "8.8620"
+      },
+      "isBlocked": "false"
+    }
+  ]
+}
