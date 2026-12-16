@@ -5,6 +5,7 @@ import type {
   HolidayAdvisoryKind,
   KnownDegradedSource,
   RiskLevel,
+  TripReasonKey,
   WeatherHazard,
 } from "@/lib/domain";
 import type { GeoPoint } from "@/lib/geo";
@@ -15,6 +16,7 @@ export type {
   BundeslandCode,
   HolidayAdvisoryKind,
   RiskLevel,
+  TripReasonKey,
   WeatherHazard,
 };
 
@@ -122,4 +124,17 @@ export interface HolidayEvaluationInput {
 export interface HolidayAdvisoriesResult {
   holidayAdvisories: HolidayAdvisory[];
   degradedSources: TripIntelligenceDegradedSource[];
+}
+
+export interface AutobahnTripStats {
+  closuresCount: number;
+  roadworksCount: number;
+  warningsCount: number;
+}
+
+export interface TripRiskSummaryInput {
+  weatherAlongRoute: readonly WeatherSegment[];
+  alerts: readonly OfficialAlert[];
+  holidayAdvisories: readonly HolidayAdvisory[];
+  autobahnStats?: AutobahnTripStats;
 }
