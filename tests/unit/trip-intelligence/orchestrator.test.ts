@@ -363,4 +363,31 @@ describe("getTripIntelligence (unified orchestrator)", () => {
     expect(recoveredResult.alerts).toHaveLength(6);
     expect(recoveredResult.summary.overallRisk).toBe("high");
   });
+
+  it("executes weather, alerts, and holidays concurrently within a single timeout window when all three hang", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-15T22:00:00.000Z"));
+
+    const hangingFetch = vi.fn<typeof fetch>(createHangingFetch());
+    vi.stubGlobal("fetch", hangingFetch);
+
+    const startedAt = Date.now();
+    const pending = getTripIntelligence(createOrchestratorRoute());
+    await vi.advanceTimersByTimeAsync(DEFAULT_HTTP_TIMEOUT_MS);
+    const result = await pending;
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(elapsedMs).toBe(DEFAULT_HTTP_TIMEOUT_MS);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(result).toEqual({
+      weatherAlongRoute: [],
+      alerts: [],
+      holidayAdvisories: [],
+      summary: {
+        overallRisk: "low",
+        reasons: ["clear_conditions"],
+      },
+      degradedSources: ["brightsky", "nina", "holidays"],
+    });
+  });
 });
