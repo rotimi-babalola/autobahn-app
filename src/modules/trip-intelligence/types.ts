@@ -68,7 +68,7 @@ export type TripIntelligenceDegradedSource = Extract<
 
 export interface TripIntelligenceSummary {
   overallRisk: RiskLevel;
-  reasons: string[];
+  reasons: TripReasonKey[];
 }
 
 export interface TripIntelligenceResult {

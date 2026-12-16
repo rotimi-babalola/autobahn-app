@@ -269,10 +269,7 @@ describe("computeTripRiskSummary (deterministic overallRisk & bilingual reason k
       ],
     });
 
-    const allEmittedKeys: TripReasonKey[] = [
-      ...(summary.reasons as TripReasonKey[]),
-      "clear_conditions",
-    ];
+    const allEmittedKeys: TripReasonKey[] = [...summary.reasons, "clear_conditions"];
     for (const key of allEmittedKeys) {
       expect(en.reasons[key]).toBeTruthy();
       expect(de.reasons[key]).toBeTruthy();
