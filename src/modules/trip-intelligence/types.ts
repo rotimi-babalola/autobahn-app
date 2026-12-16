@@ -71,11 +71,18 @@ export interface TripIntelligenceResult {
   degradedSources: string[];
 }
 
+/**
+ * Route weather segments. Upstream failures report the provider key `"brightsky"`,
+ * which aggregators should deduplicate with `OfficialAlertsResult.degradedSources`.
+ */
 export interface RouteWeatherResult {
   weatherAlongRoute: WeatherSegment[];
   degradedSources: string[];
 }
 
+/**
+ * Official DWD and NINA alerts. Upstream failures report provider keys `"brightsky"` and/or `"nina"`.
+ */
 export interface OfficialAlertsResult {
   alerts: OfficialAlert[];
   degradedSources: string[];

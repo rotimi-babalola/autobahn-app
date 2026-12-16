@@ -1,11 +1,10 @@
 import "server-only";
 import { z } from "zod";
 import { mapWithConcurrency } from "@/lib/async";
-import { isValidGeoPoint } from "@/lib/geo";
+import { formatRoundedCoord, isValidGeoPoint } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import {
-  formatRoundedCoord,
   normalizeNonEmptyString,
   sampleWaypointsForIntelligence,
   type SampledWaypoint,
@@ -21,6 +20,7 @@ const BRIGHTSKY_WEATHER_URL = "https://api.brightsky.dev/weather";
 const BRIGHTSKY_WEATHER_TTL_SECONDS = 600;
 const MAX_CONCURRENT_WEATHER_REQUESTS = 6;
 const HOUR_MS = 3_600_000;
+const MAX_WEATHER_DELTA_MS = 3 * HOUR_MS;
 
 interface ParsedWeatherRecord extends WeatherHazardInput {
   readonly timestampMs: number;
@@ -60,12 +60,20 @@ function toFiniteNumber(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+const CONDITION_ALIASES: Readonly<Record<string, string>> = {
+  hail: "thunderstorm",
+};
+
 function resolveConditionAndIcon(
   rawCondition: string | null | undefined,
   rawIcon: string | null | undefined,
 ): { readonly condition: string; readonly icon: string } {
   const icon = normalizeNonEmptyString(rawIcon)?.toLowerCase();
-  const directCondition = normalizeNonEmptyString(rawCondition)?.toLowerCase();
+  const rawDirectCondition = normalizeNonEmptyString(rawCondition)?.toLowerCase();
+  const directCondition =
+    rawDirectCondition !== undefined && Object.hasOwn(CONDITION_ALIASES, rawDirectCondition)
+      ? CONDITION_ALIASES[rawDirectCondition]
+      : rawDirectCondition;
   const condition =
     directCondition ??
     (icon !== undefined && Object.hasOwn(ICON_TO_CONDITION, icon)
@@ -178,22 +186,27 @@ function selectClosestRecord(
     }
   }
 
+  if (best === undefined || bestDiffMs > MAX_WEATHER_DELTA_MS) {
+    return undefined;
+  }
+
   return best;
 }
 
 type SettledWaypointWeather =
   | { readonly status: "fulfilled"; readonly segment: WeatherSegment }
+  | { readonly status: "skipped" }
   | { readonly status: "degraded" };
 
 async function fetchWaypointWeather(sampled: SampledWaypoint): Promise<SettledWaypointWeather> {
   const { waypointIndex, waypoint } = sampled;
   if (!isValidGeoPoint(waypoint.point)) {
-    return { status: "degraded" };
+    return { status: "skipped" };
   }
 
   const etaMs = Date.parse(waypoint.etaIso);
   if (!Number.isFinite(etaMs)) {
-    return { status: "degraded" };
+    return { status: "skipped" };
   }
 
   const { startIso, endIso } = buildBracketedUtcWindow(etaMs);
@@ -263,7 +276,7 @@ export async function getRouteWeather(route: RouteContext): Promise<RouteWeather
   for (const outcome of outcomes) {
     if (outcome.status === "fulfilled") {
       weatherAlongRoute.push(outcome.segment);
-    } else {
+    } else if (outcome.status === "degraded") {
       hasDegraded = true;
     }
   }

@@ -1,69 +1,22 @@
+import {
+  isBundeslandCode,
+  resolveBundeslandByAgsPrefix,
+  resolveBundeslandCode,
+} from "@/lib/bundesland";
 import type { RouteWaypoint } from "@/modules/route-engine";
 import type { BundeslandCode } from "./types";
 
 const MAX_SAMPLED_WAYPOINTS = 6;
-const OFFICIAL_STATE_PREFIX_REGEX =
-  /^(?:freistaat|freie und hansestadt|freie hansestadt|hansestadt|land)\s+/;
 const NINA_STATE_ID_REGEX = /\bDE-([A-Z]{2})(?:[-.]|$)/gi;
-const STRICT_AGS_CODE_REGEX = /^(0[1-9]|1[0-6])(?:\d{3,10})?$/;
+const ARS_12_REGEX = /^(0[1-9]|1[0-6])\d{10}$/;
+const AGS_8_REGEX = /^(0[1-9]|1[0-6])\d{6}$/;
+const AGS_EXPLICIT_REGEX = /^(0[1-9]|1[0-6])(?:\d{3}|\d{6}|\d{10})?$/;
+const WARNCELLID_INLAND_REGEX = /^[178](0[1-9]|1[0-6])\d{6}$/;
+const MAX_STATE_FIELD_DEPTH = 2;
 
 export interface SampledWaypoint {
   readonly waypointIndex: number;
   readonly waypoint: RouteWaypoint;
-}
-
-const BUNDESLAND_ALIASES: Readonly<Record<BundeslandCode, readonly string[]>> = {
-  SH: ["schleswig holstein"],
-  HH: ["hamburg"],
-  NI: ["niedersachsen", "lower saxony"],
-  HB: ["bremen"],
-  NW: ["nordrhein westfalen", "north rhine westphalia"],
-  HE: ["hessen", "hesse"],
-  RP: ["rheinland pfalz", "rhineland palatinate"],
-  BW: ["baden wurttemberg", "baden wuerttemberg"],
-  BY: ["bayern", "bavaria"],
-  SL: ["saarland"],
-  BE: ["berlin"],
-  BB: ["brandenburg"],
-  MV: ["mecklenburg vorpommern", "mecklenburg western pomerania", "mecklenburg west pomerania"],
-  SN: ["sachsen", "saxony"],
-  ST: ["sachsen anhalt", "saxony anhalt"],
-  TH: ["thuringen", "thueringen", "thuringia"],
-};
-
-const AGS_PREFIX_TO_BUNDESLAND: Readonly<Record<string, BundeslandCode>> = {
-  "01": "SH",
-  "02": "HH",
-  "03": "NI",
-  "04": "HB",
-  "05": "NW",
-  "06": "HE",
-  "07": "RP",
-  "08": "BW",
-  "09": "BY",
-  "10": "SL",
-  "11": "BE",
-  "12": "BB",
-  "13": "MV",
-  "14": "SN",
-  "15": "ST",
-  "16": "TH",
-};
-
-const VALID_BUNDESLAND_CODES = new Set<BundeslandCode>(
-  Object.keys(BUNDESLAND_ALIASES) as BundeslandCode[],
-);
-
-const NORMALIZED_STATE_NAME_MAP = new Map<string, BundeslandCode>();
-for (const [code, aliases] of Object.entries(BUNDESLAND_ALIASES) as Array<
-  [BundeslandCode, readonly string[]]
->) {
-  const lowerCode = code.toLowerCase();
-  NORMALIZED_STATE_NAME_MAP.set(lowerCode, code);
-  NORMALIZED_STATE_NAME_MAP.set(`de ${lowerCode}`, code);
-  for (const alias of aliases) {
-    NORMALIZED_STATE_NAME_MAP.set(alias, code);
-  }
 }
 
 export function normalizeNonEmptyString(raw: unknown): string | undefined {
@@ -72,11 +25,6 @@ export function normalizeNonEmptyString(raw: unknown): string | undefined {
   }
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-export function formatRoundedCoord(value: number): string {
-  const formatted = value.toFixed(2);
-  return formatted === "-0.00" ? "0.00" : formatted;
 }
 
 export function sampleWaypointsForIntelligence(
@@ -103,55 +51,102 @@ export function sampleWaypointsForIntelligence(
   return sampled;
 }
 
-function normalizeStateLookupKey(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/ß/g, "ss")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-export function resolveBundeslandFromMetadataString(raw: string): BundeslandCode | undefined {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
-
-  const agsMatch = STRICT_AGS_CODE_REGEX.exec(trimmed);
-  if (agsMatch !== null) {
-    return AGS_PREFIX_TO_BUNDESLAND[agsMatch[1]];
-  }
-
-  const normalized = normalizeStateLookupKey(trimmed);
-  if (normalized.length === 0) {
-    return undefined;
-  }
-
-  const direct = NORMALIZED_STATE_NAME_MAP.get(normalized);
-  if (direct !== undefined) {
-    return direct;
-  }
-
-  const stripped = normalized.replace(OFFICIAL_STATE_PREFIX_REGEX, "");
-  return stripped !== normalized ? NORMALIZED_STATE_NAME_MAP.get(stripped) : undefined;
-}
-
 export function collectBundeslandCodesFromAlertId(id: string, out: Set<BundeslandCode>): void {
   for (const match of id.matchAll(NINA_STATE_ID_REGEX)) {
-    const upper = match[1].toUpperCase() as BundeslandCode;
-    if (VALID_BUNDESLAND_CODES.has(upper)) {
+    const upper = match[1].toUpperCase();
+    if (isBundeslandCode(upper)) {
       out.add(upper);
     }
   }
 }
 
-export function collectBundeslandCodesFromMetadata(value: unknown, out: Set<BundeslandCode>): void {
+export function resolveBundeslandFromGeocodeValue(
+  valueName: string | null | undefined,
+  rawValue: string,
+): BundeslandCode | undefined {
+  const trimmed = rawValue.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+
+  const scheme = normalizeNonEmptyString(valueName)?.toUpperCase();
+
+  if (scheme === "ARS") {
+    const match = ARS_12_REGEX.exec(trimmed);
+    return match !== null ? resolveBundeslandByAgsPrefix(match[1]) : undefined;
+  }
+
+  if (scheme === "AGS") {
+    const match = AGS_EXPLICIT_REGEX.exec(trimmed);
+    return match !== null ? resolveBundeslandByAgsPrefix(match[1]) : undefined;
+  }
+
+  if (scheme === "WARNCELLID" || scheme === "WARNCELL") {
+    const match = WARNCELLID_INLAND_REGEX.exec(trimmed);
+    return match !== null ? resolveBundeslandByAgsPrefix(match[1]) : undefined;
+  }
+
+  // Unknown explicit geocode schemes (e.g. POSTCODE, SHN, NUTS) must not be guessed as AGS.
+  if (scheme !== undefined) {
+    return undefined;
+  }
+
+  // Untagged numeric geocode values are accepted only when exact 12-digit ARS or 8-digit AGS.
+  const arsOrAgsMatch = ARS_12_REGEX.exec(trimmed) ?? AGS_8_REGEX.exec(trimmed);
+  if (arsOrAgsMatch !== null) {
+    return resolveBundeslandByAgsPrefix(arsOrAgsMatch[1]);
+  }
+
+  return resolveBundeslandCode(trimmed);
+}
+
+export function collectBundeslandCodesFromGeocodes(
+  rawGeocode: unknown,
+  out: Set<BundeslandCode>,
+): void {
+  if (rawGeocode === null || rawGeocode === undefined) {
+    return;
+  }
+
+  const entries = Array.isArray(rawGeocode) ? rawGeocode : [rawGeocode];
+  for (const entry of entries) {
+    if (typeof entry === "string") {
+      collectBundeslandCodesFromAlertId(entry, out);
+      const resolved = resolveBundeslandFromGeocodeValue(undefined, entry);
+      if (resolved !== undefined) {
+        out.add(resolved);
+      }
+      continue;
+    }
+
+    if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+      const record = entry as Record<string, unknown>;
+      const rawValue = typeof record.value === "string" ? record.value : undefined;
+      if (rawValue === undefined) {
+        continue;
+      }
+      const valueName = typeof record.valueName === "string" ? record.valueName : undefined;
+      collectBundeslandCodesFromAlertId(rawValue, out);
+      const resolved = resolveBundeslandFromGeocodeValue(valueName, rawValue);
+      if (resolved !== undefined) {
+        out.add(resolved);
+      }
+    }
+  }
+}
+
+export function collectBundeslandCodesFromStateField(
+  value: unknown,
+  out: Set<BundeslandCode>,
+  depth = 0,
+): void {
+  if (depth > MAX_STATE_FIELD_DEPTH || value === null || value === undefined) {
+    return;
+  }
+
   if (typeof value === "string") {
     collectBundeslandCodesFromAlertId(value, out);
-    const resolved = resolveBundeslandFromMetadataString(value);
+    const resolved = resolveBundeslandCode(value);
     if (resolved !== undefined) {
       out.add(resolved);
     }
@@ -160,24 +155,19 @@ export function collectBundeslandCodesFromMetadata(value: unknown, out: Set<Bund
 
   if (Array.isArray(value)) {
     for (const entry of value) {
-      collectBundeslandCodesFromMetadata(entry, out);
+      collectBundeslandCodesFromStateField(entry, out, depth + 1);
     }
     return;
   }
 
-  if (value !== null && typeof value === "object") {
+  if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    for (const key of [
-      "value",
-      "geocode",
-      "area",
-      "region",
-      "name",
-      "state",
-      "areaDesc",
-    ] as const) {
+    if ("geocode" in record) {
+      collectBundeslandCodesFromGeocodes(record.geocode, out);
+    }
+    for (const key of ["area", "region", "name", "state", "areaDesc"] as const) {
       if (key in record) {
-        collectBundeslandCodesFromMetadata(record[key], out);
+        collectBundeslandCodesFromStateField(record[key], out, depth + 1);
       }
     }
   }
