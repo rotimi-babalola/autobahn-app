@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearHttpCache, DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
 import type { AutobahnFeedResult, AutobahnItem } from "@/modules/autobahn-feed";
@@ -806,5 +808,409 @@ describe("fuel-ev-stops — Tankerkönig adapter", () => {
     );
     expect(malformedJsonResult.fuelStops).toEqual([]);
     expect(malformedJsonResult.degradedSources).toEqual(["tankerkoenig"]);
+  });
+});
+
+function collectSourceFiles(dirPath: string): string[] {
+  if (!fs.existsSync(dirPath)) {
+    return [];
+  }
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectSourceFiles(fullPath));
+    } else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+describe("fuel-ev-stops — deduplication, savings delta & segment ranking", () => {
+  beforeEach(() => {
+    clearHttpCache();
+  });
+
+  afterEach(() => {
+    clearHttpCache();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("deduplicates overlapping-radius station ids into their closest route segment without double-counting routeAveragePriceEur", async () => {
+    vi.stubEnv("TANKERKOENIG_API_KEY", undefined);
+
+    let callIndex = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => {
+        callIndex += 1;
+        if (callIndex === 1) {
+          return jsonResponse({
+            ok: true,
+            stations: [
+              {
+                id: "tk-shared",
+                name: "Shared Closer",
+                brand: "JET",
+                street: "Ausfahrt Nord",
+                houseNumber: "1",
+                place: "Wertheim",
+                postCode: 97877,
+                lat: 49.55,
+                lng: 9.58,
+                price: 1.7,
+                isOpen: true,
+              },
+              {
+                id: "tk-seg0-only",
+                name: "Segment 0 Station",
+                brand: "ARAL",
+                street: "Hauptstr.",
+                houseNumber: "2",
+                place: "Wertheim",
+                postCode: 97877,
+                lat: 49.6,
+                lng: 9.5,
+                price: 1.8,
+                isOpen: true,
+              },
+            ],
+          });
+        }
+        if (callIndex === 2) {
+          return jsonResponse({
+            ok: true,
+            stations: [
+              {
+                id: "tk-shared",
+                name: "Shared Farther Duplicate",
+                brand: "JET",
+                street: "Ausfahrt Nord",
+                houseNumber: "1",
+                place: "Wertheim",
+                postCode: 97877,
+                lat: 49.58,
+                lng: 9.65,
+                price: 1.7,
+                isOpen: true,
+              },
+              {
+                id: "tk-seg1-only",
+                name: "Segment 1 Station",
+                brand: "Shell",
+                street: "Bahnhofstr.",
+                houseNumber: "9",
+                place: "Rothenburg",
+                postCode: 91541,
+                lat: 49.2,
+                lng: 10.1,
+                price: 1.9,
+                isOpen: true,
+              },
+            ],
+          });
+        }
+        return jsonResponse({ ok: true, stations: [] });
+      }),
+    );
+
+    const result = await findRouteStops(createLongTripRoute(), createAutobahnFeed([]), "e10");
+
+    expect(result.fuelStops.map((stop) => stop.id)).toEqual([
+      "tk-shared",
+      "tk-seg0-only",
+      "tk-seg1-only",
+    ]);
+    expect(result.fuelStops[0].name).toBe("Shared Closer");
+    expect(result.routeAveragePriceEur).toBe(1.8);
+    expect(result.fuelStops[0].savingsVsRouteAvgCents).toBe(10);
+    expect(Object.is(result.fuelStops[1].savingsVsRouteAvgCents, 0)).toBe(true);
+    expect(result.fuelStops[2].savingsVsRouteAvgCents).toBe(-10);
+  });
+
+  it("computes routeAveragePriceEur and savingsVsRouteAvgCents accurately to 0.1 cent without IEEE-754 drift, omitting routeAveragePriceEur when empty", async () => {
+    vi.stubEnv("TANKERKOENIG_API_KEY", undefined);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          ok: true,
+          stations: [
+            {
+              id: "tk-low",
+              name: "Low",
+              brand: "JET",
+              street: "A",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.689,
+              isOpen: true,
+            },
+            {
+              id: "tk-mid",
+              name: "Mid",
+              brand: "HEM",
+              street: "B",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.749,
+              isOpen: true,
+            },
+            {
+              id: "tk-high",
+              name: "High",
+              brand: "ARAL",
+              street: "C",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.809,
+              isOpen: true,
+            },
+          ],
+        }),
+      ),
+    );
+
+    const exactResult = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+    expect(exactResult.routeAveragePriceEur).toBe(1.749);
+    expect(exactResult.fuelStops.map((s) => s.savingsVsRouteAvgCents)).toEqual([6, 0, -6]);
+    expect(Object.is(exactResult.fuelStops[1].savingsVsRouteAvgCents, 0)).toBe(true);
+
+    clearHttpCache();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          ok: true,
+          stations: [
+            {
+              id: "tk-1",
+              name: "S1",
+              brand: "JET",
+              street: "A",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.709,
+              isOpen: true,
+            },
+            {
+              id: "tk-2",
+              name: "S2",
+              brand: "HEM",
+              street: "B",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.719,
+              isOpen: true,
+            },
+            {
+              id: "tk-3",
+              name: "S3",
+              brand: "ARAL",
+              street: "C",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.809,
+              isOpen: true,
+            },
+          ],
+        }),
+      ),
+    );
+
+    const nonTerminating = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+    expect(nonTerminating.routeAveragePriceEur).toBe(1.746);
+    expect(nonTerminating.fuelStops.map((s) => s.savingsVsRouteAvgCents)).toEqual([3.7, 2.7, -6.3]);
+
+    clearHttpCache();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => jsonResponse({ ok: true, stations: [] })),
+    );
+    const emptyResult = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+    expect(emptyResult.routeAveragePriceEur).toBeUndefined();
+    expect(emptyResult.fuelStops).toEqual([]);
+  });
+
+  it("ranks <= 5 km stations ahead of cheaper > 5 km detours, caps each segment at top 4 while averaging all open stations, and preserves 5-8 km rural fallbacks", async () => {
+    vi.stubEnv("TANKERKOENIG_API_KEY", undefined);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => jsonResponse(frankfurtFixture)),
+    );
+    const fixtureResult = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+
+    expect(fixtureResult.fuelStops.map((s) => s.id)).toEqual([
+      "tk-jet-offenbach",
+      "tk-hem-dresden-plz",
+      "tk-aral-weiskirchen",
+      "tk-bft-rural-far",
+    ]);
+    expect(fixtureResult.routeAveragePriceEur).toBe(1.764);
+    expect(fixtureResult.fuelStops.map((s) => s.savingsVsRouteAvgCents)).toEqual([
+      7.5, 4.5, -22.5, 10.5,
+    ]);
+
+    clearHttpCache();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          ok: true,
+          stations: [
+            {
+              id: "tk-top-1",
+              name: "Top 1",
+              brand: "JET",
+              street: "A",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.6,
+              isOpen: true,
+            },
+            {
+              id: "tk-top-2-far",
+              name: "Top 2 Farther",
+              brand: "HEM",
+              street: "B",
+              place: "X",
+              postCode: "60311",
+              lat: 50.01,
+              lng: 9.15,
+              price: 1.65,
+              isOpen: true,
+            },
+            {
+              id: "tk-top-2-near",
+              name: "Top 2 Closer",
+              brand: "HEM",
+              street: "B",
+              place: "X",
+              postCode: "60311",
+              lat: 49.991,
+              lng: 9.15,
+              price: 1.65,
+              isOpen: true,
+            },
+            {
+              id: "tk-top-4",
+              name: "Top 4",
+              brand: "Esso",
+              street: "C",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.7,
+              isOpen: true,
+            },
+            {
+              id: "tk-pruned-5",
+              name: "Pruned 5",
+              brand: "Shell",
+              street: "D",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 1.8,
+              isOpen: true,
+            },
+            {
+              id: "tk-pruned-6-rast",
+              name: "Pruned Expensive Raststätte",
+              brand: "ARAL",
+              street: "E",
+              place: "X",
+              postCode: "60311",
+              lat: 49.99,
+              lng: 9.15,
+              price: 2.2,
+              isOpen: true,
+            },
+          ],
+        }),
+      ),
+    );
+    const cappedResult = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+    expect(cappedResult.fuelStops.map((s) => s.id)).toEqual([
+      "tk-top-1",
+      "tk-top-2-near",
+      "tk-top-2-far",
+      "tk-top-4",
+    ]);
+    // Mean across all 6 open stations: (1.6 + 1.65 + 1.65 + 1.7 + 1.8 + 2.2) / 6 = 10.6 / 6 = 1.766666...
+    expect(cappedResult.routeAveragePriceEur).toBe(1.767);
+    expect(cappedResult.fuelStops[0].savingsVsRouteAvgCents).toBe(16.7);
+
+    clearHttpCache();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          ok: true,
+          stations: [
+            {
+              id: "tk-only-rural-fallback",
+              name: "Rural Fallback",
+              brand: "bft",
+              street: "Landstr. 3",
+              place: "Dietzenbach",
+              postCode: 63128,
+              lat: 49.96,
+              lng: 8.76,
+              price: 1.699,
+              isOpen: true,
+            },
+          ],
+        }),
+      ),
+    );
+    const ruralResult = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+    expect(ruralResult.fuelStops.map((s) => s.id)).toEqual(["tk-only-rural-fallback"]);
+    expect(ruralResult.fuelStops[0].distanceFromRouteKm).toBeGreaterThan(5);
+  });
+
+  it("never references TANKERKOENIG_API_KEY env access or NEXT_PUBLIC_TANKERKOENIG_API_KEY in client-facing source directories", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    const clientDirs = [
+      path.join(repoRoot, "src/app"),
+      path.join(repoRoot, "src/i18n"),
+      path.join(repoRoot, "src/components"),
+    ];
+
+    const files = clientDirs.flatMap((dir) => collectSourceFiles(dir));
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const filePath of files) {
+      const contents = fs.readFileSync(filePath, "utf8");
+      expect(contents, `${filePath} must not read TANKERKOENIG_API_KEY`).not.toMatch(
+        /process\.env\.TANKERKOENIG_API_KEY|NEXT_PUBLIC_TANKERKOENIG_API_KEY/,
+      );
+      if (contents.includes('"use client"') || contents.includes("'use client'")) {
+        expect(contents, `${filePath} must not reference TANKERKOENIG_API_KEY`).not.toContain(
+          "TANKERKOENIG_API_KEY",
+        );
+      }
+    }
   });
 });

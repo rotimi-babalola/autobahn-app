@@ -1,13 +1,14 @@
 import "server-only";
 import { mapWithConcurrency } from "@/lib/async";
 import { getServerEnv } from "@/lib/env";
-import { preparePolyline, roundToOneDecimal } from "@/lib/geo";
+import { preparePolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import { selectFuelSearchAnchors, type FuelSearchAnchor } from "./anchors";
+import { rankRouteFuelStops } from "./ranking";
 import { parseTankerkoenigListResponse, type NormalizedTankerkoenigStation } from "./schemas";
 import { assertServerRuntime, resolveRoutePolylinePoints } from "./shared";
-import type { CombustionFuelType, FuelEvStopsResult, FuelStop } from "./types";
+import type { CombustionFuelType, FuelEvStopsResult } from "./types";
 
 assertServerRuntime();
 
@@ -101,9 +102,7 @@ export async function findCombustionFuelStops(
     },
   );
 
-  const polylinePoints = resolveRoutePolylinePoints(route);
-  const preparedRoute = preparePolyline(polylinePoints);
-  const fuelStops: FuelStop[] = [];
+  const stationBatches: Array<readonly NormalizedTankerkoenigStation[]> = [];
   let hadFailure = false;
 
   for (const outcome of settled) {
@@ -111,29 +110,28 @@ export async function findCombustionFuelStops(
       hadFailure = true;
       continue;
     }
-
-    for (const station of outcome.stations) {
-      const projection = preparedRoute.project(station.point);
-      if (
-        !Number.isFinite(projection.distanceFromRouteKm) ||
-        !Number.isFinite(projection.routeProgressKm)
-      ) {
-        continue;
-      }
-
-      fuelStops.push({
-        ...station,
-        distanceFromRouteKm: roundToOneDecimal(projection.distanceFromRouteKm),
-        routeProgressKm: roundToOneDecimal(projection.routeProgressKm),
-      });
-    }
+    stationBatches.push(outcome.stations);
   }
 
-  return {
+  const polylinePoints = resolveRoutePolylinePoints(route);
+  const preparedRoute = preparePolyline(polylinePoints);
+  const { routeAveragePriceEur, fuelStops } = rankRouteFuelStops(
+    stationBatches,
+    preparedRoute,
+    anchors,
+  );
+
+  const result: FuelEvStopsResult = {
     vehicleType: fuelType,
     isDemoPrices,
     fuelStops,
     evStops: [],
     degradedSources: hadFailure ? ["tankerkoenig"] : [],
   };
+
+  if (routeAveragePriceEur !== undefined) {
+    result.routeAveragePriceEur = routeAveragePriceEur;
+  }
+
+  return result;
 }
