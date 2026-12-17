@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "license": "CC BY 4.0 -  https://creativecommons.tankerkoenig.de",
+  "data": "MTS-K",
+  "status": "ok",
+  "stations": [
+    {
+      "id": "tk-shared-overlap",
+      "name": "Agip Ausfahrt Marktheidenfeld",
+      "brand": "Agip",
+      "street": "Würzburger Str.",
+      "houseNumber": "40",
+      "place": "Marktheidenfeld",
+      "postCode": 97828,
+      "lat": 49.851,
+      "lng": 9.555,
+      "dist": 0.9,
+      "price": 1.729,
+      "isOpen": true
+    },
+    {
+      "id": "tk-jet-wuerzburg",
+      "name": "JET Würzburg Heidingsfeld",
+      "brand": "JET",
+      "street": "Nürnberger Str.",
+      "houseNumber": "12",
+      "place": "Würzburg",
+      "postCode": 97084,
+      "lat": 49.775,
+      "lng": 9.93,
+      "dist": 1.5,
+      "price": 1.699,
+      "isOpen": true
+    },
+    {
+      "id": "tk-aral-wuerzburg-rast",
+      "name": "Aral Raststätte Würzburg Nord",
+      "brand": "ARAL",
+      "street": "BAB A3",
+      "houseNumber": "",
+      "place": "Würzburg",
+      "postCode": "97076",
+      "lat": 49.766,
+      "lng": 9.936,
+      "dist": 0.3,
+      "price": 1.999,
+      "isOpen": true
+    }
+  ]
+}

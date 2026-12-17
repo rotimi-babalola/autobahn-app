@@ -3,6 +3,7 @@ import type { AutobahnFeedResult } from "@/modules/autobahn-feed";
 import type { RouteContext } from "@/modules/route-engine";
 import { deriveEvStops } from "./ev-stops";
 import { assertServerRuntime } from "./shared";
+import { findCombustionFuelStops } from "./tankerkoenig";
 import type { EvStop, FuelEvStopsResult, FuelStop, VehicleFuelType } from "./types";
 
 assertServerRuntime();
@@ -24,13 +25,7 @@ export async function findRouteStops(
     };
   }
 
-  return {
-    vehicleType,
-    isDemoPrices: false,
-    fuelStops: [],
-    evStops: [],
-    degradedSources: [],
-  };
+  return findCombustionFuelStops(route, vehicleType);
 }
 
 export type { EvStop, FuelEvStopsResult, FuelStop, VehicleFuelType };
