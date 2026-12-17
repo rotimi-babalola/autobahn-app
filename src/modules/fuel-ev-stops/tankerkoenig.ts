@@ -12,7 +12,7 @@ import type { CombustionFuelType, FuelEvStopsResult, FuelStop } from "./types";
 assertServerRuntime();
 
 const TANKERKOENIG_LIST_URL = "https://creativecommons.tankerkoenig.de/json/list.php";
-export const TANKERKOENIG_DEMO_API_KEY = "00000000-0000-0000-0000-000000000002";
+const TANKERKOENIG_DEMO_API_KEY = "00000000-0000-0000-0000-000000000002";
 const TANKERKOENIG_RADIUS_KM = 8;
 const TANKERKOENIG_CACHE_TTL_SECONDS = 300;
 const TANKERKOENIG_MAX_CONCURRENCY = 4;
@@ -25,12 +25,10 @@ interface TankerkoenigCredentials {
 type AnchorQueryOutcome =
   | {
       readonly status: "fulfilled";
-      readonly anchorIndex: number;
       readonly stations: readonly NormalizedTankerkoenigStation[];
     }
   | {
       readonly status: "rejected";
-      readonly anchorIndex: number;
     };
 
 function resolveTankerkoenigCredentials(): TankerkoenigCredentials {
@@ -85,9 +83,9 @@ export async function findCombustionFuelStops(
   const settled = await mapWithConcurrency(
     anchors,
     TANKERKOENIG_MAX_CONCURRENCY,
-    async (anchor, anchorIndex): Promise<AnchorQueryOutcome> => {
+    async (anchor): Promise<AnchorQueryOutcome> => {
       const url = buildTankerkoenigListUrl(anchor, fuelType, apiKey);
-      const cacheKey = `tankerkoenig:list:${keyTier}:${fuelType}:${anchor.roundedLat}:${anchor.roundedLon}`;
+      const cacheKey = `tankerkoenig:list:${keyTier}:${fuelType}:${anchor.coordCellKey}`;
 
       try {
         const stations = await fetchJsonWithCache(url, {
@@ -96,9 +94,9 @@ export async function findCombustionFuelStops(
           cacheKey,
           parse: (raw) => parseTankerkoenigListResponse(raw, fuelType),
         });
-        return { status: "fulfilled", anchorIndex, stations };
+        return { status: "fulfilled", stations };
       } catch {
-        return { status: "rejected", anchorIndex };
+        return { status: "rejected" };
       }
     },
   );

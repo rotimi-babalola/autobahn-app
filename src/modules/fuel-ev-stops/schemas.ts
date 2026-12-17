@@ -67,7 +67,8 @@ function formatStreetWithHouseNumber(rawStreet: unknown, rawHouseNumber: unknown
 
 function normalizePostCode(raw: unknown): string {
   if (typeof raw === "string") {
-    return raw.trim();
+    const trimmed = raw.trim();
+    return /^\d{4}$/.test(trimmed) ? trimmed.padStart(5, "0") : trimmed;
   }
   if (typeof raw === "number" && Number.isInteger(raw) && raw > 0 && raw <= 99999) {
     return raw >= 1000 ? String(raw).padStart(5, "0") : String(raw);

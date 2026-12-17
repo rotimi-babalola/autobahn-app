@@ -479,6 +479,20 @@ describe("fuel-ev-stops — Tankerkönig adapter", () => {
       degradedSources: [],
     });
 
+    const emptyTripResult = await findRouteStops(
+      createA3TripRoute({ geometry: [], waypoints: [] }),
+      createAutobahnFeed([]),
+      "e10",
+    );
+    expect(requestedUrls).toHaveLength(0);
+    expect(emptyTripResult).toEqual({
+      vehicleType: "e10",
+      isDemoPrices: true,
+      fuelStops: [],
+      evStops: [],
+      degradedSources: [],
+    });
+
     const twoWaypointShortRoute = createA3TripRoute({
       distanceKm: 20,
       geometry: [
@@ -657,13 +671,16 @@ describe("fuel-ev-stops — Tankerkönig adapter", () => {
     expect(partialResult.fuelStops.length).toBeGreaterThan(0);
     expect(JSON.stringify(partialResult)).not.toContain("secret-key-should-not-leak");
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async () => jsonResponse(frankfurtFixture)),
+    const retryFetchMock = vi.fn<typeof fetch>(async () => jsonResponse(frankfurtFixture));
+    vi.stubGlobal("fetch", retryFetchMock);
+    const retryResult = await findRouteStops(
+      createLongTripRoute(),
+      feedWithAutobahnDegraded,
+      "e10",
     );
-    const retryResult = await findRouteStops(createA3TripRoute(), feedWithAutobahnDegraded, "e10");
     expect(retryResult.degradedSources).toEqual([]);
-    expect(retryResult.fuelStops.length).toBeGreaterThan(0);
+    expect(retryFetchMock).toHaveBeenCalledTimes(3);
+    expect(retryResult.fuelStops.length).toBeGreaterThan(partialResult.fuelStops.length);
   });
 
   it("deduplicates anchors sharing a rounded coordinate cell, interpolates sparse 90% anchors, and degrades on network or malformed JSON errors", async () => {

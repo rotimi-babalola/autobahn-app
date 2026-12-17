@@ -15,8 +15,7 @@ const SPARSE_INTERIOR_MATCH_RATIO = 0.12;
 export interface FuelSearchAnchor {
   readonly point: GeoPoint;
   readonly anchorProgressKm: number;
-  readonly roundedLat: string;
-  readonly roundedLon: string;
+  readonly coordCellKey: string;
 }
 
 function interpolateAlongPoints(points: readonly GeoPoint[], fraction: number): GeoPoint {
@@ -172,8 +171,7 @@ export function selectFuelSearchAnchors(route: RouteContext): FuelSearchAnchor[]
     rawAnchors.push({
       point,
       anchorProgressKm,
-      roundedLat: formatRoundedCoord(point.lat, 2),
-      roundedLon: formatRoundedCoord(point.lon, 2),
+      coordCellKey: `${formatRoundedCoord(point.lat, 2)}:${formatRoundedCoord(point.lon, 2)}`,
     });
   }
 
@@ -182,11 +180,10 @@ export function selectFuelSearchAnchors(route: RouteContext): FuelSearchAnchor[]
   const deduplicated: FuelSearchAnchor[] = [];
   const seenBuckets = new Set<string>();
   for (const anchor of rawAnchors) {
-    const bucketKey = `${anchor.roundedLat}:${anchor.roundedLon}`;
-    if (seenBuckets.has(bucketKey)) {
+    if (seenBuckets.has(anchor.coordCellKey)) {
       continue;
     }
-    seenBuckets.add(bucketKey);
+    seenBuckets.add(anchor.coordCellKey);
     deduplicated.push(anchor);
   }
 
