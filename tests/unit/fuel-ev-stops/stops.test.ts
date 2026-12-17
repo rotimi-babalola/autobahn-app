@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearHttpCache } from "@/lib/http";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutobahnFeedResult, AutobahnItem } from "@/modules/autobahn-feed";
 import {
   findRouteStops,
@@ -66,15 +65,9 @@ function createEvStation(overrides: Partial<AutobahnItem> & { id: string }): Aut
 }
 
 describe("fuel-ev-stops — EV mode", () => {
-  beforeEach(() => {
-    clearHttpCache();
-  });
-
   afterEach(() => {
-    clearHttpCache();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
-    vi.useRealTimers();
   });
 
   it("projects unblocked motorway EV stations in trip progression order with zero Tankerkönig calls", async () => {
@@ -297,6 +290,46 @@ describe("fuel-ev-stops — EV mode", () => {
     expect(result.evStops[0].distanceFromRouteKm).toBe(0);
     expect(result.evStops[0].routeProgressKm).toBeGreaterThan(40);
     expect(result.evStops[0].description).toEqual(["CCS 300 kW"]);
+  });
+
+  it("breaks equal progress and power ties by distance ascending then id ascending, and handles empty trip polylines safely", async () => {
+    const emptyPolylineRoute = createA3TripRoute({ geometry: [], waypoints: [] });
+    const emptyPolylineFeed = createAutobahnFeed([
+      createEvStation({ id: "ev-b", point: { lat: 50.01, lon: 8.86 }, maxPowerKw: 150 }),
+      createEvStation({ id: "ev-a", point: { lat: 49.99, lon: 9.15 }, maxPowerKw: 150 }),
+    ]);
+
+    const emptyPolylineResult = await findRouteStops(emptyPolylineRoute, emptyPolylineFeed, "ev");
+    expect(emptyPolylineResult.evStops.map((stop) => stop.id)).toEqual(["ev-a", "ev-b"]);
+    expect(emptyPolylineResult.evStops[0].distanceFromRouteKm).toBe(0);
+    expect(emptyPolylineResult.evStops[0].routeProgressKm).toBe(0);
+
+    const tieRoute = createA3TripRoute({
+      geometry: [
+        { lat: 50.0, lon: 8.0 },
+        { lat: 50.0, lon: 9.0 },
+      ],
+    });
+    const tieFeed = createAutobahnFeed([
+      createEvStation({ id: "ev-far", point: { lat: 50.0, lon: 7.95 }, maxPowerKw: 150 }),
+      createEvStation({ id: "ev-near-b", point: { lat: 50.0, lon: 7.99 }, maxPowerKw: 150 }),
+      createEvStation({ id: "ev-near-a", point: { lat: 50.0, lon: 7.99 }, maxPowerKw: 150 }),
+    ]);
+
+    const tieResult = await findRouteStops(tieRoute, tieFeed, "ev");
+    expect(tieResult.evStops.map((stop) => stop.id)).toEqual(["ev-near-a", "ev-near-b", "ev-far"]);
+  });
+
+  it("returns an empty typed placeholder result for combustion fuel types before Tankerkönig integration", async () => {
+    const result = await findRouteStops(createA3TripRoute(), createAutobahnFeed([]), "e10");
+
+    expect(result).toEqual({
+      vehicleType: "e10",
+      isDemoPrices: false,
+      fuelStops: [],
+      evStops: [],
+      degradedSources: [],
+    });
   });
 
   it("rejects execution and module evaluation in a browser runtime", async () => {
