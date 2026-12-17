@@ -1,17 +1,17 @@
 import {
   formatRoundedCoord,
-  haversineDistanceKm,
   isValidGeoPoint,
   preparePolyline,
   type GeoPoint,
   type PreparedPolyline,
 } from "@/lib/geo";
 import type { RouteContext, RouteWaypoint } from "@/modules/route-engine";
+import { resolveRoutePolylinePoints } from "./shared";
 
 const SHORT_TRIP_THRESHOLD_KM = 120;
 const SHORT_TRIP_FRACTIONS = [0.5] as const;
 const LONG_TRIP_FRACTIONS = [0.25, 0.5, 0.75, 0.9] as const;
-const SPARSE_INTERIOR_MATCH_RATIO = 0.12;
+const INTERIOR_WAYPOINT_MATCH_RATIO = 0.12;
 
 export interface FuelSearchAnchor {
   readonly point: GeoPoint;
@@ -19,48 +19,10 @@ export interface FuelSearchAnchor {
   readonly coordCellKey: string;
 }
 
-function interpolateAlongPoints(points: readonly GeoPoint[], fraction: number): GeoPoint {
-  if (points.length === 1 || fraction <= 0) {
-    return points[0];
-  }
-  if (fraction >= 1) {
-    return points[points.length - 1];
-  }
-
-  const cumulativeKm: number[] = [0];
-  let totalKm = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    totalKm += haversineDistanceKm(points[i - 1], points[i]);
-    cumulativeKm.push(totalKm);
-  }
-
-  if (totalKm <= 0) {
-    return points[0];
-  }
-
-  const targetKm = totalKm * fraction;
-  for (let i = 1; i < cumulativeKm.length; i += 1) {
-    const endKm = cumulativeKm[i];
-    if (endKm >= targetKm) {
-      const startKm = cumulativeKm[i - 1];
-      const span = endKm - startKm;
-      const ratio = span > 0 ? (targetKm - startKm) / span : 1;
-      const startPoint = points[i - 1];
-      const endPoint = points[i];
-      return {
-        lat: startPoint.lat + (endPoint.lat - startPoint.lat) * ratio,
-        lon: startPoint.lon + (endPoint.lon - startPoint.lon) * ratio,
-      };
-    }
-  }
-
-  return points[points.length - 1];
-}
-
 function resolveTotalDistanceKm(
   route: RouteContext,
   validWaypoints: readonly RouteWaypoint[],
-  geometryTotalKm: number,
+  polylineTotalKm: number,
 ): number {
   if (Number.isFinite(route.distanceKm) && route.distanceKm > 0) {
     return route.distanceKm;
@@ -71,14 +33,14 @@ function resolveTotalDistanceKm(
     return lastWaypoint.distanceFromStartKm;
   }
 
-  return geometryTotalKm;
+  return polylineTotalKm;
 }
 
 function findClosestUnusedWaypoint(
   candidates: readonly RouteWaypoint[],
   usedIndices: ReadonlySet<number>,
   targetKm: number,
-  maxDeltaKm?: number,
+  maxDeltaKm: number,
 ): number {
   let bestIndex = -1;
   let bestDelta = Number.POSITIVE_INFINITY;
@@ -88,7 +50,7 @@ function findClosestUnusedWaypoint(
       continue;
     }
     const delta = Math.abs(candidates[i].distanceFromStartKm - targetKm);
-    if (maxDeltaKm !== undefined && delta > maxDeltaKm) {
+    if (delta > maxDeltaKm) {
       continue;
     }
     if (delta < bestDelta) {
@@ -108,34 +70,25 @@ export function selectFuelSearchAnchors(
     return [];
   }
 
+  const projectionPolyline = preparedRoute ?? preparePolyline(resolveRoutePolylinePoints(route));
+  if (projectionPolyline.pointAtFraction(0) === undefined) {
+    return [];
+  }
+
   const validWaypoints = route.waypoints.filter(
     (wp) =>
       isValidGeoPoint(wp.point) &&
       Number.isFinite(wp.distanceFromStartKm) &&
       wp.distanceFromStartKm >= 0,
   );
-  const validGeometry = route.geometry.filter(isValidGeoPoint);
-
-  if (validWaypoints.length === 0 && validGeometry.length === 0) {
-    return [];
-  }
-
-  const projectionPolyline =
-    preparedRoute ??
-    (validGeometry.length >= 2
-      ? preparePolyline(validGeometry)
-      : validWaypoints.length >= 2
-        ? preparePolyline(validWaypoints.map((wp) => wp.point))
-        : undefined);
   const totalDistanceKm = resolveTotalDistanceKm(
     route,
     validWaypoints,
-    projectionPolyline?.totalLengthKm ?? 0,
+    projectionPolyline.totalLengthKm,
   );
 
   const fractions =
     totalDistanceKm < SHORT_TRIP_THRESHOLD_KM ? SHORT_TRIP_FRACTIONS : LONG_TRIP_FRACTIONS;
-
   const interiorWaypoints =
     validWaypoints.length >= 3
       ? validWaypoints.slice(1, -1)
@@ -143,14 +96,8 @@ export function selectFuelSearchAnchors(
         ? validWaypoints
         : [];
 
+  const maxDeltaKm = totalDistanceKm * INTERIOR_WAYPOINT_MATCH_RATIO;
   const usedInteriorIndices = new Set<number>();
-  const interpolationSource =
-    validGeometry.length >= 2 ? validGeometry : validWaypoints.map((wp) => wp.point);
-  const sparseMaxDeltaKm =
-    interiorWaypoints.length < fractions.length
-      ? totalDistanceKm * SPARSE_INTERIOR_MATCH_RATIO
-      : undefined;
-
   const rawAnchors: FuelSearchAnchor[] = [];
 
   for (const fraction of fractions) {
@@ -159,27 +106,24 @@ export function selectFuelSearchAnchors(
       interiorWaypoints,
       usedInteriorIndices,
       targetKm,
-      sparseMaxDeltaKm,
+      maxDeltaKm,
     );
 
     let point: GeoPoint;
     if (matchIndex !== -1) {
       usedInteriorIndices.add(matchIndex);
       point = interiorWaypoints[matchIndex].point;
-    } else if (interpolationSource.length >= 2) {
-      point = interpolateAlongPoints(interpolationSource, fraction);
     } else {
-      point = validWaypoints[0]?.point ?? validGeometry[0];
+      const interpolated = projectionPolyline.pointAtFraction(fraction);
+      if (interpolated === undefined) {
+        continue;
+      }
+      point = interpolated;
     }
-
-    const anchorProgressKm =
-      projectionPolyline !== undefined
-        ? projectionPolyline.project(point).routeProgressKm
-        : targetKm;
 
     rawAnchors.push({
       point,
-      anchorProgressKm,
+      anchorProgressKm: projectionPolyline.project(point).routeProgressKm,
       coordCellKey: `${formatRoundedCoord(point.lat, 2)}:${formatRoundedCoord(point.lon, 2)}`,
     });
   }

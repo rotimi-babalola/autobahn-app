@@ -1,4 +1,4 @@
-import { roundToOneDecimal, type PreparedPolyline } from "@/lib/geo";
+import { roundToDecimals, roundToOneDecimal, type PreparedPolyline } from "@/lib/geo";
 import type { FuelSearchAnchor } from "./anchors";
 import type { NormalizedTankerkoenigStation } from "./schemas";
 import type { FuelStop } from "./types";
@@ -66,11 +66,6 @@ function compareSegmentCandidates(a: ProjectedFuelCandidate, b: ProjectedFuelCan
   return a.station.id < b.station.id ? -1 : a.station.id > b.station.id ? 1 : 0;
 }
 
-function roundToThreeDecimals(value: number): number {
-  const rounded = Math.round(value * 1000) / 1000;
-  return rounded === 0 ? 0 : rounded;
-}
-
 export function rankRouteFuelStops(
   stationBatches: ReadonlyArray<readonly NormalizedTankerkoenigStation[]>,
   preparedRoute: PreparedPolyline,
@@ -110,7 +105,7 @@ export function rankRouteFuelStops(
     totalPriceEur += candidate.station.priceEur;
   }
   const rawAveragePriceEur = totalPriceEur / uniqueCandidates.length;
-  const routeAveragePriceEur = roundToThreeDecimals(rawAveragePriceEur);
+  const routeAveragePriceEur = roundToDecimals(rawAveragePriceEur, 3);
 
   const segmentCount = Math.max(1, anchors.length);
   const segmentBuckets: ProjectedFuelCandidate[][] = Array.from({ length: segmentCount }, () => []);

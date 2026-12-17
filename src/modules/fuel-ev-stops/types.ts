@@ -1,9 +1,10 @@
-import type { VehicleFuelType } from "@/lib/domain";
+import type { KnownDegradedSource, VehicleFuelType } from "@/lib/domain";
 import type { GeoPoint } from "@/lib/geo";
 
 export type { VehicleFuelType };
 
 export type CombustionFuelType = Exclude<VehicleFuelType, "ev">;
+export type FuelEvStopsDegradedSource = Extract<KnownDegradedSource, "tankerkoenig">;
 
 export interface FuelStop {
   id: string;
@@ -39,5 +40,5 @@ export interface FuelEvStopsResult {
   routeAveragePriceEur?: number;
   fuelStops: FuelStop[];
   evStops: EvStop[];
-  degradedSources: string[];
+  degradedSources: FuelEvStopsDegradedSource[];
 }

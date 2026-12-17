@@ -8,11 +8,9 @@ export interface ServerEnv {
   TANKERKOENIG_API_KEY: string | undefined;
 }
 
-function assertServerRuntime(): void {
+export function assertServerRuntime(subject = "Server-only environment configuration"): void {
   if (typeof window !== "undefined") {
-    throw new Error(
-      "Server-only environment configuration cannot be accessed in a browser runtime.",
-    );
+    throw new Error(`${subject} cannot be accessed in a browser runtime.`);
   }
 }
 

@@ -1,16 +1,16 @@
 import "server-only";
 import { mapWithConcurrency } from "@/lib/async";
-import { getServerEnv } from "@/lib/env";
+import { assertServerRuntime, getServerEnv } from "@/lib/env";
 import { preparePolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import { selectFuelSearchAnchors, type FuelSearchAnchor } from "./anchors";
 import { rankRouteFuelStops } from "./ranking";
 import { parseTankerkoenigListResponse, type NormalizedTankerkoenigStation } from "./schemas";
-import { assertServerRuntime, resolveRoutePolylinePoints } from "./shared";
+import { resolveRoutePolylinePoints } from "./shared";
 import type { CombustionFuelType, FuelEvStopsResult } from "./types";
 
-assertServerRuntime();
+assertServerRuntime("Server-only module fuel-ev-stops");
 
 const TANKERKOENIG_LIST_URL = "https://creativecommons.tankerkoenig.de/json/list.php";
 const TANKERKOENIG_DEMO_API_KEY = "00000000-0000-0000-0000-000000000002";
@@ -66,7 +66,6 @@ export async function findCombustionFuelStops(
   route: RouteContext,
   fuelType: CombustionFuelType,
 ): Promise<FuelEvStopsResult> {
-  assertServerRuntime();
   const { apiKey, isDemoPrices } = resolveTankerkoenigCredentials();
   const polylinePoints = resolveRoutePolylinePoints(route);
   const preparedRoute = preparePolyline(polylinePoints);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
+import type { GeoPoint } from "@/lib/geo";
 import type { CombustionFuelType } from "./types";
 
 export interface NormalizedTankerkoenigStation {
@@ -21,17 +21,17 @@ const TankerkoenigListEnvelopeSchema = z.object({
 });
 
 const RawTankerkoenigStationSchema = z.object({
-  id: z.string(),
+  id: z.string().trim().min(1),
   name: z.unknown().optional(),
   brand: z.unknown().optional(),
   street: z.unknown().optional(),
   houseNumber: z.unknown().optional(),
   place: z.unknown().optional(),
   postCode: z.unknown().optional(),
-  lat: z.number(),
-  lng: z.number(),
-  price: z.unknown().optional(),
-  isOpen: z.unknown().optional(),
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
+  price: z.number().finite().positive(),
+  isOpen: z.literal(true),
 });
 
 function normalizeTrimmedString(raw: unknown): string {
@@ -86,24 +86,6 @@ function normalizeStation(
   }
 
   const data = parsed.data;
-  const id = data.id.trim();
-  if (id.length === 0) {
-    return undefined;
-  }
-
-  const point: GeoPoint = { lat: data.lat, lon: data.lng };
-  if (!isValidGeoPoint(point)) {
-    return undefined;
-  }
-
-  if (data.isOpen !== true) {
-    return undefined;
-  }
-
-  if (typeof data.price !== "number" || !Number.isFinite(data.price) || data.price <= 0) {
-    return undefined;
-  }
-
   const brand = normalizeTrimmedString(data.brand);
   const rawName = normalizeTrimmedString(data.name);
   const name = rawName.length > 0 ? rawName : brand;
@@ -112,13 +94,13 @@ function normalizeStation(
   }
 
   return {
-    id,
+    id: data.id,
     name,
     brand,
     street: formatStreetWithHouseNumber(data.street, data.houseNumber),
     place: normalizeTrimmedString(data.place),
     postCode: normalizePostCode(data.postCode),
-    point,
+    point: { lat: data.lat, lon: data.lng },
     priceEur: data.price,
     fuelType,
     isOpen: true,
