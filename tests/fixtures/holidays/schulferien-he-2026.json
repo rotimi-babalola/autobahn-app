@@ -1,0 +1,40 @@
+{
+  "data": [
+    {
+      "id": 202611,
+      "starts_on": "2026-06-29",
+      "ends_on": "2026-08-07",
+      "name": "Sommerferien",
+      "type": "school_vacation",
+      "is_school_vacation": true,
+      "is_public_holiday": false
+    },
+    {
+      "id": 202612,
+      "starts_on": "2026-10-05",
+      "ends_on": "2026-10-17",
+      "name": "Herbstferien",
+      "type": "school_vacation",
+      "is_school_vacation": true,
+      "is_public_holiday": false
+    },
+    {
+      "id": 202613,
+      "starts_on": "2026-12-23",
+      "ends_on": "2027-01-12",
+      "name": "Weihnachtsferien",
+      "type": "school_vacation",
+      "is_school_vacation": true,
+      "is_public_holiday": false
+    }
+  ],
+  "meta": {
+    "api_version": "2.1",
+    "location": {
+      "id": 7,
+      "name": "Hessen",
+      "slug": "hessen",
+      "type": "federal_state"
+    }
+  }
+}

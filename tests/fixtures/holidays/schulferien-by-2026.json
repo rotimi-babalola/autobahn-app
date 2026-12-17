@@ -1,0 +1,40 @@
+{
+  "data": [
+    {
+      "id": 202601,
+      "starts_on": "2026-08-03",
+      "ends_on": "2026-09-14",
+      "name": "Sommerferien",
+      "type": "school_vacation",
+      "is_school_vacation": true,
+      "is_public_holiday": false
+    },
+    {
+      "id": 202602,
+      "starts_on": "2026-11-02",
+      "ends_on": "2026-11-06",
+      "name": "Herbstferien",
+      "type": "school_vacation",
+      "is_school_vacation": true,
+      "is_public_holiday": false
+    },
+    {
+      "id": 202603,
+      "starts_on": "2026-12-24",
+      "ends_on": "2027-01-08",
+      "name": "Weihnachtsferien",
+      "type": "school_vacation",
+      "is_school_vacation": true,
+      "is_public_holiday": false
+    }
+  ],
+  "meta": {
+    "api_version": "2.1",
+    "location": {
+      "id": 2,
+      "name": "Bayern",
+      "slug": "bayern",
+      "type": "federal_state"
+    }
+  }
+}

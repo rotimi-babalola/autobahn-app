@@ -3,6 +3,7 @@ import type {
   AlertSource,
   BundeslandCode,
   HolidayAdvisoryKind,
+  KnownDegradedSource,
   RiskLevel,
   WeatherHazard,
 } from "@/lib/domain";
@@ -58,6 +59,11 @@ export interface HolidayAdvisory {
   congestionRisk: RiskLevel;
 }
 
+export type TripIntelligenceDegradedSource = Extract<
+  KnownDegradedSource,
+  "brightsky" | "nina" | "holidays"
+>;
+
 export interface TripIntelligenceSummary {
   overallRisk: RiskLevel;
   reasons: string[];
@@ -68,7 +74,7 @@ export interface TripIntelligenceResult {
   alerts: OfficialAlert[];
   holidayAdvisories: HolidayAdvisory[];
   summary: TripIntelligenceSummary;
-  degradedSources: string[];
+  degradedSources: TripIntelligenceDegradedSource[];
 }
 
 /**
@@ -77,7 +83,7 @@ export interface TripIntelligenceResult {
  */
 export interface RouteWeatherResult {
   weatherAlongRoute: WeatherSegment[];
-  degradedSources: string[];
+  degradedSources: TripIntelligenceDegradedSource[];
 }
 
 /**
@@ -85,5 +91,35 @@ export interface RouteWeatherResult {
  */
 export interface OfficialAlertsResult {
   alerts: OfficialAlert[];
-  degradedSources: string[];
+  degradedSources: TripIntelligenceDegradedSource[];
+}
+
+export interface PublicHolidayEntry {
+  name: string;
+  date: string;
+}
+
+export interface SchoolVacationEntry {
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface StateHolidayData {
+  state: BundeslandCode;
+  publicHolidays: readonly PublicHolidayEntry[];
+  schoolVacations: readonly SchoolVacationEntry[];
+}
+
+export interface HolidayEvaluationInput {
+  departureDate: string;
+  states: readonly StateHolidayData[];
+}
+
+/**
+ * Bundesland public and school holiday advisories. Upstream failures report provider key `"holidays"`.
+ */
+export interface HolidayAdvisoriesResult {
+  holidayAdvisories: HolidayAdvisory[];
+  degradedSources: TripIntelligenceDegradedSource[];
 }
