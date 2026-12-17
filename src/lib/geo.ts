@@ -12,6 +12,7 @@ export interface PreparedPolyline {
   readonly totalLengthKm: number;
   project(point: GeoPoint): PolylineProjection;
   distanceTo(point: GeoPoint): number;
+  pointAtFraction(fraction: number): GeoPoint | undefined;
 }
 
 interface Vec3 {
@@ -27,6 +28,8 @@ interface PreparedArc {
 }
 
 interface PreparedSegment {
+  readonly startPoint: GeoPoint;
+  readonly endPoint: GeoPoint;
   readonly startVec: Vec3;
   readonly endVec: Vec3;
   readonly lengthKm: number;
@@ -73,9 +76,14 @@ function sphericalDistanceKm(a: Vec3, b: Vec3): number {
   return EARTH_RADIUS_KM * Math.atan2(magnitude(cross(a, b)), dot(a, b));
 }
 
-export function roundToOneDecimal(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
+export function roundToDecimals(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  const rounded = Math.round(value * factor) / factor;
   return rounded === 0 ? 0 : rounded;
+}
+
+export function roundToOneDecimal(value: number): number {
+  return roundToDecimals(value, 1);
 }
 
 export function formatRoundedCoord(value: number, decimals = 2): string {
@@ -113,6 +121,8 @@ export function haversineDistanceKm(a: GeoPoint, b: GeoPoint): number {
 }
 
 function buildPreparedSegment(
+  startPoint: GeoPoint,
+  endPoint: GeoPoint,
   startVec: Vec3,
   endVec: Vec3,
   cumulativeStartKm: number,
@@ -122,7 +132,7 @@ function buildPreparedSegment(
   const normalNormSq = dot(normal, normal);
 
   if (normalNormSq < 1e-24) {
-    return { startVec, endVec, lengthKm, cumulativeStartKm, arc: null };
+    return { startPoint, endPoint, startVec, endVec, lengthKm, cumulativeStartKm, arc: null };
   }
 
   const invNormalNorm = 1 / Math.sqrt(normalNormSq);
@@ -133,6 +143,8 @@ function buildPreparedSegment(
   };
 
   return {
+    startPoint,
+    endPoint,
     startVec,
     endVec,
     lengthKm,
@@ -231,6 +243,7 @@ const EMPTY_PREPARED_POLYLINE: PreparedPolyline = {
     routeProgressKm: 0,
   }),
   distanceTo: () => Number.POSITIVE_INFINITY,
+  pointAtFraction: () => undefined,
 };
 
 export function preparePolyline(polyline: readonly GeoPoint[]): PreparedPolyline {
@@ -247,20 +260,26 @@ export function preparePolyline(polyline: readonly GeoPoint[]): PreparedPolyline
         routeProgressKm: 0,
       }),
       distanceTo: (point) => haversineDistanceKm(point, first),
+      pointAtFraction: () => first,
     };
   }
 
   const segments: PreparedSegment[] = [];
+  let startPoint = first;
   let startVec = toUnitVector(first);
   let cumulativeKm = 0;
 
   for (let i = 1; i < polyline.length; i += 1) {
-    const endVec = toUnitVector(polyline[i]);
-    const segment = buildPreparedSegment(startVec, endVec, cumulativeKm);
+    const endPoint = polyline[i];
+    const endVec = toUnitVector(endPoint);
+    const segment = buildPreparedSegment(startPoint, endPoint, startVec, endVec, cumulativeKm);
     segments.push(segment);
     cumulativeKm += segment.lengthKm;
+    startPoint = endPoint;
     startVec = endVec;
   }
+
+  const last = polyline[polyline.length - 1];
 
   return {
     totalLengthKm: cumulativeKm,
@@ -273,6 +292,27 @@ export function preparePolyline(polyline: readonly GeoPoint[]): PreparedPolyline
       };
     },
     distanceTo: (point) => findBestMatch(toUnitVector(point), segments).distanceKm,
+    pointAtFraction: (fraction) => {
+      if (cumulativeKm <= 0 || fraction <= 0) {
+        return first;
+      }
+      if (fraction >= 1) {
+        return last;
+      }
+      const targetKm = cumulativeKm * fraction;
+      for (const segment of segments) {
+        const endKm = segment.cumulativeStartKm + segment.lengthKm;
+        if (endKm >= targetKm) {
+          const ratio =
+            segment.lengthKm > 0 ? (targetKm - segment.cumulativeStartKm) / segment.lengthKm : 1;
+          return {
+            lat: segment.startPoint.lat + (segment.endPoint.lat - segment.startPoint.lat) * ratio,
+            lon: segment.startPoint.lon + (segment.endPoint.lon - segment.startPoint.lon) * ratio,
+          };
+        }
+      }
+      return last;
+    },
   };
 }
 
@@ -327,7 +367,13 @@ export function simplifyPolyline(points: readonly GeoPoint[], toleranceKm: numbe
       continue;
     }
 
-    const segment = buildPreparedSegment(unitVectors[startIndex], unitVectors[endIndex], 0);
+    const segment = buildPreparedSegment(
+      points[startIndex],
+      points[endIndex],
+      unitVectors[startIndex],
+      unitVectors[endIndex],
+      0,
+    );
     let maxDistanceKm = -1;
     let farthestIndex = -1;
 

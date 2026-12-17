@@ -5,6 +5,7 @@ import {
   isValidGeoPoint,
   preparePolyline,
   projectPointOnPolylineKm,
+  roundToDecimals,
   simplifyPolyline,
   type GeoPoint,
 } from "@/lib/geo";
@@ -245,5 +246,39 @@ describe("simplifyPolyline", () => {
     ];
     const simplifiedLoop = simplifyPolyline(loop, 0.1);
     expect(simplifiedLoop).toEqual([start, loopMid, start]);
+  });
+});
+
+describe("PreparedPolyline.pointAtFraction", () => {
+  it("handles empty, single-point, zero-length, and multi-segment polylines", () => {
+    expect(preparePolyline([]).pointAtFraction(0.5)).toBeUndefined();
+    expect(preparePolyline([MUNICH]).pointAtFraction(0.5)).toEqual(MUNICH);
+    expect(preparePolyline([MUNICH, MUNICH]).pointAtFraction(0.5)).toEqual(MUNICH);
+
+    const line = preparePolyline([
+      { lat: 50.0, lon: 8.0 },
+      { lat: 50.0, lon: 9.0 },
+      { lat: 50.0, lon: 10.0 },
+    ]);
+    expect(line.pointAtFraction(0)).toEqual({ lat: 50.0, lon: 8.0 });
+    expect(line.pointAtFraction(-0.2)).toEqual({ lat: 50.0, lon: 8.0 });
+    expect(line.pointAtFraction(1)).toEqual({ lat: 50.0, lon: 10.0 });
+    expect(line.pointAtFraction(1.5)).toEqual({ lat: 50.0, lon: 10.0 });
+
+    const mid = line.pointAtFraction(0.5);
+    expect(mid?.lat).toBeCloseTo(50.0, 5);
+    expect(mid?.lon).toBeCloseTo(9.0, 2);
+
+    const quarter = line.pointAtFraction(0.25);
+    expect(quarter?.lat).toBeCloseTo(50.0, 5);
+    expect(quarter?.lon).toBeCloseTo(8.5, 2);
+  });
+});
+
+describe("roundToDecimals", () => {
+  it("rounds to the requested precision and normalizes -0 to 0", () => {
+    expect(roundToDecimals(1.7456, 3)).toBe(1.746);
+    expect(roundToDecimals(3.666, 1)).toBe(3.7);
+    expect(Object.is(roundToDecimals(-0.0001, 3), 0)).toBe(true);
   });
 });

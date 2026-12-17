@@ -1,19 +1,25 @@
 import "server-only";
+import { assertServerRuntime } from "@/lib/env";
 import type { AutobahnFeedResult } from "@/modules/autobahn-feed";
 import type { RouteContext } from "@/modules/route-engine";
 import { deriveEvStops } from "./ev-stops";
-import { assertServerRuntime } from "./shared";
 import { findCombustionFuelStops } from "./tankerkoenig";
-import type { EvStop, FuelEvStopsResult, FuelStop, VehicleFuelType } from "./types";
+import type {
+  EvStop,
+  FuelEvStopsDegradedSource,
+  FuelEvStopsResult,
+  FuelStop,
+  VehicleFuelType,
+} from "./types";
 
-assertServerRuntime();
+assertServerRuntime("Server-only module fuel-ev-stops");
 
 export async function findRouteStops(
   route: RouteContext,
   autobahnFeed: AutobahnFeedResult,
   vehicleType: VehicleFuelType,
 ): Promise<FuelEvStopsResult> {
-  assertServerRuntime();
+  assertServerRuntime("Server-only module fuel-ev-stops");
 
   if (vehicleType === "ev") {
     return {
@@ -28,4 +34,4 @@ export async function findRouteStops(
   return findCombustionFuelStops(route, vehicleType);
 }
 
-export type { EvStop, FuelEvStopsResult, FuelStop, VehicleFuelType };
+export type { EvStop, FuelEvStopsDegradedSource, FuelEvStopsResult, FuelStop, VehicleFuelType };
