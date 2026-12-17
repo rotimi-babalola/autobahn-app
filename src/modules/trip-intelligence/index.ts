@@ -1,10 +1,12 @@
 export { getOfficialAlerts } from "./alerts";
 export { evaluateHolidayAdvisories } from "./holiday-scoring";
 export { getHolidayAdvisories } from "./holidays";
+export { computeTripRiskSummary } from "./risk";
 export { evaluateWeatherHazards, getRouteWeather } from "./weather";
 export type {
   AlertSeverity,
   AlertSource,
+  AutobahnTripStats,
   BundeslandCode,
   HolidayAdvisoriesResult,
   HolidayAdvisory,
@@ -20,6 +22,8 @@ export type {
   TripIntelligenceDegradedSource,
   TripIntelligenceResult,
   TripIntelligenceSummary,
+  TripReasonKey,
+  TripRiskSummaryInput,
   WeatherHazard,
   WeatherHazardInput,
   WeatherSegment,
