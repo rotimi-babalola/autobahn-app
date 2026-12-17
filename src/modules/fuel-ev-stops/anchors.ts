@@ -4,6 +4,7 @@ import {
   isValidGeoPoint,
   preparePolyline,
   type GeoPoint,
+  type PreparedPolyline,
 } from "@/lib/geo";
 import type { RouteContext, RouteWaypoint } from "@/modules/route-engine";
 
@@ -99,7 +100,10 @@ function findClosestUnusedWaypoint(
   return bestIndex;
 }
 
-export function selectFuelSearchAnchors(route: RouteContext): FuelSearchAnchor[] {
+export function selectFuelSearchAnchors(
+  route: RouteContext,
+  preparedRoute?: PreparedPolyline,
+): FuelSearchAnchor[] {
   if (route.mode === "corridor") {
     return [];
   }
@@ -116,25 +120,28 @@ export function selectFuelSearchAnchors(route: RouteContext): FuelSearchAnchor[]
     return [];
   }
 
-  const preparedGeometry = validGeometry.length >= 2 ? preparePolyline(validGeometry) : undefined;
+  const projectionPolyline =
+    preparedRoute ??
+    (validGeometry.length >= 2
+      ? preparePolyline(validGeometry)
+      : validWaypoints.length >= 2
+        ? preparePolyline(validWaypoints.map((wp) => wp.point))
+        : undefined);
   const totalDistanceKm = resolveTotalDistanceKm(
     route,
     validWaypoints,
-    preparedGeometry?.totalLengthKm ?? 0,
+    projectionPolyline?.totalLengthKm ?? 0,
   );
 
   const fractions =
     totalDistanceKm < SHORT_TRIP_THRESHOLD_KM ? SHORT_TRIP_FRACTIONS : LONG_TRIP_FRACTIONS;
 
   const interiorWaypoints =
-    validWaypoints.length === 1
-      ? validWaypoints
-      : validWaypoints.filter(
-          (wp) =>
-            totalDistanceKm > 0 &&
-            wp.distanceFromStartKm > 0 &&
-            wp.distanceFromStartKm < totalDistanceKm,
-        );
+    validWaypoints.length >= 3
+      ? validWaypoints.slice(1, -1)
+      : validWaypoints.length === 1
+        ? validWaypoints
+        : [];
 
   const usedInteriorIndices = new Set<number>();
   const interpolationSource =
@@ -166,7 +173,9 @@ export function selectFuelSearchAnchors(route: RouteContext): FuelSearchAnchor[]
     }
 
     const anchorProgressKm =
-      preparedGeometry !== undefined ? preparedGeometry.project(point).routeProgressKm : targetKm;
+      projectionPolyline !== undefined
+        ? projectionPolyline.project(point).routeProgressKm
+        : targetKm;
 
     rawAnchors.push({
       point,

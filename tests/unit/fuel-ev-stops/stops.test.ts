@@ -899,7 +899,7 @@ describe("fuel-ev-stops — deduplication, savings delta & segment ranking", () 
               },
               {
                 id: "tk-seg1-only",
-                name: "Segment 1 Station",
+                name: "Segment 1 Cheaper Station",
                 brand: "Shell",
                 street: "Bahnhofstr.",
                 houseNumber: "9",
@@ -907,7 +907,7 @@ describe("fuel-ev-stops — deduplication, savings delta & segment ranking", () 
                 postCode: 91541,
                 lat: 49.2,
                 lng: 10.1,
-                price: 1.9,
+                price: 1.6,
                 isOpen: true,
               },
             ],
@@ -919,16 +919,18 @@ describe("fuel-ev-stops — deduplication, savings delta & segment ranking", () 
 
     const result = await findRouteStops(createLongTripRoute(), createAutobahnFeed([]), "e10");
 
+    // Segment 0 stops emit before Segment 1 even though Segment 1 has a cheaper station (1.60 < 1.70)
     expect(result.fuelStops.map((stop) => stop.id)).toEqual([
       "tk-shared",
       "tk-seg0-only",
       "tk-seg1-only",
     ]);
     expect(result.fuelStops[0].name).toBe("Shared Closer");
-    expect(result.routeAveragePriceEur).toBe(1.8);
-    expect(result.fuelStops[0].savingsVsRouteAvgCents).toBe(10);
-    expect(Object.is(result.fuelStops[1].savingsVsRouteAvgCents, 0)).toBe(true);
-    expect(result.fuelStops[2].savingsVsRouteAvgCents).toBe(-10);
+    // Exact mean across 3 unique stations (1.70, 1.80, 1.60) = 5.10 / 3 = 1.70
+    expect(result.routeAveragePriceEur).toBe(1.7);
+    expect(Object.is(result.fuelStops[0].savingsVsRouteAvgCents, 0)).toBe(true);
+    expect(result.fuelStops[1].savingsVsRouteAvgCents).toBe(-10);
+    expect(result.fuelStops[2].savingsVsRouteAvgCents).toBe(10);
   });
 
   it("computes routeAveragePriceEur and savingsVsRouteAvgCents accurately to 0.1 cent without IEEE-754 drift, omitting routeAveragePriceEur when empty", async () => {

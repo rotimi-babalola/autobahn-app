@@ -68,7 +68,9 @@ export async function findCombustionFuelStops(
 ): Promise<FuelEvStopsResult> {
   assertServerRuntime();
   const { apiKey, isDemoPrices } = resolveTankerkoenigCredentials();
-  const anchors = selectFuelSearchAnchors(route);
+  const polylinePoints = resolveRoutePolylinePoints(route);
+  const preparedRoute = preparePolyline(polylinePoints);
+  const anchors = selectFuelSearchAnchors(route, preparedRoute);
 
   if (anchors.length === 0) {
     return {
@@ -113,8 +115,6 @@ export async function findCombustionFuelStops(
     stationBatches.push(outcome.stations);
   }
 
-  const polylinePoints = resolveRoutePolylinePoints(route);
-  const preparedRoute = preparePolyline(polylinePoints);
   const { routeAveragePriceEur, fuelStops } = rankRouteFuelStops(
     stationBatches,
     preparedRoute,
