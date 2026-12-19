@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { memo, useRef, type KeyboardEvent } from "react";
 import { useI18n } from "@/i18n/provider";
 
 export type PlanningMode = "trip" | "corridor";
@@ -14,9 +14,7 @@ export interface ModeSwitcherProps {
   readonly corridorPanelId: string;
 }
 
-const MODE_ORDER: readonly PlanningMode[] = ["trip", "corridor"];
-
-export function ModeSwitcher({
+export const ModeSwitcher = memo(function ModeSwitcher({
   mode,
   onModeChange,
   tripTabId,
@@ -55,14 +53,18 @@ export function ModeSwitcher({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
     switch (event.key) {
       case "ArrowRight":
         event.preventDefault();
-        activateByIndex((currentIndex + 1) % MODE_ORDER.length);
+        activateByIndex((currentIndex + 1) % tabs.length);
         break;
       case "ArrowLeft":
         event.preventDefault();
-        activateByIndex((currentIndex - 1 + MODE_ORDER.length) % MODE_ORDER.length);
+        activateByIndex((currentIndex - 1 + tabs.length) % tabs.length);
         break;
       case "Home":
         event.preventDefault();
@@ -70,7 +72,7 @@ export function ModeSwitcher({
         break;
       case "End":
         event.preventDefault();
-        activateByIndex(MODE_ORDER.length - 1);
+        activateByIndex(tabs.length - 1);
         break;
       default:
         break;
@@ -109,4 +111,4 @@ export function ModeSwitcher({
       })}
     </div>
   );
-}
+});

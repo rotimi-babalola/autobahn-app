@@ -3,7 +3,11 @@ import { act, useEffect, type ReactElement } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppShell } from "@/components/AppShell";
+import {
+  AppShell,
+  type AppShellMapSlotProps,
+  type AppShellResultsSlotProps,
+} from "@/components/AppShell";
 import { LOCALE_STORAGE_KEY } from "@/i18n";
 import { I18nProvider } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
@@ -52,6 +56,129 @@ const SAMPLE_TRIP_PLAN: TripPlanResponse = {
   },
   degradedSources: [],
 };
+
+const SAMPLE_EMPTY_METADATA_TRIP_PLAN: TripPlanResponse = {
+  ...SAMPLE_TRIP_PLAN,
+  route: {
+    ...SAMPLE_TRIP_PLAN.route,
+    autobahnIds: [],
+    statesCrossed: [],
+  },
+};
+
+const SAMPLE_CORRIDOR_PLAN: TripPlanResponse = {
+  route: {
+    mode: "corridor",
+    departureIso: "2026-11-15T14:30:00Z",
+    distanceKm: 0,
+    durationMinutes: 0,
+    geometry: [],
+    autobahnIds: ["A3"],
+    waypoints: [],
+    statesCrossed: [],
+  },
+  autobahn: {
+    roadsQueried: ["A3"],
+    roadworks: [
+      {
+        id: "rw-1",
+        roadId: "A3",
+        kind: "roadwork",
+        title: "Roadworks near Würzburg",
+        subtitle: "Lane narrowed",
+        description: ["Left lane closed"],
+        point: { lat: 49.78, lon: 9.95 },
+        isBlocked: false,
+      },
+      {
+        id: "rw-2",
+        roadId: "A3",
+        kind: "roadwork",
+        title: "Bridge work",
+        subtitle: "Speed limit 80",
+        description: [],
+        point: { lat: 50.02, lon: 8.6 },
+        isBlocked: false,
+      },
+    ],
+    closures: [
+      {
+        id: "cl-1",
+        roadId: "A3",
+        kind: "closure",
+        title: "Full closure overnight",
+        subtitle: "22:00–05:00",
+        description: [],
+        point: { lat: 50.1, lon: 8.7 },
+        isBlocked: true,
+      },
+    ],
+    warnings: [
+      {
+        id: "wa-1",
+        roadId: "A3",
+        kind: "warning",
+        title: "Slow traffic",
+        subtitle: "4 km queue",
+        description: [],
+        point: { lat: 49.9, lon: 9.2 },
+        isBlocked: false,
+      },
+      {
+        id: "wa-2",
+        roadId: "A3",
+        kind: "warning",
+        title: "Broken-down vehicle",
+        subtitle: "Hard shoulder",
+        description: [],
+        point: { lat: 49.85, lon: 9.5 },
+        isBlocked: false,
+      },
+      {
+        id: "wa-3",
+        roadId: "A3",
+        kind: "warning",
+        title: "Debris reported",
+        subtitle: "Right lane",
+        description: [],
+        point: { lat: 49.82, lon: 9.7 },
+        isBlocked: false,
+      },
+    ],
+    webcams: [],
+    parking: [],
+    evStations: [],
+    degradedSources: [],
+  },
+  intelligence: {
+    weatherAlongRoute: [],
+    alerts: [],
+    holidayAdvisories: [],
+    summary: {
+      overallRisk: "high",
+      reasons: ["closures_active"],
+    },
+    degradedSources: [],
+  },
+  stops: {
+    vehicleType: "diesel",
+    fuelStops: [],
+    evStops: [],
+    isDemoPrices: false,
+    degradedSources: [],
+  },
+  degradedSources: [],
+};
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -230,7 +357,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     expect(container.querySelector('[data-testid="selected-vehicle"]')?.textContent).toBe("ev");
   });
 
-  it("switches between Trip Planner and Corridor Explorer via pointer and WAI-ARIA keyboard navigation while preserving per-mode draft state", () => {
+  it("switches between Trip Planner and Corridor Explorer via pointer and WAI-ARIA keyboard navigation (including wrap-around and modifier-key pass-through) while preserving per-mode draft state", () => {
     renderIntoDom(
       <AppShell
         renderTripPanel={(controller) => (
@@ -306,10 +433,29 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
       "Frankfurt|Köln",
     );
 
-    // Keyboard ArrowRight switches to Corridor Explorer and moves focus
+    // Modifier-key shortcuts (Alt+ArrowLeft, Meta+ArrowLeft, Ctrl+ArrowRight) are NOT intercepted
+    for (const init of [
+      { key: "ArrowLeft", altKey: true },
+      { key: "ArrowLeft", metaKey: true },
+      { key: "ArrowRight", ctrlKey: true },
+    ]) {
+      const modEvent = new KeyboardEvent("keydown", {
+        ...init,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        tripTab?.focus();
+        tripTab?.dispatchEvent(modEvent);
+      });
+      expect(modEvent.defaultPrevented).toBe(false);
+      expect(tripTab?.getAttribute("aria-selected")).toBe("true");
+    }
+
+    // True wrap-around: ArrowLeft from index 0 (Trip Planner) wraps to index 1 (Corridor Explorer)
     act(() => {
       tripTab?.focus();
-      tripTab?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      tripTab?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     });
     expect(corridorTab?.getAttribute("aria-selected")).toBe("true");
     expect(corridorTab?.tabIndex).toBe(0);
@@ -327,9 +473,11 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
       "A3",
     );
 
-    // Keyboard ArrowLeft wraps back to Trip Planner and preserves both drafts
+    // True wrap-around: ArrowRight from index 1 (Corridor Explorer) wraps to index 0 (Trip Planner)
     act(() => {
-      corridorTab?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      corridorTab?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
     });
     expect(tripTab?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tripTab);
@@ -480,42 +628,29 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     ).not.toBeNull();
   });
 
-  it("renders calm monochrome fallback surfaces across empty, loading, error, and loaded tabular route metadata states in EN and DE", () => {
+  it("renders calm monochrome fallback surfaces across empty, loading, error, and loaded states while deriving metadata strictly from the loaded plan", async () => {
+    let pendingDeferred = createDeferred<TripPlanResponse>();
+
     renderIntoDom(
       <AppShell
         renderTripPanel={(controller) => (
           <div>
             <button
               type="button"
-              data-testid="set-loading"
+              data-testid="run-trip"
               onClick={() => {
-                controller.setSubmitError(null);
-                controller.setIsSubmitting(true);
+                pendingDeferred = createDeferred<TripPlanResponse>();
+                void controller.runPlanRequest("trip", () => pendingDeferred.promise);
               }}
             >
-              Loading
+              Run trip
             </button>
             <button
               type="button"
-              data-testid="set-error"
-              onClick={() => {
-                controller.setIsSubmitting(false);
-                controller.setSubmitError("Routing service is temporarily unavailable.");
-              }}
+              data-testid="switch-vehicle-diesel"
+              onClick={() => controller.setVehicleType("diesel")}
             >
-              Error
-            </button>
-            <button
-              type="button"
-              data-testid="set-loaded"
-              onClick={() => {
-                controller.setIsSubmitting(false);
-                controller.setSubmitError(null);
-                controller.setVehicleType("ev");
-                controller.setActivePlan(SAMPLE_TRIP_PLAN);
-              }}
-            >
-              Loaded
+              Diesel
             </button>
           </div>
         )}
@@ -531,26 +666,19 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
       "Plan a trip or select an Autobahn to display live route conditions.",
     );
 
-    // 2. Loading state
+    // 2. Loading state reflects requestMode ("trip") even if user peeks at Corridor tab
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="set-loading"]')?.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="run-trip"]')?.click();
     });
     expect(resultsRegion()?.querySelector('[role="status"]')?.textContent).toContain(
       "Planning trip…",
     );
     expect(mapRegion()?.textContent).toContain("Loading interactive map…");
 
-    // 3. Error state
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="set-error"]')?.click();
-    });
-    const alert = resultsRegion()?.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("Unable to load live conditions");
-    expect(alert?.textContent).toContain("Routing service is temporarily unavailable.");
-
-    // 4. Loaded tabular route metadata summary state
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="set-loaded"]')?.click();
+    // 3. Loaded trip plan state
+    await act(async () => {
+      pendingDeferred.resolve(SAMPLE_TRIP_PLAN);
+      await pendingDeferred.promise;
     });
     expect(resultsRegion()?.textContent).toContain("Route overview");
     expect(resultsRegion()?.textContent).toContain("118 km");
@@ -560,6 +688,17 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     expect(resultsRegion()?.textContent).toContain("EV");
     expect(resultsRegion()?.textContent).toContain("Caution");
     expect(mapRegion()?.textContent).toContain("Active route loaded: 118 km, 1 h 35 min");
+
+    // Changing active tab to Corridor Explorer & live vehicleType to Diesel must NOT relabel the loaded Trip EV plan
+    const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="switch-vehicle-diesel"]')?.click();
+      tabs[1]?.click();
+    });
+    expect(resultsRegion()?.textContent).toContain("Route overview");
+    expect(resultsRegion()?.textContent).not.toContain("Corridor overview");
+    expect(resultsRegion()?.textContent).toContain("EV");
+    expect(resultsRegion()?.textContent).not.toContain("Diesel");
 
     // Switching to DE updates formatted metadata, states, vehicle, and map summary immediately
     act(() => {
@@ -576,92 +715,237 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     expect(deResults?.textContent).toContain("Elektro (EV)");
     expect(deResults?.textContent).toContain("Vorsicht");
     expect(deMap?.textContent).toContain("Aktive Route geladen: 118 km, 1 Std. 35 Min.");
+
+    // Switch back to EN and trigger an error — error must clear the stale plan on the map too
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Sprache auf Englisch umstellen"]')
+        ?.click();
+      tabs[0]?.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="run-trip"]')?.click();
+    });
+    await act(async () => {
+      pendingDeferred.reject(new Error("Routing service is temporarily unavailable."));
+      await Promise.resolve();
+    });
+    const alert = resultsRegion()?.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Unable to load live conditions");
+    expect(alert?.textContent).toContain("Routing service is temporarily unavailable.");
+    expect(mapRegion()?.textContent).not.toContain("Active route loaded");
+    expect(mapRegion()?.textContent).toContain(
+      "Plan a trip or select an Autobahn to display live route conditions.",
+    );
   });
 
-  it("passes typed active state to custom renderResults and renderMap slots and cancels superseded or unmounted requests", () => {
+  it("renders Corridor plans cleanly without 0 km / 0 min and handles empty autobahnIds/statesCrossed arrays in EN and DE", () => {
+    // 1. Real Corridor plan (distanceKm: 0, durationMinutes: 0, statesCrossed: [])
+    renderIntoDom(
+      <AppShell
+        initialMode="trip"
+        initialVehicleType="e10"
+        initialRequestState={{ status: "ready", plan: SAMPLE_CORRIDOR_PLAN }}
+      />,
+    );
+
+    const resultsRegion = () => container.querySelector('[aria-label="Trip results"]');
+    const mapRegion = () => container.querySelector('[aria-label="Interactive Autobahn map"]');
+
+    expect(resultsRegion()?.textContent).toContain("Corridor overview");
+    expect(resultsRegion()?.textContent).toContain("A3");
+    expect(resultsRegion()?.textContent).toContain("Diesel");
+    expect(resultsRegion()?.textContent).toContain("Expect Delays");
+    expect(resultsRegion()?.textContent).toContain("Closures1");
+    expect(resultsRegion()?.textContent).toContain("Roadworks2");
+    expect(resultsRegion()?.textContent).toContain("Warnings3");
+    expect(resultsRegion()?.textContent).not.toContain("0 km");
+    expect(resultsRegion()?.textContent).not.toContain("0 min");
+    expect(mapRegion()?.textContent).toContain("Live corridor conditions loaded for A3");
+    expect(mapRegion()?.textContent).not.toContain("0 km");
+    expect(mapRegion()?.textContent).not.toContain("0 min");
+
+    // Check German translations for corridor fallback
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    expect(container.querySelector('[aria-label="Routenergebnisse"]')?.textContent).toContain(
+      "Korridorübersicht",
+    );
+    expect(
+      container.querySelector('[aria-label="Interaktive Autobahnkarte"]')?.textContent,
+    ).toContain("Live-Korridorbedingungen für A3 geladen");
+
+    // 2. Trip plan with empty autobahnIds and statesCrossed renders None / Keine
+    act(() => {
+      activeRoot?.unmount();
+      activeRoot = null;
+    });
+    window.localStorage.clear();
+
+    renderIntoDom(
+      <AppShell initialRequestState={{ status: "ready", plan: SAMPLE_EMPTY_METADATA_TRIP_PLAN }} />,
+    );
+    const enText = container.querySelector('[aria-label="Trip results"]')?.textContent ?? "";
+    expect(enText).toContain("AutobahnenNone");
+    expect(enText).toContain("States crossedNone");
+
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    const deText = container.querySelector('[aria-label="Routenergebnisse"]')?.textContent ?? "";
+    expect(deText).toContain("AutobahnenKeine");
+    expect(deText).toContain("Durchfahrene BundesländerKeine");
+  });
+
+  it("passes atomic requestState to custom renderResults/renderMap slots, resets loading on cancellation, and isolates draft keystrokes from Map and Results re-renders", async () => {
     const capturedSignals: AbortSignal[] = [];
-    const controllerRef: { isCurrentRequest?: (signal: AbortSignal) => boolean } = {};
+    const deferreds: Array<ReturnType<typeof createDeferred<TripPlanResponse>>> = [];
+    let resultsRenderCount = 0;
+    let mapRenderCount = 0;
+
+    const renderResults = ({ requestState }: AppShellResultsSlotProps) => {
+      resultsRenderCount += 1;
+      const summary =
+        requestState.status === "ready"
+          ? `ready:${requestState.plan.route.distanceKm}`
+          : requestState.status === "loading"
+            ? `loading:${requestState.requestMode}`
+            : requestState.status === "error"
+              ? `error:${requestState.error}`
+              : "idle";
+      return <div data-testid="custom-results">{summary}</div>;
+    };
+
+    const renderMap = ({ requestState }: AppShellMapSlotProps) => {
+      mapRenderCount += 1;
+      const summary =
+        requestState.status === "ready"
+          ? `ready:${requestState.plan.route.autobahnIds.join(",")}`
+          : requestState.status;
+      return <div data-testid="custom-map">{summary}</div>;
+    };
 
     renderIntoDom(
       <AppShell
-        initialPlan={SAMPLE_TRIP_PLAN}
-        initialVehicleType="diesel"
-        initialMode="corridor"
-        initialIsSubmitting={false}
-        initialError={null}
-        renderCorridorPanel={(controller) => {
-          controllerRef.isCurrentRequest = controller.isCurrentRequest;
-          return (
-            <div>
-              <button
-                type="button"
-                data-testid="begin-req"
-                onClick={() => {
-                  capturedSignals.push(controller.beginRequest());
-                }}
-              >
-                Begin
-              </button>
-              <button
-                type="button"
-                data-testid="cancel-req"
-                onClick={() => controller.cancelActiveRequest()}
-              >
-                Cancel
-              </button>
-            </div>
-          );
-        }}
-        renderResults={({ plan, isSubmitting, error, vehicleType, mode }) => (
-          <div data-testid="custom-results">
-            {`${plan?.route.distanceKm ?? "none"}|${String(isSubmitting)}|${error ?? "ok"}|${vehicleType}|${mode}`}
+        initialMode="trip"
+        initialRequestState={{ status: "ready", plan: SAMPLE_TRIP_PLAN }}
+        renderTripPanel={(controller) => (
+          <div>
+            <button
+              type="button"
+              data-testid="type-origin"
+              onClick={() =>
+                controller.setTripDraft((prev) => ({
+                  ...prev,
+                  originText: `${prev.originText}a`,
+                }))
+              }
+            >
+              Type origin
+            </button>
+            <button
+              type="button"
+              data-testid="change-vehicle"
+              onClick={() => controller.setVehicleType("diesel")}
+            >
+              Change vehicle
+            </button>
+            <button
+              type="button"
+              data-testid="start-req"
+              onClick={() => {
+                const deferred = createDeferred<TripPlanResponse>();
+                deferreds.push(deferred);
+                void controller.runPlanRequest("corridor", (signal) => {
+                  capturedSignals.push(signal);
+                  return deferred.promise;
+                });
+              }}
+            >
+              Start
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-req"
+              onClick={() => controller.cancelActiveRequest()}
+            >
+              Cancel
+            </button>
+            <output data-testid="origin-len">{controller.tripDraft.originText.length}</output>
           </div>
         )}
-        renderMap={({ plan, mode, isSubmitting }) => (
-          <div data-testid="custom-map">
-            {`${plan?.route.autobahnIds.join(",") ?? "none"}|${mode}|${String(isSubmitting)}`}
-          </div>
-        )}
+        renderResults={renderResults}
+        renderMap={renderMap}
       />,
     );
 
     expect(container.querySelector('[data-testid="custom-results"]')?.textContent).toBe(
-      "118|false|ok|diesel|corridor",
+      "ready:118",
     );
-    expect(container.querySelector('[data-testid="custom-map"]')?.textContent).toBe(
-      "A3,A7|corridor|false",
-    );
+    expect(container.querySelector('[data-testid="custom-map"]')?.textContent).toBe("ready:A3,A7");
+    expect(resultsRenderCount).toBe(1);
+    expect(mapRenderCount).toBe(1);
 
-    const beginBtn = container.querySelector<HTMLButtonElement>('[data-testid="begin-req"]');
+    // Keystrokes, vehicle toggles, and mode switches must NOT re-render Results or Map slots
+    act(() => {
+      const typeBtn = container.querySelector<HTMLButtonElement>('[data-testid="type-origin"]');
+      typeBtn?.click();
+      typeBtn?.click();
+      typeBtn?.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="change-vehicle"]')?.click();
+    });
+    expect(container.querySelector('[data-testid="origin-len"]')?.textContent).toBe("3");
+    expect(resultsRenderCount).toBe(1);
+    expect(mapRenderCount).toBe(1);
+
+    const startBtn = container.querySelector<HTMLButtonElement>('[data-testid="start-req"]');
     const cancelBtn = container.querySelector<HTMLButtonElement>('[data-testid="cancel-req"]');
 
+    // Start request #1 -> loading:corridor
     act(() => {
-      beginBtn?.click();
+      startBtn?.click();
     });
     expect(capturedSignals).toHaveLength(1);
     expect(capturedSignals[0]?.aborted).toBe(false);
-    expect(controllerRef.isCurrentRequest?.(capturedSignals[0]!)).toBe(true);
+    expect(container.querySelector('[data-testid="custom-results"]')?.textContent).toBe(
+      "loading:corridor",
+    );
+    expect(container.querySelector('[data-testid="custom-map"]')?.textContent).toBe("loading");
 
-    // Starting a second request aborts the first
+    // Starting request #2 aborts #1 and keeps loading active
     act(() => {
-      beginBtn?.click();
+      startBtn?.click();
     });
     expect(capturedSignals).toHaveLength(2);
     expect(capturedSignals[0]?.aborted).toBe(true);
-    expect(controllerRef.isCurrentRequest?.(capturedSignals[0]!)).toBe(false);
     expect(capturedSignals[1]?.aborted).toBe(false);
-    expect(controllerRef.isCurrentRequest?.(capturedSignals[1]!)).toBe(true);
+    expect(container.querySelector('[data-testid="custom-results"]')?.textContent).toBe(
+      "loading:corridor",
+    );
 
-    // Explicit cancellation aborts current request
+    // Explicit cancellation aborts #2 AND immediately resets loading to idle (never stuck!)
     act(() => {
       cancelBtn?.click();
     });
     expect(capturedSignals[1]?.aborted).toBe(true);
-    expect(controllerRef.isCurrentRequest?.(capturedSignals[1]!)).toBe(false);
+    expect(container.querySelector('[data-testid="custom-results"]')?.textContent).toBe("idle");
+    expect(container.querySelector('[data-testid="custom-map"]')?.textContent).toBe("idle");
+
+    // Late rejection of cancelled request does not flip UI into error
+    await act(async () => {
+      deferreds[1]?.reject(new DOMException("Aborted", "AbortError"));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="custom-results"]')?.textContent).toBe("idle");
 
     // Unmounting aborts any remaining in-flight request
     act(() => {
-      beginBtn?.click();
+      startBtn?.click();
     });
     expect(capturedSignals[2]?.aborted).toBe(false);
 

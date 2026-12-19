@@ -29,7 +29,7 @@ export const de = {
       "Gib Start und Ziel in Deutschland ein, um Sperrungen, Baustellen, Wetter sowie Tank- und Ladestopps zu prüfen.",
     corridorPanelHint:
       "Wähle eine deutsche Autobahn (A1 – A999), um aktuelle Sperrungen, Baustellen, Webcams und Ladestationen zu prüfen.",
-    noAutobahnen: "Keine",
+    none: "Keine",
   },
   modes: {
     switcherLabel: "Planungsmodus",
@@ -89,6 +89,7 @@ export const de = {
     loading: "Interaktive Karte wird geladen…",
     empty: "Plane eine Route oder wähle eine Autobahn, um Live-Bedingungen anzuzeigen.",
     routeReady: "Aktive Route geladen: {distance}, {duration}",
+    corridorReady: "Live-Korridorbedingungen für {road} geladen",
     toggleLayerShow: "{layer} auf der Karte anzeigen",
     toggleLayerHide: "{layer} auf der Karte ausblenden",
     layers: {

@@ -1,8 +1,10 @@
 "use client";
 
+import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
+import { SegmentedPillGroup } from "./SegmentedPillGroup";
 
-export function AppHeader() {
+export const AppHeader = memo(function AppHeader() {
   const { locale, setLocale, t } = useI18n();
 
   return (
@@ -32,38 +34,17 @@ export function AppHeader() {
         </h1>
       </div>
 
-      <div
-        role="group"
-        aria-label={t("app.languageLabel")}
-        className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-surface-soft p-1"
-      >
-        <button
-          type="button"
-          aria-pressed={locale === "en"}
-          aria-label={t("app.switchToEn")}
-          onClick={() => setLocale("en")}
-          className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 text-sm font-medium transition-colors ${
-            locale === "en"
-              ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-              : "bg-surface-soft text-ink hover:bg-surface-pressed"
-          }`}
-        >
-          {t("app.localeEn")}
-        </button>
-        <button
-          type="button"
-          aria-pressed={locale === "de"}
-          aria-label={t("app.switchToDe")}
-          onClick={() => setLocale("de")}
-          className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 text-sm font-medium transition-colors ${
-            locale === "de"
-              ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-              : "bg-surface-soft text-ink hover:bg-surface-pressed"
-          }`}
-        >
-          {t("app.localeDe")}
-        </button>
-      </div>
+      <SegmentedPillGroup
+        ariaLabel={t("app.languageLabel")}
+        value={locale}
+        onChange={setLocale}
+        className="shrink-0"
+        optionClassName="min-w-[44px] px-3.5"
+        options={[
+          { value: "en", label: t("app.localeEn"), ariaLabel: t("app.switchToEn") },
+          { value: "de", label: t("app.localeDe"), ariaLabel: t("app.switchToDe") },
+        ]}
+      />
     </header>
   );
-}
+});
