@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useEffect, type ReactElement } from "react";
-import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { act, useEffect } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,8 +11,13 @@ import { LOCALE_STORAGE_KEY } from "@/i18n";
 import { I18nProvider } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import {
+  createComponentTestHarness,
+  createDeferred,
+  createSampleTripResponse,
+} from "./test-helpers";
 
-const SAMPLE_TRIP_PLAN: TripPlanResponse = {
+const SAMPLE_TRIP_PLAN: TripPlanResponse = createSampleTripResponse({
   route: {
     mode: "trip",
     departureIso: "2026-11-15T14:30:00Z",
@@ -54,8 +58,7 @@ const SAMPLE_TRIP_PLAN: TripPlanResponse = {
     isDemoPrices: false,
     degradedSources: [],
   },
-  degradedSources: [],
-};
+});
 
 const SAMPLE_EMPTY_METADATA_TRIP_PLAN: TripPlanResponse = {
   ...SAMPLE_TRIP_PLAN,
@@ -170,51 +173,19 @@ const SAMPLE_CORRIDOR_PLAN: TripPlanResponse = {
   degradedSources: [],
 };
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-
 describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
+  const harness = createComponentTestHarness();
   let container: HTMLDivElement;
-  let activeRoot: Root | null = null;
 
-  function renderIntoDom(element: ReactElement) {
-    act(() => {
-      activeRoot = createRoot(container);
-      activeRoot.render(<I18nProvider>{element}</I18nProvider>);
-    });
-  }
+  const renderIntoDom = harness.render;
 
   beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    window.localStorage.clear();
-    document.documentElement.lang = "en";
-    container = document.createElement("div");
-    document.body.appendChild(container);
+    harness.setup();
+    container = harness.container;
   });
 
   afterEach(() => {
-    if (activeRoot) {
-      act(() => {
-        activeRoot?.unmount();
-      });
-      activeRoot = null;
-    }
-    container.remove();
-    window.localStorage.clear();
-    document.documentElement.lang = "en";
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
+    harness.teardown();
   });
 
   it("hydrates with zero mismatches or errors when localStorage holds persisted 'de' locale and initializes departure time only post-mount", () => {
@@ -242,9 +213,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const onRecoverableError = vi.fn();
 
-    act(() => {
-      activeRoot = hydrateRoot(container, element, { onRecoverableError });
-    });
+    harness.hydrate(element, { onRecoverableError });
 
     expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(onRecoverableError).not.toHaveBeenCalled();
@@ -779,10 +748,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     ).toContain("Live-Korridorbedingungen für A3 geladen");
 
     // 2. Trip plan with empty autobahnIds and statesCrossed renders None / Keine
-    act(() => {
-      activeRoot?.unmount();
-      activeRoot = null;
-    });
+    harness.unmount();
     window.localStorage.clear();
 
     renderIntoDom(
@@ -949,10 +915,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     });
     expect(capturedSignals[2]?.aborted).toBe(false);
 
-    act(() => {
-      activeRoot?.unmount();
-      activeRoot = null;
-    });
+    harness.unmount();
     expect(capturedSignals[2]?.aborted).toBe(true);
   });
 });

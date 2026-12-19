@@ -2,12 +2,18 @@ import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import { resolveBundeslandCode, resolveCityStateCode } from "./bundesland";
 import { classifyPhotonCountry, PhotonFeatureCollectionSchema, type PhotonFeature } from "./photon";
 import { geoJsonCoordinateToGeoPoint } from "./shared";
-import { RouteEngineError, type GeocodeLanguage, type PlaceSuggestion } from "./types";
+import {
+  MAX_GEOCODE_QUERY_LENGTH,
+  RouteEngineError,
+  type GeocodeLanguage,
+  type PlaceSuggestion,
+} from "./types";
+
+export { MAX_GEOCODE_QUERY_LENGTH };
 
 const PHOTON_SEARCH_URL = "https://photon.komoot.io/api/";
 const GERMANY_BBOX = "5.86,47.27,15.04,55.06";
 const MAX_SEARCH_RESULTS = 6;
-export const MAX_GEOCODE_QUERY_LENGTH = 200;
 const GEOCODE_CACHE_TTL_SECONDS = 600;
 
 const SETTLEMENT_TYPES = new Set(["city", "town", "village", "municipality"]);

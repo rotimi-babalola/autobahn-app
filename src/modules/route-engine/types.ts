@@ -3,6 +3,8 @@ import type { GeoPoint } from "@/lib/geo";
 
 export type { BundeslandCode, GeoPoint };
 
+export const MAX_GEOCODE_QUERY_LENGTH = 200;
+
 export type GeocodeLanguage = "en" | "de";
 
 export interface PlaceSuggestion {
