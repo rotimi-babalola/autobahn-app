@@ -1,9 +1,22 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { ZodError, type z } from "zod";
+import { z, ZodError } from "zod";
+import { VEHICLE_FUEL_TYPES } from "@/lib/domain";
 import { UpstreamError } from "@/lib/http";
-import { isRouteEngineError } from "@/modules/route-engine";
+import { isRouteEngineError, tryParseDepartureIso } from "@/modules/route-engine";
 import type { ApiErrorCode, ApiErrorResponse, ApiValidationIssue } from "@/types/trip-plan";
+
+export const VehicleFuelTypeSchema = z.enum(VEHICLE_FUEL_TYPES, {
+  message: "Vehicle type must be 'e10', 'e5', 'diesel', or 'ev'.",
+});
+
+export const DepartureIsoSchema = z
+  .string({ required_error: "Departure timestamp is required." })
+  .trim()
+  .refine((value) => tryParseDepartureIso(value) !== undefined, {
+    message:
+      "Departure timestamp must be a valid ISO-8601 datetime with timezone offset (Z or ±HH:MM).",
+  });
 
 type HttpApiErrorCode = Exclude<ApiErrorCode, "GEOCODE_EMPTY">;
 
@@ -61,6 +74,46 @@ export function parseWithSchema<T>(
     ok: true,
     data: parsed.data,
   };
+}
+
+export async function parseJsonBody(request: Request): Promise<SchemaParseResult<unknown>> {
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return {
+      ok: false,
+      response: validationErrorResponse([
+        { path: "body", message: "Request body must be valid JSON." },
+      ]),
+    };
+  }
+
+  if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
+    return {
+      ok: false,
+      response: validationErrorResponse([
+        { path: "body", message: "Request body must be a JSON object." },
+      ]),
+    };
+  }
+
+  return {
+    ok: true,
+    data: rawBody,
+  };
+}
+
+export async function parseJsonWithSchema<T>(
+  request: Request,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+): Promise<SchemaParseResult<T>> {
+  const jsonBody = await parseJsonBody(request);
+  if (!jsonBody.ok) {
+    return jsonBody;
+  }
+
+  return parseWithSchema(schema, jsonBody.data);
 }
 
 export function mapApiError(error: unknown): NextResponse<ApiErrorResponse> {

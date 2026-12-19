@@ -9,27 +9,13 @@ import searchEmptyFixture from "../../fixtures/photon/search-empty.json";
 import searchMuenchenDeFixture from "../../fixtures/photon/search-muenchen-de.json";
 import searchMunichEnFixture from "../../fixtures/photon/search-munich-en.json";
 import { createHangingFetch, getRequestUrl, jsonResponse } from "../helpers/http";
+import { expectSanitized503 } from "./helpers";
 
-async function expectSanitized503(
-  response: Response,
-  forbiddenSubstrings: readonly string[],
-): Promise<void> {
-  expect(response.status).toBe(503);
-  expect(response.headers.get("content-type")).toContain("application/json");
-
-  const rawBody = await response.text();
-  for (const forbidden of forbiddenSubstrings) {
-    expect(rawBody).not.toContain(forbidden);
-  }
-
-  const body = JSON.parse(rawBody) as ApiErrorResponse;
-  expect(body.error.code).toBe("UPSTREAM_UNAVAILABLE");
-  expect(body.error.issues).toBeUndefined();
-}
-
-describe("BFF discovery endpoints", () => {
+describe("BFF API route handlers", () => {
   beforeEach(() => {
     clearHttpCache();
+    vi.stubEnv("OSRM_BASE_URL", "");
+    vi.stubEnv("TANKERKOENIG_API_KEY", "");
   });
 
   afterEach(() => {

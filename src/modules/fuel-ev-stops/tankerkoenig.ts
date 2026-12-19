@@ -66,6 +66,7 @@ export async function findCombustionFuelStops(
   route: RouteContext,
   fuelType: CombustionFuelType,
 ): Promise<FuelEvStopsResult> {
+  assertServerRuntime("Server-only module fuel-ev-stops");
   const { apiKey, isDemoPrices } = resolveTankerkoenigCredentials();
   const polylinePoints = resolveRoutePolylinePoints(route);
   const preparedRoute = preparePolyline(polylinePoints);

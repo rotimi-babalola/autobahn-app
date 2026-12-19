@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { RouteEngineError, type GeoPoint } from "./types";
 
-const DepartureIsoSchema = z.string().datetime({ offset: true });
+const IsoDateTimeWithOffsetSchema = z.string().datetime({ offset: true });
 
 export const GeoJsonCoordinateSchema = z.tuple([
   z.number().finite().min(-180).max(180),
@@ -20,16 +20,27 @@ export function geoJsonCoordinateToGeoPoint(coordinate: readonly [number, number
   };
 }
 
-export function parseDepartureIso(departureIso: string): ParsedDeparture {
+export function tryParseDepartureIso(departureIso: string): ParsedDeparture | undefined {
   const normalized = departureIso.trim().toUpperCase();
-  if (DepartureIsoSchema.safeParse(normalized).success) {
-    const epochMs = Date.parse(normalized);
-    if (Number.isFinite(epochMs)) {
-      return {
-        epochMs,
-        isoUtc: new Date(epochMs).toISOString(),
-      };
-    }
+  if (!IsoDateTimeWithOffsetSchema.safeParse(normalized).success) {
+    return undefined;
+  }
+
+  const epochMs = Date.parse(normalized);
+  if (!Number.isFinite(epochMs)) {
+    return undefined;
+  }
+
+  return {
+    epochMs,
+    isoUtc: new Date(epochMs).toISOString(),
+  };
+}
+
+export function parseDepartureIso(departureIso: string): ParsedDeparture {
+  const parsed = tryParseDepartureIso(departureIso);
+  if (parsed !== undefined) {
+    return parsed;
   }
 
   throw new RouteEngineError(
