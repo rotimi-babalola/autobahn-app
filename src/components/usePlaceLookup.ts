@@ -82,6 +82,15 @@ export function usePlaceLookup({
     requestSeqRef.current += 1;
   }, []);
 
+  const isFreshDropdown = useCallback(
+    (state: DropdownState): boolean =>
+      state.status !== "idle" &&
+      !isSelectionMatched &&
+      state.query === value &&
+      state.locale === locale,
+    [isSelectionMatched, value, locale],
+  );
+
   // Cancel stale timers/fetches and tidy state when value, locale, or selection changes externally.
   useEffect(() => {
     const target = pendingTargetRef.current;
@@ -92,15 +101,12 @@ export function usePlaceLookup({
     }
 
     setDropdown((prev) => {
-      if (prev.status === "idle") {
+      if (prev.status === "idle" || isFreshDropdown(prev)) {
         return prev;
       }
-      if (isSelectionMatched || prev.query !== value || prev.locale !== locale) {
-        return IDLE_DROPDOWN_STATE;
-      }
-      return prev;
+      return IDLE_DROPDOWN_STATE;
     });
-  }, [value, locale, isSelectionMatched, cancelPendingLookup]);
+  }, [value, locale, isSelectionMatched, cancelPendingLookup, isFreshDropdown]);
 
   const resetLookup = useCallback(() => {
     cancelPendingLookup();
@@ -180,29 +186,21 @@ export function usePlaceLookup({
   const highlightIndex = useCallback(
     (index: number) => {
       setDropdown((prev) =>
+        isFreshDropdown(prev) &&
         prev.status === "results" &&
         prev.open &&
-        prev.query === value &&
-        prev.locale === locale &&
-        !isSelectionMatched &&
         prev.activeIndex !== index
           ? { ...prev, activeIndex: index }
           : prev,
       );
     },
-    [value, locale, isSelectionMatched],
+    [isFreshDropdown],
   );
 
   const moveHighlight = useCallback(
     (direction: "next" | "prev") => {
       setDropdown((prev) => {
-        if (
-          prev.status !== "results" ||
-          prev.suggestions.length === 0 ||
-          prev.query !== value ||
-          prev.locale !== locale ||
-          isSelectionMatched
-        ) {
+        if (!isFreshDropdown(prev) || prev.status !== "results" || prev.suggestions.length === 0) {
           return prev;
         }
         const count = prev.suggestions.length;
@@ -222,7 +220,7 @@ export function usePlaceLookup({
         return { ...prev, activeIndex: nextIndex };
       });
     },
-    [value, locale, isSelectionMatched],
+    [isFreshDropdown],
   );
 
   useEffect(() => {
@@ -231,11 +229,7 @@ export function usePlaceLookup({
     };
   }, [cancelPendingLookup]);
 
-  const activeDropdown: DropdownState =
-    isSelectionMatched ||
-    (dropdown.status !== "idle" && (dropdown.query !== value || dropdown.locale !== locale))
-      ? IDLE_DROPDOWN_STATE
-      : dropdown;
+  const activeDropdown: DropdownState = isFreshDropdown(dropdown) ? dropdown : IDLE_DROPDOWN_STATE;
 
   return {
     dropdown: activeDropdown,

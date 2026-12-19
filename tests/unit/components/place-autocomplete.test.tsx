@@ -605,4 +605,100 @@ describe("PlaceAutocomplete combobox (#70)", () => {
     expect(deOriginInput.getAttribute("aria-expanded")).toBe("false");
     expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
   });
+
+  it("closes the dropdown and cancels pending or in-flight lookups when focus tabs from input through the Clear button to the next field", async () => {
+    vi.useFakeTimers();
+
+    const inFlightLookup = createDeferred<Response>();
+    const signals: Array<AbortSignal | undefined> = [];
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation((input, init) => {
+      signals.push(init?.signal ?? undefined);
+      const url = new URL(getRequestUrl(input), "http://localhost");
+      if (url.searchParams.get("q") === "Mün") {
+        return Promise.resolve(jsonResponse([MUNICH_SUGGESTION, HAMBURG_SUGGESTION]));
+      }
+      return inFlightLookup.promise;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    harness.render(<AppShell />);
+    const originInput = getInputByLabel(harness.container, "Origin")!;
+    const destinationInput = getInputByLabel(harness.container, "Destination")!;
+
+    // 1. Open results dropdown on Origin
+    act(() => {
+      originInput.focus();
+      setNativeInputValue(originInput, "Mün");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(originInput.getAttribute("aria-expanded")).toBe("true");
+    expect(harness.container.querySelector('[role="listbox"]')).not.toBeNull();
+
+    const clearOriginBtn = harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Clear field"]',
+    )!;
+    expect(clearOriginBtn).not.toBeNull();
+
+    // Tab 1: Origin <input> -> Clear <button> (stays inside composite widget)
+    act(() => {
+      clearOriginBtn.focus();
+    });
+    expect(document.activeElement).toBe(clearOriginBtn);
+    expect(originInput.getAttribute("aria-expanded")).toBe("true");
+
+    // Tab 2: Clear <button> -> Destination <input> (exits composite widget -> closes dropdown)
+    act(() => {
+      destinationInput.focus();
+    });
+    expect(document.activeElement).toBe(destinationInput);
+    expect(originInput.getAttribute("aria-expanded")).toBe("false");
+    expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
+
+    // 2. Pending debounced lookup is cancelled when tabbing past Clear
+    const callsBeforeDebounceTab = fetchMock.mock.calls.length;
+    act(() => {
+      originInput.focus();
+      setNativeInputValue(originInput, "Frank");
+      clearOriginBtn.focus();
+      destinationInput.focus();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeDebounceTab);
+
+    // 3. In-flight lookup is aborted and loading banner closes when tabbing past Clear
+    act(() => {
+      originInput.focus();
+      setNativeInputValue(originInput, "Stutt");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeDebounceTab + 1);
+    const inFlightSignal = signals[signals.length - 1];
+    expect(inFlightSignal?.aborted).toBe(false);
+    expect(harness.container.querySelector('[role="status"]')).not.toBeNull();
+
+    act(() => {
+      clearOriginBtn.focus();
+    });
+    expect(inFlightSignal?.aborted).toBe(false);
+
+    act(() => {
+      destinationInput.focus();
+    });
+    expect(inFlightSignal?.aborted).toBe(true);
+    expect(harness.container.querySelector('[role="status"]')).toBeNull();
+
+    // Resolving the aborted request later must not reopen the dropdown
+    await act(async () => {
+      inFlightLookup.resolve(jsonResponse([BERLIN_SUGGESTION]));
+      await Promise.resolve();
+    });
+    expect(originInput.getAttribute("aria-expanded")).toBe("false");
+    expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
+  });
 });

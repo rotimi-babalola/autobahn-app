@@ -156,7 +156,18 @@ export function PlaceAutocomplete({
     }
   };
 
-  const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+  const handleOptionPointerSelect = (
+    event: { readonly button?: number; preventDefault: () => void },
+    suggestion: PlaceSuggestion,
+  ) => {
+    if (!isPrimaryButtonEvent(event)) {
+      return;
+    }
+    event.preventDefault();
+    handleSelectSuggestion(suggestion);
+  };
+
+  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
     const nextFocused = event.relatedTarget;
     if (nextFocused instanceof Node && containerRef.current?.contains(nextFocused)) {
       return;
@@ -176,7 +187,7 @@ export function PlaceAutocomplete({
       : undefined;
 
   return (
-    <div ref={containerRef} className="relative w-full">
+    <div ref={containerRef} onBlur={handleBlur} className="relative w-full">
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
@@ -199,7 +210,6 @@ export function PlaceAutocomplete({
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
           className="min-h-[44px] w-full min-w-0 bg-transparent px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-body focus:outline-none"
         />
 
@@ -270,20 +280,8 @@ export function PlaceAutocomplete({
                     role="option"
                     aria-selected={isActive}
                     onMouseEnter={() => highlightIndex(index)}
-                    onPointerDown={(event) => {
-                      if (!isPrimaryButtonEvent(event)) {
-                        return;
-                      }
-                      event.preventDefault();
-                      handleSelectSuggestion(suggestion);
-                    }}
-                    onMouseDown={(event) => {
-                      if (!isPrimaryButtonEvent(event)) {
-                        return;
-                      }
-                      event.preventDefault();
-                      handleSelectSuggestion(suggestion);
-                    }}
+                    onPointerDown={(event) => handleOptionPointerSelect(event, suggestion)}
+                    onMouseDown={(event) => handleOptionPointerSelect(event, suggestion)}
                     onClick={(event) => {
                       if (!isPrimaryButtonEvent(event)) {
                         return;

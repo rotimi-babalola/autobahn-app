@@ -199,9 +199,10 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
 
     let departureIso = localDateTimeToIso(departureValue);
     if (departureIso === null) {
-      const nowLocal = formatLocalDateTimeInput(new Date());
+      const now = new Date();
+      const nowLocal = formatLocalDateTimeInput(now);
       setDepartureValue(nowLocal);
-      departureIso = localDateTimeToIso(nowLocal) ?? new Date().toISOString();
+      departureIso = localDateTimeToIso(nowLocal) ?? now.toISOString();
     }
 
     dispatchTripRequest({
