@@ -1,0 +1,335 @@
+"use client";
+
+import {
+  memo,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
+import { useI18n } from "@/i18n/provider";
+import { formatLocalDateTimeInput } from "@/lib/departure-time";
+import type { VehicleFuelType } from "@/lib/domain";
+import type { PlaceSuggestion } from "@/modules/route-engine/types";
+import type { TripPlanResponse } from "@/types/trip-plan";
+import { AppHeader } from "./AppHeader";
+import {
+  FallbackMapSurface,
+  FallbackResultsSurface,
+  type AppShellSlotProps,
+} from "./AppShellFallbacks";
+import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
+import { SegmentedPillGroup } from "./SegmentedPillGroup";
+import {
+  usePlanRequest,
+  type PlanRequestState,
+  type RunPlanRequestOptions,
+} from "./usePlanRequest";
+
+export type { PlanningMode, PlanRequestState, RunPlanRequestOptions };
+export type MobileView = "list" | "map";
+
+export interface TripDraftState {
+  readonly originText: string;
+  readonly originSuggestion: PlaceSuggestion | null;
+  readonly destinationText: string;
+  readonly destinationSuggestion: PlaceSuggestion | null;
+}
+
+export interface CorridorDraftState {
+  readonly roadId: string;
+}
+
+export type AppShellResultsSlotProps = AppShellSlotProps;
+export type AppShellMapSlotProps = AppShellSlotProps;
+
+export interface AppShellController {
+  readonly mode: PlanningMode;
+  readonly setMode: (nextMode: PlanningMode) => void;
+  readonly vehicleType: VehicleFuelType;
+  readonly setVehicleType: (nextVehicle: VehicleFuelType) => void;
+  readonly departureValue: string;
+  readonly setDepartureValue: (nextValue: string) => void;
+  readonly tripDraft: TripDraftState;
+  readonly setTripDraft: Dispatch<SetStateAction<TripDraftState>>;
+  readonly corridorDraft: CorridorDraftState;
+  readonly setCorridorDraft: Dispatch<SetStateAction<CorridorDraftState>>;
+  readonly requestState: PlanRequestState;
+  readonly runPlanRequest: (
+    mode: PlanningMode,
+    executor: (signal: AbortSignal) => Promise<TripPlanResponse>,
+    options?: RunPlanRequestOptions,
+  ) => Promise<TripPlanResponse | null>;
+  readonly cancelActiveRequest: () => void;
+  readonly setMobileView: (view: MobileView) => void;
+}
+
+export interface AppShellProps {
+  readonly renderTripPanel?: (controller: AppShellController) => ReactNode;
+  readonly renderCorridorPanel?: (controller: AppShellController) => ReactNode;
+  readonly renderSavedTripsBar?: (controller: AppShellController) => ReactNode;
+  readonly renderResults?: (props: AppShellResultsSlotProps) => ReactNode;
+  readonly renderMap?: (props: AppShellMapSlotProps) => ReactNode;
+  readonly initialMode?: PlanningMode;
+  readonly initialVehicleType?: VehicleFuelType;
+  readonly initialRequestState?: PlanRequestState;
+}
+
+const INITIAL_TRIP_DRAFT: TripDraftState = {
+  originText: "",
+  originSuggestion: null,
+  destinationText: "",
+  destinationSuggestion: null,
+};
+
+const INITIAL_CORRIDOR_DRAFT: CorridorDraftState = {
+  roadId: "",
+};
+
+interface PlanningControlsSectionProps {
+  readonly initialMode: PlanningMode;
+  readonly initialVehicleType: VehicleFuelType;
+  readonly requestState: PlanRequestState;
+  readonly runPlanRequest: AppShellController["runPlanRequest"];
+  readonly cancelActiveRequest: () => void;
+  readonly setMobileView: (view: MobileView) => void;
+  readonly renderTripPanel?: (controller: AppShellController) => ReactNode;
+  readonly renderCorridorPanel?: (controller: AppShellController) => ReactNode;
+  readonly renderSavedTripsBar?: (controller: AppShellController) => ReactNode;
+}
+
+const PlanningControlsSection = memo(function PlanningControlsSection({
+  initialMode,
+  initialVehicleType,
+  requestState,
+  runPlanRequest,
+  cancelActiveRequest,
+  setMobileView,
+  renderTripPanel,
+  renderCorridorPanel,
+  renderSavedTripsBar,
+}: PlanningControlsSectionProps) {
+  const { t } = useI18n();
+  const baseId = useId();
+  const tripTabId = `${baseId}-tab-trip`;
+  const corridorTabId = `${baseId}-tab-corridor`;
+  const tripPanelId = `${baseId}-panel-trip`;
+  const corridorPanelId = `${baseId}-panel-corridor`;
+
+  const [mode, setMode] = useState<PlanningMode>(initialMode);
+  const [vehicleType, setVehicleType] = useState<VehicleFuelType>(initialVehicleType);
+  const [departureValue, setDepartureValue] = useState<string>("");
+  const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
+  const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
+
+  useEffect(() => {
+    setDepartureValue((current) =>
+      current.length > 0 ? current : formatLocalDateTimeInput(new Date()),
+    );
+  }, []);
+
+  const controller = useMemo<AppShellController>(
+    () => ({
+      mode,
+      setMode,
+      vehicleType,
+      setVehicleType,
+      departureValue,
+      setDepartureValue,
+      tripDraft,
+      setTripDraft,
+      corridorDraft,
+      setCorridorDraft,
+      requestState,
+      runPlanRequest,
+      cancelActiveRequest,
+      setMobileView,
+    }),
+    [
+      mode,
+      vehicleType,
+      departureValue,
+      tripDraft,
+      corridorDraft,
+      requestState,
+      runPlanRequest,
+      cancelActiveRequest,
+      setMobileView,
+    ],
+  );
+
+  return (
+    <>
+      <ModeSwitcher
+        mode={mode}
+        onModeChange={setMode}
+        tripTabId={tripTabId}
+        corridorTabId={corridorTabId}
+        tripPanelId={tripPanelId}
+        corridorPanelId={corridorPanelId}
+      />
+
+      <section
+        id={tripPanelId}
+        role="tabpanel"
+        aria-labelledby={tripTabId}
+        hidden={mode !== "trip"}
+      >
+        {renderTripPanel ? (
+          renderTripPanel(controller)
+        ) : (
+          <div className="rounded-card border border-surface-pressed bg-canvas p-4">
+            <h2 className="font-display text-base font-bold text-ink">{t("modes.tripPlanner")}</h2>
+            <p className="mt-1.5 text-sm leading-5 text-ink-body">{t("app.tripPanelHint")}</p>
+          </div>
+        )}
+      </section>
+
+      <section
+        id={corridorPanelId}
+        role="tabpanel"
+        aria-labelledby={corridorTabId}
+        hidden={mode !== "corridor"}
+      >
+        {renderCorridorPanel ? (
+          renderCorridorPanel(controller)
+        ) : (
+          <div className="rounded-card border border-surface-pressed bg-canvas p-4">
+            <h2 className="font-display text-base font-bold text-ink">
+              {t("modes.corridorExplorer")}
+            </h2>
+            <p className="mt-1.5 text-sm leading-5 text-ink-body">{t("app.corridorPanelHint")}</p>
+          </div>
+        )}
+      </section>
+
+      {renderSavedTripsBar ? renderSavedTripsBar(controller) : null}
+    </>
+  );
+});
+
+interface ResultsSlotBoundaryProps {
+  readonly requestState: PlanRequestState;
+  readonly renderResults?: (props: AppShellResultsSlotProps) => ReactNode;
+}
+
+const ResultsSlotBoundary = memo(function ResultsSlotBoundary({
+  requestState,
+  renderResults,
+}: ResultsSlotBoundaryProps) {
+  if (renderResults) {
+    return <>{renderResults({ requestState })}</>;
+  }
+  return <FallbackResultsSurface requestState={requestState} />;
+});
+
+interface MapSlotBoundaryProps {
+  readonly requestState: PlanRequestState;
+  readonly renderMap?: (props: AppShellMapSlotProps) => ReactNode;
+}
+
+const MapSlotBoundary = memo(function MapSlotBoundary({
+  requestState,
+  renderMap,
+}: MapSlotBoundaryProps) {
+  if (renderMap) {
+    return <>{renderMap({ requestState })}</>;
+  }
+  return <FallbackMapSurface requestState={requestState} />;
+});
+
+export function AppShell({
+  renderTripPanel,
+  renderCorridorPanel,
+  renderSavedTripsBar,
+  renderResults,
+  renderMap,
+  initialMode = "trip",
+  initialVehicleType = "e10",
+  initialRequestState,
+}: AppShellProps) {
+  const { t } = useI18n();
+  const sheetBodyId = useId();
+  const [mobileView, setMobileView] = useState<MobileView>("list");
+
+  const { requestState, runPlanRequest, cancelActiveRequest } = usePlanRequest({
+    initialState: initialRequestState,
+    defaultErrorMessage: t("tripForm.errors.generic"),
+  });
+
+  const isSheetExpanded = mobileView === "list";
+
+  return (
+    <div className="relative flex h-dvh w-full flex-col overflow-x-hidden bg-canvas text-ink">
+      <AppHeader />
+
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        <aside
+          aria-label={t("app.controlsPanelLabel")}
+          data-mobile-view={mobileView}
+          className={`absolute inset-x-0 bottom-0 z-20 flex w-full flex-col rounded-t-card border-t border-surface-pressed bg-canvas shadow-card lg:static lg:inset-auto lg:z-auto lg:h-full lg:max-h-none lg:w-[400px] lg:shrink-0 lg:rounded-none lg:border-t-0 lg:border-r lg:border-surface-pressed lg:shadow-none ${
+            isSheetExpanded ? "max-h-[calc(100dvh-6rem)]" : "max-h-fit"
+          }`}
+        >
+          <div className="flex shrink-0 flex-col items-center lg:hidden">
+            <button
+              type="button"
+              aria-expanded={isSheetExpanded}
+              aria-controls={sheetBodyId}
+              aria-label={isSheetExpanded ? t("app.collapseSheet") : t("app.expandSheet")}
+              onClick={() => setMobileView(isSheetExpanded ? "map" : "list")}
+              className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-t-card"
+            >
+              <span aria-hidden="true" className="block h-1 w-10 rounded-pill bg-surface-pressed" />
+            </button>
+
+            <div className="flex w-full items-center justify-center px-4 pb-3">
+              <SegmentedPillGroup
+                ariaLabel={t("app.mobileViewSwitcherLabel")}
+                value={mobileView}
+                onChange={setMobileView}
+                className="border border-surface-pressed shadow-float"
+                optionClassName="min-w-[76px] px-4"
+                options={[
+                  { value: "list", label: t("app.mobileListView") },
+                  { value: "map", label: t("app.mobileMapView") },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div
+            id={sheetBodyId}
+            className={`${
+              isSheetExpanded ? "flex" : "hidden"
+            } min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-1 lg:flex lg:p-5`}
+          >
+            <PlanningControlsSection
+              initialMode={initialMode}
+              initialVehicleType={initialVehicleType}
+              requestState={requestState}
+              runPlanRequest={runPlanRequest}
+              cancelActiveRequest={cancelActiveRequest}
+              setMobileView={setMobileView}
+              renderTripPanel={renderTripPanel}
+              renderCorridorPanel={renderCorridorPanel}
+              renderSavedTripsBar={renderSavedTripsBar}
+            />
+
+            <ResultsSlotBoundary requestState={requestState} renderResults={renderResults} />
+          </div>
+        </aside>
+
+        <section
+          aria-label={t("app.mapRegionLabel")}
+          className="absolute inset-0 z-0 flex min-h-0 min-w-0 flex-1 bg-surface-subtle lg:static lg:z-auto lg:h-full"
+        >
+          <MapSlotBoundary requestState={requestState} renderMap={renderMap} />
+        </section>
+      </main>
+    </div>
+  );
+}
