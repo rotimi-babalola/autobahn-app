@@ -1,40 +1,22 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { z, ZodError } from "zod";
-import type { VehicleFuelType } from "@/lib/domain";
+import { VEHICLE_FUEL_TYPES } from "@/lib/domain";
 import { UpstreamError } from "@/lib/http";
-import { isRouteEngineError } from "@/modules/route-engine";
+import { isRouteEngineError, tryParseDepartureIso } from "@/modules/route-engine";
 import type { ApiErrorCode, ApiErrorResponse, ApiValidationIssue } from "@/types/trip-plan";
-
-export const VEHICLE_FUEL_TYPES = [
-  "e10",
-  "e5",
-  "diesel",
-  "ev",
-] as const satisfies readonly VehicleFuelType[];
 
 export const VehicleFuelTypeSchema = z.enum(VEHICLE_FUEL_TYPES, {
   message: "Vehicle type must be 'e10', 'e5', 'diesel', or 'ev'.",
 });
 
-const IsoDateTimeWithOffsetSchema = z.string().datetime({ offset: true });
-
 export const DepartureIsoSchema = z
   .string({ required_error: "Departure timestamp is required." })
   .trim()
-  .refine(
-    (value) => {
-      const normalized = value.toUpperCase();
-      return (
-        IsoDateTimeWithOffsetSchema.safeParse(normalized).success &&
-        Number.isFinite(Date.parse(normalized))
-      );
-    },
-    {
-      message:
-        "Departure timestamp must be a valid ISO-8601 datetime with timezone offset (Z or ±HH:MM).",
-    },
-  );
+  .refine((value) => tryParseDepartureIso(value) !== undefined, {
+    message:
+      "Departure timestamp must be a valid ISO-8601 datetime with timezone offset (Z or ±HH:MM).",
+  });
 
 type HttpApiErrorCode = Exclude<ApiErrorCode, "GEOCODE_EMPTY">;
 
@@ -94,9 +76,7 @@ export function parseWithSchema<T>(
   };
 }
 
-export async function parseJsonBody(
-  request: Request,
-): Promise<SchemaParseResult<Record<string, unknown>>> {
+export async function parseJsonBody(request: Request): Promise<SchemaParseResult<unknown>> {
   let rawBody: unknown;
   try {
     rawBody = await request.json();
@@ -120,8 +100,20 @@ export async function parseJsonBody(
 
   return {
     ok: true,
-    data: rawBody as Record<string, unknown>,
+    data: rawBody,
   };
+}
+
+export async function parseJsonWithSchema<T>(
+  request: Request,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+): Promise<SchemaParseResult<T>> {
+  const jsonBody = await parseJsonBody(request);
+  if (!jsonBody.ok) {
+    return jsonBody;
+  }
+
+  return parseWithSchema(schema, jsonBody.data);
 }
 
 export function mapApiError(error: unknown): NextResponse<ApiErrorResponse> {

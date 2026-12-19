@@ -1,4 +1,6 @@
-export type VehicleFuelType = "e10" | "e5" | "diesel" | "ev";
+export const VEHICLE_FUEL_TYPES = ["e10", "e5", "diesel", "ev"] as const;
+
+export type VehicleFuelType = (typeof VEHICLE_FUEL_TYPES)[number];
 
 export type RiskLevel = "low" | "moderate" | "high";
 

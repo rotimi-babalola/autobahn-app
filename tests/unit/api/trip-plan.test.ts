@@ -9,7 +9,8 @@ import type { TripIntelligenceResult } from "@/modules/trip-intelligence";
 const mocks = vi.hoisted(() => ({
   getAutobahnFeed: vi.fn<() => Promise<AutobahnFeedResult>>(),
   getTripIntelligence: vi.fn<() => Promise<TripIntelligenceResult>>(),
-  findRouteStops: vi.fn<() => Promise<FuelEvStopsResult>>(),
+  findCombustionFuelStops: vi.fn<() => Promise<FuelEvStopsResult>>(),
+  findEvRouteStops: vi.fn<() => FuelEvStopsResult>(),
 }));
 
 vi.mock("@/modules/autobahn-feed", async (importOriginal) => {
@@ -32,7 +33,8 @@ vi.mock("@/modules/fuel-ev-stops", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/modules/fuel-ev-stops")>();
   return {
     ...actual,
-    findRouteStops: mocks.findRouteStops,
+    findCombustionFuelStops: mocks.findCombustionFuelStops,
+    findEvRouteStops: mocks.findEvRouteStops,
   };
 });
 
@@ -128,11 +130,71 @@ describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () =
     expect(mergeDegradedSources([], [], [])).toEqual([]);
   });
 
+  it("starts combustion fuel stop lookup in parallel with Autobahn and Intelligence without waiting for Autobahn to settle", async () => {
+    const route = createSampleRoute();
+    let releaseAutobahn!: (feed: AutobahnFeedResult) => void;
+    let releaseIntelligence!: (intel: TripIntelligenceResult) => void;
+    let releaseStops!: (stops: FuelEvStopsResult) => void;
+
+    mocks.getAutobahnFeed.mockReturnValueOnce(
+      new Promise<AutobahnFeedResult>((resolve) => {
+        releaseAutobahn = resolve;
+      }),
+    );
+    mocks.getTripIntelligence.mockReturnValueOnce(
+      new Promise<TripIntelligenceResult>((resolve) => {
+        releaseIntelligence = resolve;
+      }),
+    );
+    mocks.findCombustionFuelStops.mockReturnValueOnce(
+      new Promise<FuelEvStopsResult>((resolve) => {
+        releaseStops = resolve;
+      }),
+    );
+
+    const pending = assembleTripPlan(route, "e10");
+
+    // All three must be invoked immediately before any settles
+    expect(mocks.getAutobahnFeed).toHaveBeenCalledTimes(1);
+    expect(mocks.getTripIntelligence).toHaveBeenCalledTimes(1);
+    expect(mocks.findCombustionFuelStops).toHaveBeenCalledTimes(1);
+    expect(mocks.findCombustionFuelStops).toHaveBeenCalledWith(route, "e10");
+    expect(mocks.findEvRouteStops).not.toHaveBeenCalled();
+
+    releaseAutobahn(createHealthyAutobahnFeed());
+    releaseIntelligence(createHealthyIntelligence());
+    releaseStops(createHealthyStops("e10", { isDemoPrices: true }));
+
+    const result = await pending;
+    expect(result.stops.vehicleType).toBe("e10");
+    expect(result.stops.isDemoPrices).toBe(true);
+    expect(mocks.findEvRouteStops).not.toHaveBeenCalled();
+  });
+
+  it("derives EV stops synchronously from the resolved Autobahn feed without calling findCombustionFuelStops", async () => {
+    const route = createSampleRoute();
+    const feed = createHealthyAutobahnFeed();
+    const evStopsResult = createHealthyStops("ev");
+
+    mocks.getAutobahnFeed.mockResolvedValueOnce(feed);
+    mocks.getTripIntelligence.mockResolvedValueOnce(createHealthyIntelligence());
+    mocks.findEvRouteStops.mockReturnValueOnce(evStopsResult);
+
+    const result = await assembleTripPlan(route, "ev");
+
+    expect(mocks.findCombustionFuelStops).not.toHaveBeenCalled();
+    expect(mocks.findEvRouteStops).toHaveBeenCalledTimes(1);
+    expect(mocks.findEvRouteStops).toHaveBeenCalledWith(route, feed);
+    expect(result.stops).toEqual(evStopsResult);
+  });
+
   it("falls back to an empty AutobahnFeedResult with degradedSources ['autobahn'] when getAutobahnFeed unexpectedly rejects", async () => {
     const route = createSampleRoute({ autobahnIds: ["A3", "A9"] });
     mocks.getAutobahnFeed.mockRejectedValueOnce(new Error("Unexpected autobahn crash"));
     mocks.getTripIntelligence.mockResolvedValueOnce(createHealthyIntelligence());
-    mocks.findRouteStops.mockResolvedValueOnce(createHealthyStops("e10", { isDemoPrices: true }));
+    mocks.findCombustionFuelStops.mockResolvedValueOnce(
+      createHealthyStops("e10", { isDemoPrices: true }),
+    );
 
     const result = await assembleTripPlan(route, "e10");
 
@@ -171,7 +233,7 @@ describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () =
       }),
     );
     mocks.getTripIntelligence.mockRejectedValueOnce(new Error("Unexpected intelligence crash"));
-    mocks.findRouteStops.mockResolvedValueOnce(createHealthyStops("ev"));
+    mocks.findEvRouteStops.mockReturnValueOnce(createHealthyStops("ev"));
 
     const result = await assembleTripPlan(route, "ev");
 
@@ -188,13 +250,13 @@ describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () =
     expect(result.degradedSources).toEqual(["brightsky", "nina", "holidays"]);
   });
 
-  it("falls back to empty stops on unexpected findRouteStops failure with vehicle-aware degradedSources", async () => {
+  it("falls back to empty stops on unexpected stop lookup failure with vehicle-aware degradedSources", async () => {
     const route = createSampleRoute();
 
     // Combustion failure -> degradedSources: ["tankerkoenig"]
     mocks.getAutobahnFeed.mockResolvedValueOnce(createHealthyAutobahnFeed());
     mocks.getTripIntelligence.mockResolvedValueOnce(createHealthyIntelligence());
-    mocks.findRouteStops.mockRejectedValueOnce(new Error("Unexpected stops crash"));
+    mocks.findCombustionFuelStops.mockRejectedValueOnce(new Error("Unexpected stops crash"));
 
     const combustionResult = await assembleTripPlan(route, "diesel");
     expect(combustionResult.stops).toEqual({
@@ -206,10 +268,12 @@ describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () =
     });
     expect(combustionResult.degradedSources).toEqual(["tankerkoenig"]);
 
-    // EV failure -> degradedSources: []
+    // EV synchronous failure -> degradedSources: []
     mocks.getAutobahnFeed.mockResolvedValueOnce(createHealthyAutobahnFeed());
     mocks.getTripIntelligence.mockResolvedValueOnce(createHealthyIntelligence());
-    mocks.findRouteStops.mockRejectedValueOnce(new Error("Unexpected EV stops crash"));
+    mocks.findEvRouteStops.mockImplementationOnce(() => {
+      throw new Error("Unexpected EV stops crash");
+    });
 
     const evResult = await assembleTripPlan(route, "ev");
     expect(evResult.stops).toEqual({

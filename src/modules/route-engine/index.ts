@@ -2,6 +2,7 @@ export { distancePointToPolylineKm } from "@/lib/geo";
 export { buildCorridorRoute } from "./corridor";
 export { MAX_GEOCODE_QUERY_LENGTH, searchPlaces } from "./geocode";
 export { buildTripRoute } from "./osrm";
+export { tryParseDepartureIso, type ParsedDeparture } from "./shared";
 export {
   isRouteEngineError,
   RouteEngineError,

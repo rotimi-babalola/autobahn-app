@@ -1,7 +1,11 @@
 import "server-only";
 import type { VehicleFuelType } from "@/lib/domain";
 import { getAutobahnFeed, type AutobahnFeedResult } from "@/modules/autobahn-feed";
-import { findRouteStops, type FuelEvStopsResult } from "@/modules/fuel-ev-stops";
+import {
+  findCombustionFuelStops,
+  findEvRouteStops,
+  type FuelEvStopsResult,
+} from "@/modules/fuel-ev-stops";
 import type { RouteContext } from "@/modules/route-engine";
 import {
   computeTripRiskSummary,
@@ -10,67 +14,21 @@ import {
 } from "@/modules/trip-intelligence";
 import type { TripPlanResponse } from "@/types/trip-plan";
 
-function createFallbackAutobahnFeed(route: RouteContext): AutobahnFeedResult {
-  return {
-    roadsQueried: [...route.autobahnIds],
-    roadworks: [],
-    closures: [],
-    warnings: [],
-    webcams: [],
-    parking: [],
-    evStations: [],
-    degradedSources: ["autobahn"],
-  };
-}
+type RawTripIntelligence = Omit<TripIntelligenceResult, "summary">;
 
-function createFallbackTripIntelligence(): TripIntelligenceResult {
-  return {
-    weatherAlongRoute: [],
-    alerts: [],
-    holidayAdvisories: [],
-    summary: {
-      overallRisk: "low",
-      reasons: ["clear_conditions"],
-    },
-    degradedSources: ["brightsky", "nina", "holidays"],
-  };
-}
-
-function createFallbackStops(vehicleType: VehicleFuelType): FuelEvStopsResult {
-  return {
-    vehicleType,
-    isDemoPrices: false,
-    fuelStops: [],
-    evStops: [],
-    degradedSources: vehicleType === "ev" ? [] : ["tankerkoenig"],
-  };
-}
-
-async function safeGetAutobahnFeed(route: RouteContext): Promise<AutobahnFeedResult> {
+async function withFallback<T>(run: () => T | Promise<T>, fallback: () => T): Promise<T> {
   try {
-    return await getAutobahnFeed(route);
+    return await run();
   } catch {
-    return createFallbackAutobahnFeed(route);
+    return fallback();
   }
 }
 
-async function safeGetTripIntelligence(route: RouteContext): Promise<TripIntelligenceResult> {
+function withSyncFallback<T>(run: () => T, fallback: () => T): T {
   try {
-    return await getTripIntelligence(route);
+    return run();
   } catch {
-    return createFallbackTripIntelligence();
-  }
-}
-
-async function safeFindRouteStops(
-  route: RouteContext,
-  autobahn: AutobahnFeedResult,
-  vehicleType: VehicleFuelType,
-): Promise<FuelEvStopsResult> {
-  try {
-    return await findRouteStops(route, autobahn, vehicleType);
-  } catch {
-    return createFallbackStops(vehicleType);
+    return fallback();
   }
 }
 
@@ -96,9 +54,41 @@ export async function assembleTripPlan(
   route: RouteContext,
   vehicleType: VehicleFuelType,
 ): Promise<TripPlanResponse> {
-  const [autobahn, rawIntelligence] = await Promise.all([
-    safeGetAutobahnFeed(route),
-    safeGetTripIntelligence(route),
+  const [autobahn, rawIntelligence, combustionStops] = await Promise.all([
+    withFallback(
+      () => getAutobahnFeed(route),
+      (): AutobahnFeedResult => ({
+        roadsQueried: [...route.autobahnIds],
+        roadworks: [],
+        closures: [],
+        warnings: [],
+        webcams: [],
+        parking: [],
+        evStations: [],
+        degradedSources: ["autobahn"],
+      }),
+    ),
+    withFallback<RawTripIntelligence>(
+      () => getTripIntelligence(route),
+      (): RawTripIntelligence => ({
+        weatherAlongRoute: [],
+        alerts: [],
+        holidayAdvisories: [],
+        degradedSources: ["brightsky", "nina", "holidays"],
+      }),
+    ),
+    vehicleType === "ev"
+      ? undefined
+      : withFallback(
+          () => findCombustionFuelStops(route, vehicleType),
+          (): FuelEvStopsResult => ({
+            vehicleType,
+            isDemoPrices: false,
+            fuelStops: [],
+            evStops: [],
+            degradedSources: ["tankerkoenig"],
+          }),
+        ),
   ]);
 
   const summary = computeTripRiskSummary({
@@ -113,11 +103,25 @@ export async function assembleTripPlan(
   });
 
   const intelligence: TripIntelligenceResult = {
-    ...rawIntelligence,
+    weatherAlongRoute: rawIntelligence.weatherAlongRoute,
+    alerts: rawIntelligence.alerts,
+    holidayAdvisories: rawIntelligence.holidayAdvisories,
+    degradedSources: rawIntelligence.degradedSources,
     summary,
   };
 
-  const stops = await safeFindRouteStops(route, autobahn, vehicleType);
+  const stops: FuelEvStopsResult =
+    combustionStops ??
+    withSyncFallback(
+      () => findEvRouteStops(route, autobahn),
+      (): FuelEvStopsResult => ({
+        vehicleType: "ev",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [],
+        degradedSources: [],
+      }),
+    );
 
   return {
     route,

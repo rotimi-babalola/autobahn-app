@@ -3,8 +3,7 @@ import { z } from "zod";
 import {
   DepartureIsoSchema,
   mapApiError,
-  parseJsonBody,
-  parseWithSchema,
+  parseJsonWithSchema,
   VehicleFuelTypeSchema,
 } from "@/app/api/_lib/bff";
 import { assembleTripPlan } from "@/app/api/_lib/trip-plan";
@@ -34,12 +33,7 @@ const TripPlanRequestSchema = z
   ) satisfies z.ZodType<TripPlanRequest, z.ZodTypeDef, unknown>;
 
 export async function POST(request: Request) {
-  const jsonBody = await parseJsonBody(request);
-  if (!jsonBody.ok) {
-    return jsonBody.response;
-  }
-
-  const parsed = parseWithSchema(TripPlanRequestSchema, jsonBody.data);
+  const parsed = await parseJsonWithSchema(request, TripPlanRequestSchema);
   if (!parsed.ok) {
     return parsed.response;
   }
