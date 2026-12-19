@@ -1,8 +1,9 @@
 import "server-only";
+import { ZodError } from "zod";
 import { mapWithConcurrency } from "@/lib/async";
 import type { AutobahnServiceKey } from "@/lib/domain";
 import { preparePolyline, roundToOneDecimal, type PreparedPolyline } from "@/lib/geo";
-import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
+import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache, UpstreamParseError } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import {
   normalizeUniqueRoadIds,
@@ -188,11 +189,21 @@ function finalizeBuckets(
 }
 
 export async function listAutobahnRoads(): Promise<string[]> {
-  return fetchJsonWithCache(`${AUTOBAHN_API_BASE_URL}/`, {
+  const url = `${AUTOBAHN_API_BASE_URL}/`;
+  return fetchJsonWithCache(url, {
     ttlSeconds: ROADS_CACHE_TTL_SECONDS,
     timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
     cacheKey: ROADS_CACHE_KEY,
-    parse: parseAutobahnRoadsResponse,
+    parse: (raw) => {
+      try {
+        return parseAutobahnRoadsResponse(raw);
+      } catch (error: unknown) {
+        if (error instanceof ZodError) {
+          throw new UpstreamParseError(url, error);
+        }
+        throw error;
+      }
+    },
   });
 }
 

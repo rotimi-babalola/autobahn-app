@@ -178,7 +178,7 @@ describe("autobahn-feed", () => {
 
       await expect(listAutobahnRoads()).rejects.toBeInstanceOf(UpstreamParseError);
 
-      await expect(listAutobahnRoads()).rejects.toThrow();
+      await expect(listAutobahnRoads()).rejects.toBeInstanceOf(UpstreamParseError);
 
       const recovered = await listAutobahnRoads();
       expect(recovered).toEqual(roadsFixture.roads);
