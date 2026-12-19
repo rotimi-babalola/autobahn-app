@@ -275,7 +275,11 @@ export const en = {
     saveCorridor: "Save corridor",
     saved: "Saved",
     reload: "Reload saved trip",
+    reloadTripLabel: "Reload saved trip: {origin} to {destination} ({vehicle})",
+    reloadCorridorLabel: "Reload saved corridor: {roadId} ({vehicle})",
     remove: "Remove saved trip",
+    removeTripLabel: "Remove saved trip: {origin} to {destination} ({vehicle})",
+    removeCorridorLabel: "Remove saved corridor: {roadId} ({vehicle})",
     empty: "No saved trips or corridors yet.",
   },
   webcamModal: {

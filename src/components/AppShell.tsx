@@ -2,6 +2,7 @@
 
 import {
   memo,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -23,6 +24,7 @@ import {
 } from "./AppShellFallbacks";
 import { CorridorPicker } from "./CorridorPicker";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
+import { SavedTripsBar } from "./SavedTripsBar";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
 import { TripPlannerForm } from "./TripPlannerForm";
 import { useAutobahnCatalog, type AutobahnCatalogState } from "./useAutobahnCatalog";
@@ -62,6 +64,8 @@ export interface AppShellController {
   readonly setCorridorDraft: Dispatch<SetStateAction<CorridorDraftState>>;
   readonly roadCatalog: AutobahnCatalogState;
   readonly retryRoads: () => void;
+  readonly validationResetCount: number;
+  readonly clearValidationErrors: () => void;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: (
     mode: PlanningMode,
@@ -128,6 +132,10 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   const [departureValue, setDepartureValue] = useState<string>("");
   const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
   const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
+  const [validationResetCount, setValidationResetCount] = useState(0);
+  const clearValidationErrors = useCallback(() => {
+    setValidationResetCount((count) => count + 1);
+  }, []);
   const { roadCatalog, retryRoads } = useAutobahnCatalog(
     mode === "corridor" && !renderCorridorPanel,
   );
@@ -152,6 +160,8 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       setCorridorDraft,
       roadCatalog,
       retryRoads,
+      validationResetCount,
+      clearValidationErrors,
       requestState,
       runPlanRequest,
       cancelActiveRequest,
@@ -165,6 +175,8 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       corridorDraft,
       roadCatalog,
       retryRoads,
+      validationResetCount,
+      clearValidationErrors,
       requestState,
       runPlanRequest,
       cancelActiveRequest,
@@ -209,7 +221,11 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
         )}
       </section>
 
-      {renderSavedTripsBar ? renderSavedTripsBar(controller) : null}
+      {renderSavedTripsBar ? (
+        renderSavedTripsBar(controller)
+      ) : (
+        <SavedTripsBar controller={controller} />
+      )}
     </>
   );
 });

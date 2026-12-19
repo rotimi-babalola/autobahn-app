@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
-import { formatLocalDateTimeInput, localDateTimeToIso } from "@/lib/departure-time";
+import { ensureValidDeparture, localDateTimeToIso } from "@/lib/departure-time";
 import { isSameSuggestionLabel, mapTripApiError, submitTripPlan } from "@/lib/trip-api";
 import { GERMAN_ROUTE_PRESETS, type TripRoutePreset } from "@/lib/trip-presets";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
@@ -28,6 +28,8 @@ interface TripValidationErrors {
   readonly departure?: DepartureValidationKey;
 }
 
+const EMPTY_TRIP_VALIDATION_ERRORS: TripValidationErrors = {};
+
 export function TripPlannerForm({ controller }: TripPlannerFormProps) {
   const { dictionary, t } = useI18n();
   const baseId = useId();
@@ -38,7 +40,10 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
   const destinationErrorId = `${baseId}-destination-error`;
   const departureErrorId = `${baseId}-departure-error`;
 
-  const [validationErrors, setValidationErrors] = useState<TripValidationErrors>({});
+  const [validationState, setValidationState] = useState<{
+    readonly resetToken: number;
+    readonly errors: TripValidationErrors;
+  }>({ resetToken: controller.validationResetCount, errors: EMPTY_TRIP_VALIDATION_ERRORS });
   const dictionaryRef = useRef(dictionary);
 
   useEffect(() => {
@@ -52,35 +57,62 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
     setDepartureValue,
     vehicleType,
     setVehicleType,
+    validationResetCount,
     requestState,
     runPlanRequest,
   } = controller;
 
+  const validationErrors =
+    validationState.resetToken === validationResetCount
+      ? validationState.errors
+      : EMPTY_TRIP_VALIDATION_ERRORS;
+
+  const setValidationErrors = useCallback(
+    (next: TripValidationErrors | ((prev: TripValidationErrors) => TripValidationErrors)) => {
+      setValidationState((current) => {
+        const base =
+          current.resetToken === validationResetCount
+            ? current.errors
+            : EMPTY_TRIP_VALIDATION_ERRORS;
+        const resolved = typeof next === "function" ? next(base) : next;
+        if (current.resetToken === validationResetCount && resolved === base) {
+          return current;
+        }
+        return { resetToken: validationResetCount, errors: resolved };
+      });
+    },
+    [validationResetCount],
+  );
+
   const isTripSubmitting = requestState.status === "loading" && requestState.requestMode === "trip";
 
-  const clearFieldErrors = useCallback((field: ValidationField) => {
-    setValidationErrors((prev) => {
-      if (field === "origin") {
-        if (!prev.origin && prev.destination !== "sameOriginDestination") {
+  const clearFieldErrors = useCallback(
+    (field: ValidationField) => {
+      setValidationErrors((prev) => {
+        if (field === "origin") {
+          if (!prev.origin && prev.destination !== "sameOriginDestination") {
+            return prev;
+          }
+          return {
+            destination:
+              prev.destination === "sameOriginDestination" ? undefined : prev.destination,
+            departure: prev.departure,
+          };
+        }
+        if (field === "destination") {
+          if (!prev.destination) {
+            return prev;
+          }
+          return { origin: prev.origin, departure: prev.departure };
+        }
+        if (!prev.departure) {
           return prev;
         }
-        return {
-          destination: prev.destination === "sameOriginDestination" ? undefined : prev.destination,
-          departure: prev.departure,
-        };
-      }
-      if (field === "destination") {
-        if (!prev.destination) {
-          return prev;
-        }
-        return { origin: prev.origin, departure: prev.departure };
-      }
-      if (!prev.departure) {
-        return prev;
-      }
-      return { origin: prev.origin, destination: prev.destination };
-    });
-  }, []);
+        return { origin: prev.origin, destination: prev.destination };
+      });
+    },
+    [setValidationErrors],
+  );
 
   const updateEndpoint = (
     field: EndpointField,
@@ -197,18 +229,15 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
       destinationSuggestion: preset.destination,
     });
 
-    let departureIso = localDateTimeToIso(departureValue);
-    if (departureIso === null) {
-      const now = new Date();
-      const nowLocal = formatLocalDateTimeInput(now);
-      setDepartureValue(nowLocal);
-      departureIso = localDateTimeToIso(nowLocal) ?? now.toISOString();
+    const resolvedDeparture = ensureValidDeparture(departureValue);
+    if (resolvedDeparture.updated) {
+      setDepartureValue(resolvedDeparture.localValue);
     }
 
     dispatchTripRequest({
       origin: preset.origin.point,
       destination: preset.destination.point,
-      departureIso,
+      departureIso: resolvedDeparture.iso,
       vehicleType,
     });
   };

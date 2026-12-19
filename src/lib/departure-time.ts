@@ -68,3 +68,34 @@ export function localDateTimeToIso(localValue: string): string | null {
 
   return `${pad4(year)}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}${offsetSuffix}`;
 }
+
+export interface ResolvedDeparture {
+  readonly localValue: string;
+  readonly iso: string;
+  readonly updated: boolean;
+}
+
+/**
+ * Returns a valid ISO-8601 departure timestamp from `currentValue` if parseable,
+ * or falls back to `now` (returning both the updated local input string and its ISO form).
+ */
+export function ensureValidDeparture(
+  currentValue: string,
+  now: Date = new Date(),
+): ResolvedDeparture {
+  const existingIso = localDateTimeToIso(currentValue);
+  if (existingIso !== null) {
+    return {
+      localValue: currentValue,
+      iso: existingIso,
+      updated: false,
+    };
+  }
+
+  const fallbackLocal = formatLocalDateTimeInput(now);
+  return {
+    localValue: fallbackLocal,
+    iso: localDateTimeToIso(fallbackLocal) ?? now.toISOString(),
+    updated: true,
+  };
+}

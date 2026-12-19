@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatLocalDateTimeInput, localDateTimeToIso } from "@/lib/departure-time";
+import {
+  ensureValidDeparture,
+  formatLocalDateTimeInput,
+  localDateTimeToIso,
+} from "@/lib/departure-time";
 import { tryParseDepartureIso } from "@/modules/route-engine";
 
 describe("departure-time helpers", () => {
@@ -42,5 +46,19 @@ describe("departure-time helpers", () => {
     "2026-11-15T10:00Z",
   ])("rejects empty, malformed, or calendar-invalid local datetime value %j", (invalidValue) => {
     expect(localDateTimeToIso(invalidValue)).toBeNull();
+  });
+
+  it("preserves valid local values and falls back to the provided clock when empty or invalid", () => {
+    const fallbackNow = new Date(2026, 10, 20, 8, 45, 0);
+
+    const valid = ensureValidDeparture("2026-11-15T14:30", fallbackNow);
+    expect(valid.updated).toBe(false);
+    expect(valid.localValue).toBe("2026-11-15T14:30");
+    expect(valid.iso).toBe(localDateTimeToIso("2026-11-15T14:30"));
+
+    const recovered = ensureValidDeparture("", fallbackNow);
+    expect(recovered.updated).toBe(true);
+    expect(recovered.localValue).toBe("2026-11-20T08:45");
+    expect(recovered.iso).toBe(localDateTimeToIso("2026-11-20T08:45"));
   });
 });
