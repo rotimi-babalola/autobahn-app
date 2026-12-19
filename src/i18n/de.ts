@@ -73,8 +73,19 @@ export const de = {
     roadPlaceholder: "Autobahn wählen (z. B. A3)",
     loadingRoads: "Autobahnen werden geladen…",
     emptyRoads: "Derzeit sind keine Autobahnen verfügbar.",
+    roadsError: "Autobahnliste konnte nicht geladen werden. Bitte erneut versuchen.",
+    retryRoads: "Erneut versuchen",
+    quickPicksHeading: "Wichtige Autobahnen",
     submit: "Korridor prüfen",
     submitting: "Korridor wird geladen…",
+    validation: {
+      roadRequired: "Bitte eine Autobahn zum Prüfen wählen.",
+    },
+    errors: {
+      UPSTREAM_UNAVAILABLE:
+        "Der Autobahn-Dienst ist vorübergehend nicht erreichbar. Bitte erneut versuchen.",
+      generic: "Dieser Korridor kann derzeit nicht geladen werden. Bitte erneut versuchen.",
+    },
   },
   fuelTypes: {
     e10: "E10",

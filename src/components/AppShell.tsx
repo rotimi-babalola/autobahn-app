@@ -21,16 +21,18 @@ import {
   FallbackResultsSurface,
   type AppShellSlotProps,
 } from "./AppShellFallbacks";
+import { CorridorPicker } from "./CorridorPicker";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
 import { TripPlannerForm } from "./TripPlannerForm";
+import { useAutobahnCatalog, type AutobahnCatalogState } from "./useAutobahnCatalog";
 import {
   usePlanRequest,
   type PlanRequestState,
   type RunPlanRequestOptions,
 } from "./usePlanRequest";
 
-export type { PlanningMode, PlanRequestState, RunPlanRequestOptions };
+export type { AutobahnCatalogState, PlanningMode, PlanRequestState, RunPlanRequestOptions };
 export type MobileView = "list" | "map";
 
 export interface TripDraftState {
@@ -58,6 +60,9 @@ export interface AppShellController {
   readonly setTripDraft: Dispatch<SetStateAction<TripDraftState>>;
   readonly corridorDraft: CorridorDraftState;
   readonly setCorridorDraft: Dispatch<SetStateAction<CorridorDraftState>>;
+  readonly roadCatalog: AutobahnCatalogState;
+  readonly ensureRoadsLoaded: () => void;
+  readonly retryRoads: () => void;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: (
     mode: PlanningMode,
@@ -113,7 +118,6 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   renderCorridorPanel,
   renderSavedTripsBar,
 }: PlanningControlsSectionProps) {
-  const { t } = useI18n();
   const baseId = useId();
   const tripTabId = `${baseId}-tab-trip`;
   const corridorTabId = `${baseId}-tab-corridor`;
@@ -125,6 +129,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   const [departureValue, setDepartureValue] = useState<string>("");
   const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
   const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
+  const { roadCatalog, ensureRoadsLoaded, retryRoads } = useAutobahnCatalog();
 
   useEffect(() => {
     setDepartureValue((current) =>
@@ -144,6 +149,9 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       setTripDraft,
       corridorDraft,
       setCorridorDraft,
+      roadCatalog,
+      ensureRoadsLoaded,
+      retryRoads,
       requestState,
       runPlanRequest,
       cancelActiveRequest,
@@ -155,6 +163,9 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       departureValue,
       tripDraft,
       corridorDraft,
+      roadCatalog,
+      ensureRoadsLoaded,
+      retryRoads,
       requestState,
       runPlanRequest,
       cancelActiveRequest,
@@ -195,12 +206,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
         {renderCorridorPanel ? (
           renderCorridorPanel(controller)
         ) : (
-          <div className="rounded-card border border-surface-pressed bg-canvas p-4">
-            <h2 className="font-display text-base font-bold text-ink">
-              {t("modes.corridorExplorer")}
-            </h2>
-            <p className="mt-1.5 text-sm leading-5 text-ink-body">{t("app.corridorPanelHint")}</p>
-          </div>
+          <CorridorPicker controller={controller} />
         )}
       </section>
 

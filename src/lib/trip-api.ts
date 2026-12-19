@@ -1,5 +1,10 @@
 import { isBundeslandCode } from "@/lib/bundesland";
-import { VEHICLE_FUEL_TYPES, type RiskLevel } from "@/lib/domain";
+import {
+  normalizeAutobahnId,
+  VEHICLE_FUEL_TYPES,
+  type RiskLevel,
+  type VehicleFuelType,
+} from "@/lib/domain";
 import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { AutobahnFeedResult } from "@/modules/autobahn-feed/types";
 import type { FuelEvStopsResult } from "@/modules/fuel-ev-stops/types";
@@ -37,6 +42,16 @@ export interface TripFormErrorMessages {
   readonly ROUTE_NOT_FOUND: string;
   readonly UPSTREAM_UNAVAILABLE: string;
   readonly generic: string;
+}
+
+export interface CorridorFormErrorMessages {
+  readonly UPSTREAM_UNAVAILABLE: string;
+  readonly generic: string;
+}
+
+export interface CorridorPlanParams {
+  readonly departureIso: string;
+  readonly vehicleType: VehicleFuelType;
 }
 
 export class BffApiError extends Error {
@@ -172,7 +187,7 @@ function isFuelEvStopsResult(value: unknown): value is FuelEvStopsResult {
 }
 
 /**
- * Same-origin BFF envelope guard for `/api/trip` responses.
+ * Same-origin BFF envelope guard for `/api/trip` and `/api/corridor/[roadId]` responses.
  * Validates top-level sections, scalar/enum fields, coordinates, optional endpoint metadata,
  * and array envelopes without deep per-element validation of large nested DTO arrays.
  */
@@ -284,6 +299,82 @@ export function mapTripApiError(error: unknown, errors: TripFormErrorMessages): 
       default:
         return errors.generic;
     }
+  }
+
+  return errors.generic;
+}
+
+export async function fetchAutobahnRoads(signal?: AbortSignal): Promise<string[]> {
+  const response = await fetch("/api/roads", {
+    method: "GET",
+    headers: {
+      accept: "application/json",
+    },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseBffError(response);
+  }
+
+  const raw = await readJsonBody(response, "Malformed roads catalog response payload.");
+  if (!Array.isArray(raw)) {
+    throw new BffApiError(response.status, "Malformed roads catalog response payload.");
+  }
+
+  const seen = new Set<string>();
+  const roads: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") {
+      continue;
+    }
+    const normalized = normalizeAutobahnId(entry);
+    if (normalized === undefined || seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    roads.push(normalized);
+  }
+
+  return roads;
+}
+
+export async function submitCorridorPlan(
+  roadId: string,
+  params: CorridorPlanParams,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  const searchParams = new URLSearchParams({
+    departureIso: params.departureIso,
+    vehicleType: params.vehicleType,
+  });
+
+  const response = await fetch(
+    `/api/corridor/${encodeURIComponent(roadId)}?${searchParams.toString()}`,
+    {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+      },
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseBffError(response);
+  }
+
+  const raw = await readJsonBody(response, "Malformed corridor plan response payload.");
+  if (!isTripPlanResponse(raw)) {
+    throw new BffApiError(response.status, "Malformed corridor plan response payload.");
+  }
+
+  return raw;
+}
+
+export function mapCorridorApiError(error: unknown, errors: CorridorFormErrorMessages): string {
+  if (error instanceof BffApiError && error.code === "UPSTREAM_UNAVAILABLE") {
+    return errors.UPSTREAM_UNAVAILABLE;
   }
 
   return errors.generic;

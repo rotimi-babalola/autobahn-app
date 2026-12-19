@@ -623,6 +623,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
             </button>
           </div>
         )}
+        renderCorridorPanel={() => <div data-testid="corridor-probe" />}
       />,
     );
 

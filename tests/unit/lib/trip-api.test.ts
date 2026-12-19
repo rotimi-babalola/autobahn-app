@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BffApiError,
+  fetchAutobahnRoads,
   fetchPlaceSuggestions,
   isSameSuggestionLabel,
   isTripPlanResponse,
+  mapCorridorApiError,
   mapTripApiError,
   MAX_GEOCODE_QUERY_LENGTH,
+  submitCorridorPlan,
   submitTripPlan,
+  type CorridorFormErrorMessages,
   type TripFormErrorMessages,
 } from "@/lib/trip-api";
 import { MAX_GEOCODE_QUERY_LENGTH as ROUTE_ENGINE_MAX_QUERY_LENGTH } from "@/modules/route-engine/types";
@@ -26,6 +30,11 @@ const SAMPLE_ERRORS: TripFormErrorMessages = {
   ROUTE_NOT_FOUND: "Route not found",
   UPSTREAM_UNAVAILABLE: "Service unavailable",
   generic: "Generic failure",
+};
+
+const SAMPLE_CORRIDOR_ERRORS: CorridorFormErrorMessages = {
+  UPSTREAM_UNAVAILABLE: "Autobahn service unavailable",
+  generic: "Generic corridor failure",
 };
 
 describe("trip-api BFF boundary client", () => {
@@ -272,6 +281,162 @@ describe("trip-api BFF boundary client", () => {
       );
       expect(mapTripApiError(new TypeError("Failed to fetch"), SAMPLE_ERRORS)).toBe(
         SAMPLE_ERRORS.generic,
+      );
+    });
+  });
+
+  describe("fetchAutobahnRoads", () => {
+    it("fetches GET /api/roads, normalizes valid Autobahn IDs, deduplicates, and filters invalid items", async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse(["A1", " a3 ", "A3", "A7", "B10", "", "A100", "A9999", 42, null]),
+        );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const roads = await fetchAutobahnRoads();
+
+      expect(roads).toEqual(["A1", "A3", "A7", "A100"]);
+      const calledUrl = new URL(getRequestUrl(fetchMock.mock.calls[0]![0]), "http://localhost");
+      expect(calledUrl.pathname).toBe("/api/roads");
+      expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("GET");
+    });
+
+    it("returns an empty array for a 200 empty list", async () => {
+      vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse([])));
+      expect(await fetchAutobahnRoads()).toEqual([]);
+    });
+
+    it("throws BffApiError on non-2xx, malformed JSON, or non-array payloads", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(
+            jsonResponse(
+              { error: { code: "UPSTREAM_UNAVAILABLE", message: "Autobahn down" } },
+              { status: 503 },
+            ),
+          ),
+      );
+      await expect(fetchAutobahnRoads()).rejects.toMatchObject({
+        name: "BffApiError",
+        status: 503,
+        code: "UPSTREAM_UNAVAILABLE",
+      });
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>().mockResolvedValue(new Response("{bad-json", { status: 200 })),
+      );
+      await expect(fetchAutobahnRoads()).rejects.toMatchObject({
+        name: "BffApiError",
+        status: 200,
+        code: undefined,
+      });
+
+      vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ roads: [] })));
+      await expect(fetchAutobahnRoads()).rejects.toBeInstanceOf(BffApiError);
+    });
+  });
+
+  describe("submitCorridorPlan", () => {
+    it("sends GET /api/corridor/{encodedRoadId} with explicit departureIso and vehicleType and validates the TripPlanResponse", async () => {
+      const corridorPlan = createSampleTripResponse({
+        route: {
+          mode: "corridor",
+          departureIso: "2026-11-15T14:30:00+01:00",
+          distanceKm: 0,
+          durationMinutes: 0,
+          geometry: [],
+          autobahnIds: ["A3"],
+          waypoints: [],
+          statesCrossed: [],
+        },
+        stops: {
+          vehicleType: "ev",
+          fuelStops: [],
+          evStops: [],
+          isDemoPrices: false,
+          degradedSources: [],
+        },
+      });
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(corridorPlan));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await submitCorridorPlan("A 3", {
+        departureIso: "2026-11-15T14:30:00+01:00",
+        vehicleType: "ev",
+      });
+
+      expect(result).toEqual(corridorPlan);
+      const rawUrl = getRequestUrl(fetchMock.mock.calls[0]![0]);
+      expect(rawUrl).toMatch(/^\/api\/corridor\/A%203\?/);
+      const calledUrl = new URL(rawUrl, "http://localhost");
+      expect(calledUrl.searchParams.get("departureIso")).toBe("2026-11-15T14:30:00+01:00");
+      expect(calledUrl.searchParams.get("vehicleType")).toBe("ev");
+      expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("GET");
+    });
+
+    it("throws BffApiError on non-2xx, malformed JSON, or invalid corridor payload", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(
+            jsonResponse(
+              { error: { code: "UPSTREAM_UNAVAILABLE", message: "Upstream down" } },
+              { status: 503 },
+            ),
+          ),
+      );
+      await expect(
+        submitCorridorPlan("A3", {
+          departureIso: "2026-11-15T14:30:00+01:00",
+          vehicleType: "e10",
+        }),
+      ).rejects.toMatchObject({
+        name: "BffApiError",
+        status: 503,
+        code: "UPSTREAM_UNAVAILABLE",
+      });
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ route: { mode: "corridor" } })),
+      );
+      await expect(
+        submitCorridorPlan("A3", {
+          departureIso: "2026-11-15T14:30:00+01:00",
+          vehicleType: "diesel",
+        }),
+      ).rejects.toMatchObject({
+        name: "BffApiError",
+        status: 200,
+        code: undefined,
+      });
+    });
+  });
+
+  describe("mapCorridorApiError", () => {
+    it("maps UPSTREAM_UNAVAILABLE and falls back to generic for other codes or network failures", () => {
+      expect(
+        mapCorridorApiError(
+          new BffApiError(503, "down", "UPSTREAM_UNAVAILABLE"),
+          SAMPLE_CORRIDOR_ERRORS,
+        ),
+      ).toBe(SAMPLE_CORRIDOR_ERRORS.UPSTREAM_UNAVAILABLE);
+      expect(
+        mapCorridorApiError(
+          new BffApiError(400, "bad", "VALIDATION_ERROR"),
+          SAMPLE_CORRIDOR_ERRORS,
+        ),
+      ).toBe(SAMPLE_CORRIDOR_ERRORS.generic);
+      expect(
+        mapCorridorApiError(new BffApiError(500, "boom", "INTERNAL_ERROR"), SAMPLE_CORRIDOR_ERRORS),
+      ).toBe(SAMPLE_CORRIDOR_ERRORS.generic);
+      expect(mapCorridorApiError(new TypeError("Failed to fetch"), SAMPLE_CORRIDOR_ERRORS)).toBe(
+        SAMPLE_CORRIDOR_ERRORS.generic,
       );
     });
   });
