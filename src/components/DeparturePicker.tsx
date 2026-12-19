@@ -32,7 +32,7 @@ export const DeparturePicker = memo(function DeparturePicker({
       </label>
 
       <div className="flex items-center gap-2">
-        <div className="flex min-h-[44px] min-w-0 flex-1 items-center rounded-input bg-surface-subtle transition-shadow focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
+        <div className="flex min-h-[44px] min-w-0 flex-1 items-center rounded-input bg-surface-subtle focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
           <input
             id={id}
             type="datetime-local"

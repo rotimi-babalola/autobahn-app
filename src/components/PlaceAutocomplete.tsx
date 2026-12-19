@@ -4,19 +4,14 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
   type ChangeEvent,
   type FocusEvent,
   type KeyboardEvent,
 } from "react";
 import { useI18n } from "@/i18n/provider";
-import {
-  fetchPlaceSuggestions,
-  GEOCODE_DEBOUNCE_MS,
-  MAX_GEOCODE_QUERY_LENGTH,
-  MIN_GEOCODE_QUERY_LENGTH,
-} from "@/lib/trip-api";
+import { GEOCODE_DEBOUNCE_MS, isSameSuggestionLabel } from "@/lib/trip-api";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
+import { usePlaceLookup } from "./usePlaceLookup";
 
 export interface PlaceAutocompleteProps {
   readonly id: string;
@@ -31,8 +26,6 @@ export interface PlaceAutocompleteProps {
   readonly errorId?: string;
   readonly debounceMs?: number;
 }
-
-type DropdownStatus = "idle" | "loading" | "results" | "empty" | "error";
 
 export function PlaceAutocomplete({
   id,
@@ -50,60 +43,42 @@ export function PlaceAutocomplete({
   const { locale, t } = useI18n();
   const listboxId = `${id}-listbox`;
 
-  const [isOpen, setIsOpen] = useState(false);
-  const [status, setStatus] = useState<DropdownStatus>("idle");
-  const [suggestions, setSuggestions] = useState<readonly PlaceSuggestion[]>([]);
-  const [activeIndex, setActiveIndex] = useState(-1);
-
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const requestSeqRef = useRef(0);
-  const isOpenRef = useRef(false);
-  const localeRef = useRef(locale);
-  localeRef.current = locale;
+  const lastInternalValueRef = useRef(value);
 
-  const setDropdownOpen = useCallback((nextOpen: boolean) => {
-    isOpenRef.current = nextOpen;
-    setIsOpen(nextOpen);
-  }, []);
+  const {
+    dropdown,
+    scheduleLookup,
+    resetLookup,
+    closeDropdown,
+    highlightIndex,
+    moveHighlight,
+    consumeResults,
+  } = usePlaceLookup({ locale, debounceMs });
 
-  const cancelPendingLookup = useCallback(() => {
-    if (debounceTimerRef.current !== null) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-    if (abortControllerRef.current !== null) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    requestSeqRef.current += 1;
-  }, []);
+  const hasOpenResults = dropdown.status === "results" && dropdown.open;
+  const isDropdownVisible =
+    dropdown.status === "loading" ||
+    dropdown.status === "empty" ||
+    dropdown.status === "error" ||
+    hasOpenResults;
 
-  const closeDropdown = useCallback(() => {
-    setDropdownOpen(false);
-    setActiveIndex(-1);
-  }, [setDropdownOpen]);
-
-  // Close and cancel pending lookups if value matches a newly bound suggestion or becomes too short externally (e.g. preset or swap).
+  // Reset lookup and cached suggestions whenever value changes externally (e.g. Swap or preset) or matches a newly bound suggestion.
   useEffect(() => {
-    const trimmed = value.trim();
-    if (
-      trimmed.length < MIN_GEOCODE_QUERY_LENGTH ||
-      (selectedSuggestion !== null && trimmed === selectedSuggestion.label.trim())
-    ) {
-      cancelPendingLookup();
-      setDropdownOpen(false);
-      setStatus("idle");
-      setSuggestions([]);
-      setActiveIndex(-1);
+    if (value !== lastInternalValueRef.current) {
+      lastInternalValueRef.current = value;
+      resetLookup();
+      return;
     }
-  }, [selectedSuggestion, value, cancelPendingLookup, setDropdownOpen]);
+    if (isSameSuggestionLabel(value, selectedSuggestion)) {
+      resetLookup();
+    }
+  }, [value, selectedSuggestion, resetLookup]);
 
   // Dismiss dropdown on outside pointer/mouse interaction.
   useEffect(() => {
-    if (!isOpen) {
+    if (!isDropdownVisible) {
       return;
     }
 
@@ -112,7 +87,6 @@ export function PlaceAutocomplete({
       if (target instanceof Node && containerRef.current?.contains(target)) {
         return;
       }
-      cancelPendingLookup();
       closeDropdown();
     };
 
@@ -122,93 +96,34 @@ export function PlaceAutocomplete({
       document.removeEventListener("pointerdown", handleOutsidePointer);
       document.removeEventListener("mousedown", handleOutsidePointer);
     };
-  }, [isOpen, cancelPendingLookup, closeDropdown]);
-
-  // Clean up timers and in-flight requests on unmount.
-  useEffect(() => {
-    return () => {
-      cancelPendingLookup();
-    };
-  }, [cancelPendingLookup]);
+  }, [isDropdownVisible, closeDropdown]);
 
   const handleSelectSuggestion = useCallback(
     (suggestion: PlaceSuggestion) => {
-      if (!isOpenRef.current) {
+      if (dropdown.status !== "results" || !dropdown.open) {
         return;
       }
-      cancelPendingLookup();
-      setDropdownOpen(false);
-      setStatus("idle");
-      setSuggestions([]);
-      setActiveIndex(-1);
+      if (!consumeResults(dropdown.resultsId)) {
+        return;
+      }
+      lastInternalValueRef.current = suggestion.label;
+      resetLookup();
       onSelect(suggestion);
     },
-    [cancelPendingLookup, setDropdownOpen, onSelect],
+    [dropdown, consumeResults, resetLookup, onSelect],
   );
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextValue = event.target.value;
+    lastInternalValueRef.current = nextValue;
     onInputChange(nextValue);
-    cancelPendingLookup();
 
-    const trimmed = nextValue.trim();
-    if (trimmed.length < MIN_GEOCODE_QUERY_LENGTH || trimmed.length > MAX_GEOCODE_QUERY_LENGTH) {
-      setDropdownOpen(false);
-      setStatus("idle");
-      setSuggestions([]);
-      setActiveIndex(-1);
+    if (isSameSuggestionLabel(nextValue, selectedSuggestion)) {
+      resetLookup();
       return;
     }
 
-    if (selectedSuggestion !== null && trimmed === selectedSuggestion.label.trim()) {
-      setDropdownOpen(false);
-      setStatus("idle");
-      return;
-    }
-
-    const scheduledSeq = requestSeqRef.current;
-
-    debounceTimerRef.current = setTimeout(() => {
-      debounceTimerRef.current = null;
-      if (scheduledSeq !== requestSeqRef.current) {
-        return;
-      }
-
-      const activeSeq = ++requestSeqRef.current;
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-
-      setStatus("loading");
-      setSuggestions([]);
-      setActiveIndex(-1);
-      setDropdownOpen(true);
-
-      void fetchPlaceSuggestions(trimmed, localeRef.current, controller.signal)
-        .then((results) => {
-          if (activeSeq !== requestSeqRef.current || controller.signal.aborted) {
-            return;
-          }
-          abortControllerRef.current = null;
-          if (results.length === 0) {
-            setStatus("empty");
-            setSuggestions([]);
-            setActiveIndex(-1);
-            return;
-          }
-          setStatus("results");
-          setSuggestions(results);
-          setActiveIndex(-1);
-        })
-        .catch(() => {
-          if (activeSeq !== requestSeqRef.current || controller.signal.aborted) {
-            return;
-          }
-          abortControllerRef.current = null;
-          setStatus("error");
-          setSuggestions([]);
-          setActiveIndex(-1);
-        });
-    }, debounceMs);
+    scheduleLookup(nextValue);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -218,34 +133,24 @@ export function PlaceAutocomplete({
 
     switch (event.key) {
       case "ArrowDown": {
-        if (suggestions.length === 0) {
+        if (dropdown.status !== "results" || dropdown.suggestions.length === 0) {
           return;
         }
         event.preventDefault();
-        if (!isOpen) {
-          setDropdownOpen(true);
-          setActiveIndex(0);
-        } else {
-          setActiveIndex((prev) => (prev + 1) % suggestions.length);
-        }
+        moveHighlight("next");
         break;
       }
       case "ArrowUp": {
-        if (suggestions.length === 0) {
+        if (dropdown.status !== "results" || dropdown.suggestions.length === 0) {
           return;
         }
         event.preventDefault();
-        if (!isOpen) {
-          setDropdownOpen(true);
-          setActiveIndex(suggestions.length - 1);
-        } else {
-          setActiveIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
-        }
+        moveHighlight("prev");
         break;
       }
       case "Enter": {
-        if (isOpen && activeIndex >= 0 && activeIndex < suggestions.length) {
-          const target = suggestions[activeIndex];
+        if (hasOpenResults && dropdown.activeIndex >= 0) {
+          const target = dropdown.suggestions[dropdown.activeIndex];
           if (target) {
             event.preventDefault();
             handleSelectSuggestion(target);
@@ -254,9 +159,8 @@ export function PlaceAutocomplete({
         break;
       }
       case "Escape": {
-        if (isOpen) {
+        if (isDropdownVisible) {
           event.preventDefault();
-          cancelPendingLookup();
           closeDropdown();
         }
         break;
@@ -271,26 +175,19 @@ export function PlaceAutocomplete({
     if (nextFocused instanceof Node && containerRef.current?.contains(nextFocused)) {
       return;
     }
-    cancelPendingLookup();
-    if (isOpenRef.current) {
-      closeDropdown();
-    }
+    closeDropdown();
   };
 
   const handleClearClick = () => {
-    cancelPendingLookup();
-    setDropdownOpen(false);
-    setStatus("idle");
-    setSuggestions([]);
-    setActiveIndex(-1);
+    lastInternalValueRef.current = "";
+    resetLookup();
     onClear();
     inputRef.current?.focus();
   };
 
-  const isDropdownVisible = isOpen && status !== "idle";
   const activeOptionId =
-    isDropdownVisible && status === "results" && activeIndex >= 0
-      ? `${listboxId}-option-${activeIndex}`
+    hasOpenResults && dropdown.activeIndex >= 0
+      ? `${listboxId}-option-${dropdown.activeIndex}`
       : undefined;
 
   return (
@@ -299,7 +196,7 @@ export function PlaceAutocomplete({
         {label}
       </label>
 
-      <div className="flex min-h-[44px] w-full items-center rounded-input bg-surface-subtle transition-shadow focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
+      <div className="flex min-h-[44px] w-full items-center rounded-input bg-surface-subtle focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
         <input
           ref={inputRef}
           id={id}
@@ -307,10 +204,9 @@ export function PlaceAutocomplete({
           role="combobox"
           autoComplete="off"
           spellCheck={false}
-          aria-label={label}
           aria-autocomplete="list"
           aria-expanded={isDropdownVisible}
-          aria-controls={listboxId}
+          aria-controls={hasOpenResults ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           aria-invalid={invalid ? "true" : undefined}
           aria-describedby={invalid && errorId ? errorId : undefined}
@@ -349,33 +245,29 @@ export function PlaceAutocomplete({
       </div>
 
       {isDropdownVisible ? (
-        <div
-          id={listboxId}
-          role="listbox"
-          aria-label={label}
-          className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-card border border-surface-pressed bg-canvas py-1 shadow-card"
-        >
-          {status === "loading" ? (
+        <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-card border border-surface-pressed bg-canvas py-1 shadow-card">
+          {dropdown.status === "loading" ? (
             <div role="status" aria-live="polite" className="px-4 py-3 text-sm text-ink-body">
               {t("tripForm.autocompleteLoading")}
             </div>
           ) : null}
 
-          {status === "empty" ? (
+          {dropdown.status === "empty" ? (
             <div role="status" aria-live="polite" className="px-4 py-3 text-sm text-ink-body">
               {t("tripForm.autocompleteEmpty")}
             </div>
           ) : null}
 
-          {status === "error" ? (
+          {dropdown.status === "error" ? (
             <div role="alert" className="px-4 py-3 text-sm font-medium text-ink">
               {t("tripForm.autocompleteError")}
             </div>
           ) : null}
 
-          {status === "results"
-            ? suggestions.map((suggestion, index) => {
-                const isActive = index === activeIndex;
+          {hasOpenResults ? (
+            <div id={listboxId} role="listbox" aria-label={label}>
+              {dropdown.suggestions.map((suggestion, index) => {
+                const isActive = index === dropdown.activeIndex;
                 const optionId = `${listboxId}-option-${index}`;
                 const optionKey = `${suggestion.label}-${suggestion.point.lat}-${suggestion.point.lon}-${index}`;
 
@@ -385,7 +277,7 @@ export function PlaceAutocomplete({
                     id={optionId}
                     role="option"
                     aria-selected={isActive}
-                    onMouseEnter={() => setActiveIndex(index)}
+                    onMouseEnter={() => highlightIndex(index)}
                     onPointerDown={(event) => {
                       event.preventDefault();
                       handleSelectSuggestion(suggestion);
@@ -402,8 +294,9 @@ export function PlaceAutocomplete({
                     <span className="truncate">{suggestion.label}</span>
                   </div>
                 );
-              })
-            : null}
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
 import { formatLocalDateTimeInput, localDateTimeToIso } from "@/lib/departure-time";
-import { mapTripApiError, submitTripPlan } from "@/lib/trip-api";
+import { isSameSuggestionLabel, mapTripApiError, submitTripPlan } from "@/lib/trip-api";
 import { GERMAN_ROUTE_PRESETS, type TripRoutePreset } from "@/lib/trip-presets";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest } from "@/types/trip-plan";
@@ -16,6 +16,8 @@ export interface TripPlannerFormProps {
   readonly controller: AppShellController;
 }
 
+type EndpointField = "origin" | "destination";
+type ValidationField = EndpointField | "departure";
 type OriginValidationKey = "originRequired";
 type DestinationValidationKey = "destinationRequired" | "sameOriginDestination";
 type DepartureValidationKey = "departureRequired";
@@ -38,7 +40,10 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
 
   const [validationErrors, setValidationErrors] = useState<TripValidationErrors>({});
   const dictionaryRef = useRef(dictionary);
-  dictionaryRef.current = dictionary;
+
+  useEffect(() => {
+    dictionaryRef.current = dictionary;
+  }, [dictionary]);
 
   const {
     tripDraft,
@@ -53,100 +58,55 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
 
   const isTripSubmitting = requestState.status === "loading" && requestState.requestMode === "trip";
 
-  const clearOriginErrors = () => {
+  const clearFieldErrors = useCallback((field: ValidationField) => {
     setValidationErrors((prev) => {
-      if (!prev.origin && prev.destination !== "sameOriginDestination") {
-        return prev;
+      if (field === "origin") {
+        if (!prev.origin && prev.destination !== "sameOriginDestination") {
+          return prev;
+        }
+        return {
+          destination: prev.destination === "sameOriginDestination" ? undefined : prev.destination,
+          departure: prev.departure,
+        };
       }
-      return {
-        destination: prev.destination === "sameOriginDestination" ? undefined : prev.destination,
-        departure: prev.departure,
-      };
-    });
-  };
-
-  const clearDestinationErrors = () => {
-    setValidationErrors((prev) => {
-      if (!prev.destination) {
-        return prev;
+      if (field === "destination") {
+        if (!prev.destination) {
+          return prev;
+        }
+        return { origin: prev.origin, departure: prev.departure };
       }
-      return {
-        origin: prev.origin,
-        departure: prev.departure,
-      };
-    });
-  };
-
-  const clearDepartureError = () => {
-    setValidationErrors((prev) => {
       if (!prev.departure) {
         return prev;
       }
-      return {
-        origin: prev.origin,
-        destination: prev.destination,
-      };
+      return { origin: prev.origin, destination: prev.destination };
     });
+  }, []);
+
+  const updateEndpoint = (
+    field: EndpointField,
+    nextText: string,
+    nextSuggestion: PlaceSuggestion | null,
+  ) => {
+    setTripDraft((prev) =>
+      field === "origin"
+        ? { ...prev, originText: nextText, originSuggestion: nextSuggestion }
+        : { ...prev, destinationText: nextText, destinationSuggestion: nextSuggestion },
+    );
+    clearFieldErrors(field);
   };
 
-  const handleOriginInputChange = (nextValue: string) => {
-    setTripDraft((prev) => ({
-      ...prev,
-      originText: nextValue,
-      originSuggestion:
-        prev.originSuggestion && nextValue === prev.originSuggestion.label
-          ? prev.originSuggestion
-          : null,
-    }));
-    clearOriginErrors();
-  };
-
-  const handleOriginSelect = (suggestion: PlaceSuggestion) => {
-    setTripDraft((prev) => ({
-      ...prev,
-      originText: suggestion.label,
-      originSuggestion: suggestion,
-    }));
-    clearOriginErrors();
-  };
-
-  const handleOriginClear = () => {
-    setTripDraft((prev) => ({
-      ...prev,
-      originText: "",
-      originSuggestion: null,
-    }));
-    clearOriginErrors();
-  };
-
-  const handleDestinationInputChange = (nextValue: string) => {
-    setTripDraft((prev) => ({
-      ...prev,
-      destinationText: nextValue,
-      destinationSuggestion:
-        prev.destinationSuggestion && nextValue === prev.destinationSuggestion.label
-          ? prev.destinationSuggestion
-          : null,
-    }));
-    clearDestinationErrors();
-  };
-
-  const handleDestinationSelect = (suggestion: PlaceSuggestion) => {
-    setTripDraft((prev) => ({
-      ...prev,
-      destinationText: suggestion.label,
-      destinationSuggestion: suggestion,
-    }));
-    clearDestinationErrors();
-  };
-
-  const handleDestinationClear = () => {
-    setTripDraft((prev) => ({
-      ...prev,
-      destinationText: "",
-      destinationSuggestion: null,
-    }));
-    clearDestinationErrors();
+  const handleEndpointInputChange = (field: EndpointField, nextValue: string) => {
+    setTripDraft((prev) => {
+      const currentSuggestion =
+        field === "origin" ? prev.originSuggestion : prev.destinationSuggestion;
+      const retainedSuggestion = isSameSuggestionLabel(nextValue, currentSuggestion)
+        ? currentSuggestion
+        : null;
+      return field === "origin"
+        ? { ...prev, originText: nextValue, originSuggestion: retainedSuggestion }
+        : { ...prev, destinationText: nextValue, destinationSuggestion: retainedSuggestion };
+    });
+    clearFieldErrors(field);
   };
 
   const handleSwap = () => {
@@ -164,10 +124,13 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
     });
   };
 
-  const handleDepartureChange = (nextValue: string) => {
-    setDepartureValue(nextValue);
-    clearDepartureError();
-  };
+  const handleDepartureChange = useCallback(
+    (nextValue: string) => {
+      setDepartureValue(nextValue);
+      clearFieldErrors("departure");
+    },
+    [setDepartureValue, clearFieldErrors],
+  );
 
   const dispatchTripRequest = (payload: TripPlanRequest) => {
     void runPlanRequest("trip", (signal) => submitTripPlan(payload, signal), {
@@ -268,9 +231,9 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
                 placeholder={t("tripForm.originPlaceholder")}
                 value={tripDraft.originText}
                 selectedSuggestion={tripDraft.originSuggestion}
-                onInputChange={handleOriginInputChange}
-                onSelect={handleOriginSelect}
-                onClear={handleOriginClear}
+                onInputChange={(nextValue) => handleEndpointInputChange("origin", nextValue)}
+                onSelect={(suggestion) => updateEndpoint("origin", suggestion.label, suggestion)}
+                onClear={() => updateEndpoint("origin", "", null)}
                 invalid={Boolean(validationErrors.origin)}
                 errorId={originErrorId}
               />
@@ -281,9 +244,11 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
                 placeholder={t("tripForm.destinationPlaceholder")}
                 value={tripDraft.destinationText}
                 selectedSuggestion={tripDraft.destinationSuggestion}
-                onInputChange={handleDestinationInputChange}
-                onSelect={handleDestinationSelect}
-                onClear={handleDestinationClear}
+                onInputChange={(nextValue) => handleEndpointInputChange("destination", nextValue)}
+                onSelect={(suggestion) =>
+                  updateEndpoint("destination", suggestion.label, suggestion)
+                }
+                onClear={() => updateEndpoint("destination", "", null)}
                 invalid={Boolean(validationErrors.destination)}
                 errorId={destinationErrorId}
               />
