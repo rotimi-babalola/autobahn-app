@@ -1,15 +1,11 @@
 import "server-only";
 import { ZodError } from "zod";
 import { mapWithConcurrency } from "@/lib/async";
-import type { AutobahnServiceKey } from "@/lib/domain";
+import { normalizeUniqueRoadIds, type AutobahnServiceKey } from "@/lib/domain";
 import { preparePolyline, roundToOneDecimal, type PreparedPolyline } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache, UpstreamParseError } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
-import {
-  normalizeUniqueRoadIds,
-  parseAutobahnRoadsResponse,
-  parseAutobahnServiceResponse,
-} from "./schemas";
+import { parseAutobahnRoadsResponse, parseAutobahnServiceResponse } from "./schemas";
 import type {
   AutobahnEventKind,
   AutobahnFeedResult,

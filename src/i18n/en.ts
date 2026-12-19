@@ -37,8 +37,6 @@ export const en = {
     resultsErrorHeading: "Unable to load live conditions",
     resultsLoadedHeading: "Route overview",
     corridorSummaryHeading: "Corridor overview",
-    corridorPanelHint:
-      "Select any German Autobahn (A1 – A999) to inspect live closures, roadworks, webcams, and EV chargers.",
     none: "None",
   },
   modes: {
@@ -85,8 +83,18 @@ export const en = {
     roadPlaceholder: "Select an Autobahn (e.g. A3)",
     loadingRoads: "Loading Autobahn list…",
     emptyRoads: "No Autobahnen available right now.",
+    roadsError: "Unable to load Autobahn list. Please try again.",
+    retryRoads: "Retry",
+    quickPicksHeading: "Major Autobahnen",
     submit: "Inspect corridor",
     submitting: "Loading corridor…",
+    validation: {
+      roadRequired: "Select an Autobahn to inspect.",
+    },
+    errors: {
+      UPSTREAM_UNAVAILABLE: "Autobahn service is temporarily unavailable. Please try again.",
+      generic: "Unable to load this corridor right now. Please try again.",
+    },
   },
   fuelTypes: {
     e10: "E10",
