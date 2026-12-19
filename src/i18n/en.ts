@@ -25,6 +25,23 @@ export const en = {
     switchToDe: "Switch language to German",
     mobileMapView: "Map",
     mobileListView: "List",
+    mobileViewSwitcherLabel: "View mode",
+    expandSheet: "Expand planning panel",
+    collapseSheet: "Collapse planning panel",
+    controlsPanelLabel: "Trip planning and results",
+    mapRegionLabel: "Interactive Autobahn map",
+    resultsRegionLabel: "Trip results",
+    resultsEmptyHeading: "Ready to plan",
+    resultsEmptyDescription:
+      "Plan a route or inspect an Autobahn corridor to view live closures, roadworks, weather alerts, and fuel or EV stops.",
+    resultsErrorHeading: "Unable to load live conditions",
+    resultsLoadedHeading: "Route overview",
+    corridorSummaryHeading: "Corridor overview",
+    tripPanelHint:
+      "Enter an origin and destination in Germany to check closures, roadworks, weather, and fuel or EV stops.",
+    corridorPanelHint:
+      "Select any German Autobahn (A1 – A999) to inspect live closures, roadworks, webcams, and EV chargers.",
+    none: "None",
   },
   modes: {
     switcherLabel: "Planning mode",
@@ -83,6 +100,8 @@ export const en = {
     layersLabel: "Map layers",
     loading: "Loading interactive map…",
     empty: "Plan a trip or select an Autobahn to display live route conditions.",
+    routeReady: "Active route loaded: {distance}, {duration}",
+    corridorReady: "Live corridor conditions loaded for {road}",
     toggleLayerShow: "Show {layer} on map",
     toggleLayerHide: "Hide {layer} on map",
     layers: {
