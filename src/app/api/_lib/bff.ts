@@ -1,0 +1,79 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import { ZodError, type z } from "zod";
+import { UpstreamError } from "@/lib/http";
+import { isRouteEngineError } from "@/modules/route-engine";
+import type { ApiErrorCode, ApiErrorResponse, ApiValidationIssue } from "@/types/trip-plan";
+
+const STATIC_ERROR_MESSAGES: Readonly<Record<Exclude<ApiErrorCode, "GEOCODE_EMPTY">, string>> = {
+  VALIDATION_ERROR: "Invalid request parameters.",
+  ROUTE_NOT_FOUND: "No driving route could be calculated between these points.",
+  UPSTREAM_UNAVAILABLE: "Upstream service is temporarily unavailable.",
+  INTERNAL_ERROR: "An unexpected internal error occurred.",
+};
+
+export type SchemaParseResult<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly response: NextResponse<ApiErrorResponse> };
+
+function jsonError(
+  status: number,
+  code: Exclude<ApiErrorCode, "GEOCODE_EMPTY">,
+  message: string = STATIC_ERROR_MESSAGES[code],
+  issues?: readonly ApiValidationIssue[],
+): NextResponse<ApiErrorResponse> {
+  const errorPayload: ApiErrorResponse["error"] =
+    issues && issues.length > 0 ? { code, message, issues: [...issues] } : { code, message };
+
+  return NextResponse.json({ error: errorPayload }, { status });
+}
+
+function formatZodIssues(error: ZodError): ApiValidationIssue[] {
+  return error.issues.map((issue) => ({
+    path: issue.path.map(String).join("."),
+    message: issue.message,
+  }));
+}
+
+export function validationErrorResponse(
+  errorOrIssues: ZodError | readonly ApiValidationIssue[],
+  message: string = STATIC_ERROR_MESSAGES.VALIDATION_ERROR,
+): NextResponse<ApiErrorResponse> {
+  const issues = errorOrIssues instanceof ZodError ? formatZodIssues(errorOrIssues) : errorOrIssues;
+
+  return jsonError(400, "VALIDATION_ERROR", message, issues);
+}
+
+export function parseWithSchema<T>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  input: unknown,
+): SchemaParseResult<T> {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      response: validationErrorResponse(parsed.error),
+    };
+  }
+  return {
+    ok: true,
+    data: parsed.data,
+  };
+}
+
+export function mapApiError(error: unknown): NextResponse<ApiErrorResponse> {
+  if (isRouteEngineError(error)) {
+    if (error.code === "ROUTE_NOT_FOUND") {
+      return jsonError(404, "ROUTE_NOT_FOUND");
+    }
+    if (error.code === "UPSTREAM_UNAVAILABLE") {
+      return jsonError(503, "UPSTREAM_UNAVAILABLE");
+    }
+  }
+
+  if (error instanceof UpstreamError || error instanceof ZodError) {
+    return jsonError(503, "UPSTREAM_UNAVAILABLE");
+  }
+
+  return jsonError(500, "INTERNAL_ERROR");
+}
