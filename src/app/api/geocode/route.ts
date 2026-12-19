@@ -2,11 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { mapApiError, parseWithSchema } from "@/app/api/_lib/bff";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "@/i18n/types";
-import { isRouteEngineError, searchPlaces } from "@/modules/route-engine";
+import { isRouteEngineError, MAX_GEOCODE_QUERY_LENGTH, searchPlaces } from "@/modules/route-engine";
 
 export const dynamic = "force-dynamic";
-
-const MAX_GEOCODE_QUERY_LENGTH = 200;
 
 const GeocodeQuerySchema = z.object({
   q: z
@@ -17,7 +15,11 @@ const GeocodeQuerySchema = z.object({
       MAX_GEOCODE_QUERY_LENGTH,
       `Query parameter 'q' must be at most ${MAX_GEOCODE_QUERY_LENGTH} characters.`,
     ),
-  lang: z.enum(SUPPORTED_LOCALES).default(DEFAULT_LOCALE),
+  lang: z
+    .enum(SUPPORTED_LOCALES, {
+      message: "Query parameter 'lang' must be 'en' or 'de'.",
+    })
+    .default(DEFAULT_LOCALE),
 });
 
 export async function GET(request: Request) {

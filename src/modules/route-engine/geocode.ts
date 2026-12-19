@@ -7,7 +7,7 @@ import { RouteEngineError, type GeocodeLanguage, type PlaceSuggestion } from "./
 const PHOTON_SEARCH_URL = "https://photon.komoot.io/api/";
 const GERMANY_BBOX = "5.86,47.27,15.04,55.06";
 const MAX_SEARCH_RESULTS = 6;
-const MAX_QUERY_LENGTH = 200;
+export const MAX_GEOCODE_QUERY_LENGTH = 200;
 const GEOCODE_CACHE_TTL_SECONDS = 600;
 
 const SETTLEMENT_TYPES = new Set(["city", "town", "village", "municipality"]);
@@ -113,10 +113,10 @@ export async function searchPlaces(
   lang: GeocodeLanguage,
 ): Promise<PlaceSuggestion[]> {
   const trimmedQuery = query.trim();
-  if (!trimmedQuery || trimmedQuery.length > MAX_QUERY_LENGTH) {
+  if (!trimmedQuery || trimmedQuery.length > MAX_GEOCODE_QUERY_LENGTH) {
     throw new RouteEngineError(
       "GEOCODE_EMPTY",
-      `Geocode search query must be between 1 and ${MAX_QUERY_LENGTH} characters.`,
+      `Geocode search query must be between 1 and ${MAX_GEOCODE_QUERY_LENGTH} characters.`,
     );
   }
 

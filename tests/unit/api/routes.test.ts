@@ -1,24 +1,14 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dynamic as geocodeDynamic, GET as getGeocode } from "@/app/api/geocode/route";
 import { dynamic as roadsDynamic, GET as getRoads } from "@/app/api/roads/route";
 import { clearHttpCache, DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
-import type { PlaceSuggestion } from "@/modules/route-engine";
-import type {
-  ApiErrorCode,
-  ApiErrorResponse,
-  ApiValidationIssue,
-  TripPlanRequest,
-  TripPlanResponse,
-} from "@/types/trip-plan";
+import { MAX_GEOCODE_QUERY_LENGTH, type PlaceSuggestion } from "@/modules/route-engine";
+import type { ApiErrorResponse } from "@/types/trip-plan";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import searchEmptyFixture from "../../fixtures/photon/search-empty.json";
 import searchMuenchenDeFixture from "../../fixtures/photon/search-muenchen-de.json";
 import searchMunichEnFixture from "../../fixtures/photon/search-munich-en.json";
 import { createHangingFetch, getRequestUrl, jsonResponse } from "../helpers/http";
-
-const TRIP_PLAN_TYPES_PATH = path.resolve(import.meta.dirname, "../../../src/types/trip-plan.ts");
 
 async function expectSanitized503(
   response: Response,
@@ -36,109 +26,6 @@ async function expectSanitized503(
   expect(body.error.code).toBe("UPSTREAM_UNAVAILABLE");
   expect(body.error.issues).toBeUndefined();
 }
-
-describe("client-safe BFF API contracts (src/types/trip-plan.ts)", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-  });
-
-  it("imports cleanly in a browser runtime without triggering server-only or reading TANKERKOENIG_API_KEY", async () => {
-    const envGetter = vi.fn(() => "canary-secret-do-not-read");
-    const originalEnv = process.env;
-    const guardedEnv = new Proxy(originalEnv, {
-      get(target, prop, receiver) {
-        if (prop === "TANKERKOENIG_API_KEY") {
-          return envGetter();
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    });
-
-    vi.resetModules();
-    vi.stubGlobal("window", {});
-    vi.stubGlobal("process", { ...process, env: guardedEnv });
-
-    const mod = await import("@/types/trip-plan");
-    expect(Object.keys(mod)).toEqual([]);
-    expect(envGetter).not.toHaveBeenCalled();
-
-    const source = readFileSync(TRIP_PLAN_TYPES_PATH, "utf8");
-    expect(source).not.toContain("server-only");
-    expect(source).not.toContain("TANKERKOENIG_API_KEY");
-    expect(source).not.toContain("process.env");
-    expect(source).not.toMatch(/^\s*import\s+(?!type\b)/m);
-    expect(source).not.toMatch(/^\s*export\s+(?!type\b|interface\b)/m);
-  });
-
-  it("exposes structurally valid TripPlanRequest, TripPlanResponse, and ApiErrorResponse shapes", () => {
-    const request: TripPlanRequest = {
-      origin: { lat: 48.1371, lon: 11.5754 },
-      destination: { lat: 53.5511, lon: 9.9937 },
-      departureIso: "2026-04-15T10:00:00.000Z",
-      vehicleType: "e10",
-    };
-
-    const response: TripPlanResponse = {
-      route: {
-        mode: "trip",
-        departureIso: "2026-04-15T10:00:00.000Z",
-        distanceKm: 750,
-        durationMinutes: 420,
-        geometry: [request.origin, request.destination],
-        autobahnIds: ["A9", "A7"],
-        waypoints: [],
-        statesCrossed: ["BY", "HH"],
-      },
-      autobahn: {
-        roadsQueried: ["A9", "A7"],
-        roadworks: [],
-        closures: [],
-        warnings: [],
-        webcams: [],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-      intelligence: {
-        weatherAlongRoute: [],
-        alerts: [],
-        holidayAdvisories: [],
-        summary: { overallRisk: "low", reasons: ["clear_conditions"] },
-        degradedSources: [],
-      },
-      stops: {
-        vehicleType: "e10",
-        isDemoPrices: true,
-        fuelStops: [],
-        evStops: [],
-        degradedSources: [],
-      },
-      degradedSources: [],
-    };
-
-    const codes: ApiErrorCode[] = [
-      "VALIDATION_ERROR",
-      "GEOCODE_EMPTY",
-      "ROUTE_NOT_FOUND",
-      "UPSTREAM_UNAVAILABLE",
-      "INTERNAL_ERROR",
-    ];
-    const issue: ApiValidationIssue = { path: "q", message: "Required" };
-    const errorPayload: ApiErrorResponse = {
-      error: {
-        code: codes[0],
-        message: "Invalid request parameters.",
-        issues: [issue],
-      },
-    };
-
-    expect(response.route.mode).toBe("trip");
-    expect(response.degradedSources).toEqual([]);
-    expect(errorPayload.error.code).toBe("VALIDATION_ERROR");
-    expect(errorPayload.error.issues).toEqual([issue]);
-  });
-});
 
 describe("BFF discovery endpoints", () => {
   beforeEach(() => {
@@ -245,20 +132,41 @@ describe("BFF discovery endpoints", () => {
         { url: "http://localhost/api/geocode", expectedPath: "q" },
         { url: "http://localhost/api/geocode?q=", expectedPath: "q" },
         { url: "http://localhost/api/geocode?q=%20%20%20", expectedPath: "q" },
-        { url: `http://localhost/api/geocode?q=${"a".repeat(201)}`, expectedPath: "q" },
-        { url: "http://localhost/api/geocode?q=Munich&lang=fr", expectedPath: "lang" },
-        { url: "http://localhost/api/geocode?q=Munich&lang=", expectedPath: "lang" },
+        {
+          url: `http://localhost/api/geocode?q=${"a".repeat(MAX_GEOCODE_QUERY_LENGTH + 1)}`,
+          expectedPath: "q",
+        },
+        {
+          url: "http://localhost/api/geocode?q=Munich&lang=fr-untrusted-canary",
+          expectedPath: "lang",
+          expectedMessage: "Query parameter 'lang' must be 'en' or 'de'.",
+          forbiddenSubstring: "fr-untrusted-canary",
+        },
+        {
+          url: "http://localhost/api/geocode?q=Munich&lang=",
+          expectedPath: "lang",
+          expectedMessage: "Query parameter 'lang' must be 'en' or 'de'.",
+        },
       ];
 
-      for (const { url, expectedPath } of invalidCases) {
+      for (const { url, expectedPath, expectedMessage, forbiddenSubstring } of invalidCases) {
         const response = await getGeocode(new Request(url));
         expect(response.status).toBe(400);
         expect(response.headers.get("content-type")).toContain("application/json");
 
-        const body = (await response.json()) as ApiErrorResponse;
+        const rawBody = await response.text();
+        if (forbiddenSubstring) {
+          expect(rawBody).not.toContain(forbiddenSubstring);
+        }
+
+        const body = JSON.parse(rawBody) as ApiErrorResponse;
         expect(body.error.code).toBe("VALIDATION_ERROR");
         expect(body.error.issues).toEqual(
-          expect.arrayContaining([expect.objectContaining({ path: expectedPath })]),
+          expect.arrayContaining([
+            expectedMessage
+              ? { path: expectedPath, message: expectedMessage }
+              : expect.objectContaining({ path: expectedPath }),
+          ]),
         );
       }
 

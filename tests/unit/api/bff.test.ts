@@ -73,10 +73,8 @@ describe("server-only BFF validation and HTTP error mapping (src/app/api/_lib/bf
     expect(body.error.issues).toBeUndefined();
   });
 
-  it("maps RouteEngineError('UPSTREAM_UNAVAILABLE'), UpstreamError subclasses, and upstream ZodError to 503 UPSTREAM_UNAVAILABLE without leaking URLs", async () => {
+  it("maps RouteEngineError('UPSTREAM_UNAVAILABLE') and UpstreamError subclasses to 503 UPSTREAM_UNAVAILABLE without leaking URLs", async () => {
     const secretUrl = "https://upstream.internal.example/api?apikey=canary-secret-123";
-    const upstreamZodError = z.object({ roads: z.array(z.string()) }).safeParse({ bad: true });
-    expect(upstreamZodError.success).toBe(false);
 
     const cases: unknown[] = [
       new RouteEngineError("UPSTREAM_UNAVAILABLE", `Failed contacting ${secretUrl}`),
@@ -84,7 +82,6 @@ describe("server-only BFF validation and HTTP error mapping (src/app/api/_lib/bf
       new UpstreamTimeoutError(secretUrl, 8000),
       new UpstreamParseError(secretUrl),
       new UpstreamNetworkError(secretUrl, "ECONNREFUSED"),
-      upstreamZodError.success ? undefined : upstreamZodError.error,
     ];
 
     for (const error of cases) {
@@ -104,27 +101,40 @@ describe("server-only BFF validation and HTTP error mapping (src/app/api/_lib/bf
     }
   });
 
-  it("maps unexpected errors to 500 INTERNAL_ERROR with a static sanitized message and no stack or raw error leak", async () => {
-    const err = new Error(
-      "Boom at https://secret.internal.example/db?apikey=top-secret-xyz stack details",
-    );
-    const response = mapApiError(err);
+  it("maps stray ZodErrors, unhandled GEOCODE_EMPTY, and unexpected errors to 500 INTERNAL_ERROR with a static sanitized message", async () => {
+    const configZodResult = z
+      .object({ OSRM_BASE_URL: z.string().url() })
+      .safeParse({ OSRM_BASE_URL: "not-a-url-secret-config" });
+    expect(configZodResult.success).toBe(false);
 
-    expect(response.status).toBe(500);
-    expect(response.headers.get("content-type")).toContain("application/json");
+    const cases: unknown[] = [
+      new Error("Boom at https://secret.internal.example/db?apikey=top-secret-xyz stack details"),
+      configZodResult.success ? undefined : configZodResult.error,
+      new RouteEngineError("GEOCODE_EMPTY", "Unexpected geocode empty in non-geocode handler"),
+    ];
 
-    const text = await response.text();
-    expect(text).not.toContain("Boom");
-    expect(text).not.toContain("secret.internal.example");
-    expect(text).not.toContain("top-secret-xyz");
-    expect(text).not.toContain("stack");
+    for (const err of cases) {
+      const response = mapApiError(err);
 
-    const body = JSON.parse(text) as ApiErrorResponse;
-    expect(body).toEqual({
-      error: {
-        code: "INTERNAL_ERROR",
-        message: "An unexpected internal error occurred.",
-      },
-    });
+      expect(response.status).toBe(500);
+      expect(response.headers.get("content-type")).toContain("application/json");
+
+      const text = await response.text();
+      expect(text).not.toContain("Boom");
+      expect(text).not.toContain("secret.internal.example");
+      expect(text).not.toContain("top-secret-xyz");
+      expect(text).not.toContain("stack");
+      expect(text).not.toContain("OSRM_BASE_URL");
+      expect(text).not.toContain("not-a-url-secret-config");
+      expect(text).not.toContain("Unexpected geocode empty");
+
+      const body = JSON.parse(text) as ApiErrorResponse;
+      expect(body).toEqual({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "An unexpected internal error occurred.",
+        },
+      });
+    }
   });
 });

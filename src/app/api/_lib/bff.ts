@@ -5,7 +5,9 @@ import { UpstreamError } from "@/lib/http";
 import { isRouteEngineError } from "@/modules/route-engine";
 import type { ApiErrorCode, ApiErrorResponse, ApiValidationIssue } from "@/types/trip-plan";
 
-const STATIC_ERROR_MESSAGES: Readonly<Record<Exclude<ApiErrorCode, "GEOCODE_EMPTY">, string>> = {
+type HttpApiErrorCode = Exclude<ApiErrorCode, "GEOCODE_EMPTY">;
+
+const STATIC_ERROR_MESSAGES: Readonly<Record<HttpApiErrorCode, string>> = {
   VALIDATION_ERROR: "Invalid request parameters.",
   ROUTE_NOT_FOUND: "No driving route could be calculated between these points.",
   UPSTREAM_UNAVAILABLE: "Upstream service is temporarily unavailable.",
@@ -18,7 +20,7 @@ export type SchemaParseResult<T> =
 
 function jsonError(
   status: number,
-  code: Exclude<ApiErrorCode, "GEOCODE_EMPTY">,
+  code: HttpApiErrorCode,
   message: string = STATIC_ERROR_MESSAGES[code],
   issues?: readonly ApiValidationIssue[],
 ): NextResponse<ApiErrorResponse> {
@@ -63,15 +65,17 @@ export function parseWithSchema<T>(
 
 export function mapApiError(error: unknown): NextResponse<ApiErrorResponse> {
   if (isRouteEngineError(error)) {
-    if (error.code === "ROUTE_NOT_FOUND") {
-      return jsonError(404, "ROUTE_NOT_FOUND");
-    }
-    if (error.code === "UPSTREAM_UNAVAILABLE") {
-      return jsonError(503, "UPSTREAM_UNAVAILABLE");
+    switch (error.code) {
+      case "ROUTE_NOT_FOUND":
+        return jsonError(404, "ROUTE_NOT_FOUND");
+      case "UPSTREAM_UNAVAILABLE":
+        return jsonError(503, "UPSTREAM_UNAVAILABLE");
+      case "GEOCODE_EMPTY":
+        return jsonError(500, "INTERNAL_ERROR");
     }
   }
 
-  if (error instanceof UpstreamError || error instanceof ZodError) {
+  if (error instanceof UpstreamError) {
     return jsonError(503, "UPSTREAM_UNAVAILABLE");
   }
 
