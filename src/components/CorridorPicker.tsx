@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
 import { normalizeAutobahnId } from "@/lib/domain";
-import { mapCorridorApiError, submitCorridorPlan } from "@/lib/trip-api";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
 import { VehicleSelector } from "./VehicleSelector";
@@ -24,6 +23,8 @@ interface CorridorValidationErrors {
   readonly departure?: DepartureValidationKey;
 }
 
+const EMPTY_CORRIDOR_VALIDATION_ERRORS: CorridorValidationErrors = {};
+
 export function CorridorPicker({ controller }: CorridorPickerProps) {
   const { dictionary, t } = useI18n();
   const baseId = useId();
@@ -33,12 +34,9 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
   const departureInputId = `${baseId}-departure`;
   const departureErrorId = `${baseId}-departure-error`;
 
-  const [validationErrors, setValidationErrors] = useState<CorridorValidationErrors>({});
-  const dictionaryRef = useRef(dictionary);
-
-  useEffect(() => {
-    dictionaryRef.current = dictionary;
-  }, [dictionary]);
+  const [validationErrors, setValidationErrors] = useState<CorridorValidationErrors>(
+    EMPTY_CORRIDOR_VALIDATION_ERRORS,
+  );
 
   const {
     corridorDraft,
@@ -49,9 +47,15 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
     setDepartureValue,
     vehicleType,
     setVehicleType,
+    subscribeValidationReset,
     requestState,
-    runPlanRequest,
+    submitCorridor,
   } = controller;
+
+  useEffect(
+    () => subscribeValidationReset(() => setValidationErrors(EMPTY_CORRIDOR_VALIDATION_ERRORS)),
+    [subscribeValidationReset],
+  );
 
   const roads = roadCatalog.status === "ready" ? roadCatalog.roads : EMPTY_ROADS;
   const roadSet = useMemo(() => new Set(roads), [roads]);
@@ -110,15 +114,8 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
       return;
     }
 
-    setValidationErrors({});
-    void runPlanRequest(
-      "corridor",
-      (signal) => submitCorridorPlan(selectedRoadId, { departureIso, vehicleType }, signal),
-      {
-        formatError: (error) =>
-          mapCorridorApiError(error, dictionaryRef.current.corridorForm.errors),
-      },
-    );
+    setValidationErrors(EMPTY_CORRIDOR_VALIDATION_ERRORS);
+    void submitCorridor(selectedRoadId, { departureIso, vehicleType });
   };
 
   return (

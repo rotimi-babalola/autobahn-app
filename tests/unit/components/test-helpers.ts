@@ -1,6 +1,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, hydrateRoot, type HydrationOptions, type Root } from "react-dom/client";
 import { vi } from "vitest";
+import { resetSavedTripsStore } from "@/components/useSavedTrips";
 import { I18nProvider } from "@/i18n/provider";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
@@ -144,6 +145,7 @@ export function createComponentTestHarness(): ComponentTestHarness {
     setup() {
       globalThis.IS_REACT_ACT_ENVIRONMENT = true;
       window.localStorage.clear();
+      resetSavedTripsStore();
       document.documentElement.lang = "en";
       currentContainer = document.createElement("div");
       document.body.appendChild(currentContainer);
@@ -154,6 +156,7 @@ export function createComponentTestHarness(): ComponentTestHarness {
       currentContainer?.remove();
       currentContainer = null;
       window.localStorage.clear();
+      resetSavedTripsStore();
       document.documentElement.lang = "en";
       vi.restoreAllMocks();
       vi.unstubAllGlobals();

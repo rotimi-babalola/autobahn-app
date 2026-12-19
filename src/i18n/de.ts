@@ -263,8 +263,10 @@ export const de = {
     saveTrip: "Route speichern",
     saveCorridor: "Korridor speichern",
     saved: "Gespeichert",
-    reload: "Gespeicherte Route laden",
-    remove: "Gespeicherte Route entfernen",
+    reloadTripLabel: "Gespeicherte Route laden: {origin} nach {destination} ({vehicle})",
+    reloadCorridorLabel: "Gespeicherten Korridor laden: {roadId} ({vehicle})",
+    removeTripLabel: "Gespeicherte Route entfernen: {origin} nach {destination} ({vehicle})",
+    removeCorridorLabel: "Gespeicherten Korridor entfernen: {roadId} ({vehicle})",
     empty: "Noch keine gespeicherten Routen oder Korridore.",
   },
   webcamModal: {

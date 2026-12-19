@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
-import { formatLocalDateTimeInput, localDateTimeToIso } from "@/lib/departure-time";
-import { isSameSuggestionLabel, mapTripApiError, submitTripPlan } from "@/lib/trip-api";
+import { ensureValidDeparture, localDateTimeToIso } from "@/lib/departure-time";
+import { isDistinctTripEndpoints } from "@/lib/saved-trips";
+import { isSameSuggestionLabel } from "@/lib/trip-api";
 import { GERMAN_ROUTE_PRESETS, type TripRoutePreset } from "@/lib/trip-presets";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
-import type { TripPlanRequest } from "@/types/trip-plan";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
 import { PlaceAutocomplete } from "./PlaceAutocomplete";
@@ -28,6 +28,8 @@ interface TripValidationErrors {
   readonly departure?: DepartureValidationKey;
 }
 
+const EMPTY_TRIP_VALIDATION_ERRORS: TripValidationErrors = {};
+
 export function TripPlannerForm({ controller }: TripPlannerFormProps) {
   const { dictionary, t } = useI18n();
   const baseId = useId();
@@ -38,12 +40,9 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
   const destinationErrorId = `${baseId}-destination-error`;
   const departureErrorId = `${baseId}-departure-error`;
 
-  const [validationErrors, setValidationErrors] = useState<TripValidationErrors>({});
-  const dictionaryRef = useRef(dictionary);
-
-  useEffect(() => {
-    dictionaryRef.current = dictionary;
-  }, [dictionary]);
+  const [validationErrors, setValidationErrors] = useState<TripValidationErrors>(
+    EMPTY_TRIP_VALIDATION_ERRORS,
+  );
 
   const {
     tripDraft,
@@ -52,9 +51,15 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
     setDepartureValue,
     vehicleType,
     setVehicleType,
+    subscribeValidationReset,
     requestState,
-    runPlanRequest,
+    submitTrip,
   } = controller;
+
+  useEffect(
+    () => subscribeValidationReset(() => setValidationErrors(EMPTY_TRIP_VALIDATION_ERRORS)),
+    [subscribeValidationReset],
+  );
 
   const isTripSubmitting = requestState.status === "loading" && requestState.requestMode === "trip";
 
@@ -132,12 +137,6 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
     [setDepartureValue, clearFieldErrors],
   );
 
-  const dispatchTripRequest = (payload: TripPlanRequest) => {
-    void runPlanRequest("trip", (signal) => submitTripPlan(payload, signal), {
-      formatError: (error) => mapTripApiError(error, dictionaryRef.current.tripForm.errors),
-    });
-  };
-
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -156,8 +155,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
       nextErrors.destination = "destinationRequired";
     } else if (
       originSuggestion &&
-      originSuggestion.point.lat === destinationSuggestion.point.lat &&
-      originSuggestion.point.lon === destinationSuggestion.point.lon
+      !isDistinctTripEndpoints(originSuggestion, destinationSuggestion)
     ) {
       nextErrors.destination = "sameOriginDestination";
     }
@@ -179,8 +177,8 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
       return;
     }
 
-    setValidationErrors({});
-    dispatchTripRequest({
+    setValidationErrors(EMPTY_TRIP_VALIDATION_ERRORS);
+    void submitTrip({
       origin: originSuggestion.point,
       destination: destinationSuggestion.point,
       departureIso,
@@ -189,7 +187,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
   };
 
   const handlePresetClick = (preset: TripRoutePreset) => {
-    setValidationErrors({});
+    setValidationErrors(EMPTY_TRIP_VALIDATION_ERRORS);
     setTripDraft({
       originText: preset.origin.label,
       originSuggestion: preset.origin,
@@ -197,18 +195,15 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
       destinationSuggestion: preset.destination,
     });
 
-    let departureIso = localDateTimeToIso(departureValue);
-    if (departureIso === null) {
-      const now = new Date();
-      const nowLocal = formatLocalDateTimeInput(now);
-      setDepartureValue(nowLocal);
-      departureIso = localDateTimeToIso(nowLocal) ?? now.toISOString();
+    const resolvedDeparture = ensureValidDeparture(departureValue);
+    if (resolvedDeparture.updated) {
+      setDepartureValue(resolvedDeparture.localValue);
     }
 
-    dispatchTripRequest({
+    void submitTrip({
       origin: preset.origin.point,
       destination: preset.destination.point,
-      departureIso,
+      departureIso: resolvedDeparture.iso,
       vehicleType,
     });
   };
