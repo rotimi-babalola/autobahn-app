@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { mapApiError, parseWithSchema, validationErrorResponse } from "@/app/api/_lib/bff";
+import {
+  DepartureIsoSchema,
+  mapApiError,
+  parseJsonBody,
+  parseWithSchema,
+  validationErrorResponse,
+  VehicleFuelTypeSchema,
+} from "@/app/api/_lib/bff";
 import {
   UpstreamHttpError,
   UpstreamNetworkError,
@@ -135,6 +142,91 @@ describe("server-only BFF validation and HTTP error mapping (src/app/api/_lib/bf
           message: "An unexpected internal error occurred.",
         },
       });
+    }
+  });
+
+  it("parses JSON object bodies and rejects malformed JSON or non-object payloads with 400 VALIDATION_ERROR", async () => {
+    const validRequest = new Request("http://localhost/api/trip", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ vehicleType: "e10" }),
+    });
+    const validResult = await parseJsonBody(validRequest);
+    expect(validResult).toEqual({ ok: true, data: { vehicleType: "e10" } });
+
+    const invalidPayloads = [
+      { raw: "{not-valid-json-canary", expectedMessage: "Request body must be valid JSON." },
+      { raw: "", expectedMessage: "Request body must be valid JSON." },
+      { raw: "null", expectedMessage: "Request body must be a JSON object." },
+      { raw: "[1, 2, 3]", expectedMessage: "Request body must be a JSON object." },
+      { raw: '"just-a-string"', expectedMessage: "Request body must be a JSON object." },
+      { raw: "42", expectedMessage: "Request body must be a JSON object." },
+    ];
+
+    for (const { raw, expectedMessage } of invalidPayloads) {
+      const req = new Request("http://localhost/api/trip", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: raw,
+      });
+      const parsed = await parseJsonBody(req);
+      expect(parsed.ok).toBe(false);
+      if (parsed.ok) {
+        continue;
+      }
+
+      expect(parsed.response.status).toBe(400);
+      const rawResponse = await parsed.response.text();
+      expect(rawResponse).not.toContain("not-valid-json-canary");
+      const body = JSON.parse(rawResponse) as ApiErrorResponse;
+      expect(body.error.code).toBe("VALIDATION_ERROR");
+      expect(body.error.issues).toEqual([{ path: "body", message: expectedMessage }]);
+    }
+  });
+
+  it("validates trimmed ISO-8601 departure timestamps with explicit timezone offsets and vehicle types with static messages", () => {
+    expect(DepartureIsoSchema.safeParse("  2026-04-15T10:00:00Z  ")).toEqual({
+      success: true,
+      data: "2026-04-15T10:00:00Z",
+    });
+    expect(DepartureIsoSchema.safeParse("2026-04-15T12:00:00+02:00")).toEqual({
+      success: true,
+      data: "2026-04-15T12:00:00+02:00",
+    });
+    expect(DepartureIsoSchema.safeParse("2026-04-15t10:00:00z")).toEqual({
+      success: true,
+      data: "2026-04-15t10:00:00z",
+    });
+
+    for (const invalidIso of [
+      "",
+      "   ",
+      "2026-04-15T10:00:00",
+      "2026-04-15",
+      "not-a-date-canary",
+      "2026-02-30T10:00:00Z",
+    ]) {
+      const parsed = DepartureIsoSchema.safeParse(invalidIso);
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues[0]?.message).not.toContain("not-a-date-canary");
+      }
+    }
+
+    for (const validType of ["e10", "e5", "diesel", "ev"] as const) {
+      expect(VehicleFuelTypeSchema.safeParse(validType)).toEqual({
+        success: true,
+        data: validType,
+      });
+    }
+
+    const badVehicle = VehicleFuelTypeSchema.safeParse("hydrogen-canary");
+    expect(badVehicle.success).toBe(false);
+    if (!badVehicle.success) {
+      expect(badVehicle.error.issues[0]?.message).toBe(
+        "Vehicle type must be 'e10', 'e5', 'diesel', or 'ev'.",
+      );
+      expect(badVehicle.error.issues[0]?.message).not.toContain("hydrogen-canary");
     }
   });
 });

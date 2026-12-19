@@ -1,9 +1,40 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { ZodError, type z } from "zod";
+import { z, ZodError } from "zod";
+import type { VehicleFuelType } from "@/lib/domain";
 import { UpstreamError } from "@/lib/http";
 import { isRouteEngineError } from "@/modules/route-engine";
 import type { ApiErrorCode, ApiErrorResponse, ApiValidationIssue } from "@/types/trip-plan";
+
+export const VEHICLE_FUEL_TYPES = [
+  "e10",
+  "e5",
+  "diesel",
+  "ev",
+] as const satisfies readonly VehicleFuelType[];
+
+export const VehicleFuelTypeSchema = z.enum(VEHICLE_FUEL_TYPES, {
+  message: "Vehicle type must be 'e10', 'e5', 'diesel', or 'ev'.",
+});
+
+const IsoDateTimeWithOffsetSchema = z.string().datetime({ offset: true });
+
+export const DepartureIsoSchema = z
+  .string({ required_error: "Departure timestamp is required." })
+  .trim()
+  .refine(
+    (value) => {
+      const normalized = value.toUpperCase();
+      return (
+        IsoDateTimeWithOffsetSchema.safeParse(normalized).success &&
+        Number.isFinite(Date.parse(normalized))
+      );
+    },
+    {
+      message:
+        "Departure timestamp must be a valid ISO-8601 datetime with timezone offset (Z or ±HH:MM).",
+    },
+  );
 
 type HttpApiErrorCode = Exclude<ApiErrorCode, "GEOCODE_EMPTY">;
 
@@ -60,6 +91,36 @@ export function parseWithSchema<T>(
   return {
     ok: true,
     data: parsed.data,
+  };
+}
+
+export async function parseJsonBody(
+  request: Request,
+): Promise<SchemaParseResult<Record<string, unknown>>> {
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return {
+      ok: false,
+      response: validationErrorResponse([
+        { path: "body", message: "Request body must be valid JSON." },
+      ]),
+    };
+  }
+
+  if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
+    return {
+      ok: false,
+      response: validationErrorResponse([
+        { path: "body", message: "Request body must be a JSON object." },
+      ]),
+    };
+  }
+
+  return {
+    ok: true,
+    data: rawBody as Record<string, unknown>,
   };
 }
 
