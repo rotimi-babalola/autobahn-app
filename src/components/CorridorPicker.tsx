@@ -29,6 +29,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
   const baseId = useId();
   const roadSelectId = `${baseId}-road`;
   const roadErrorId = `${baseId}-road-error`;
+  const quickPicksHeadingId = `${baseId}-quick-picks`;
   const departureInputId = `${baseId}-departure`;
   const departureErrorId = `${baseId}-departure-error`;
 
@@ -40,11 +41,9 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
   }, [dictionary]);
 
   const {
-    mode,
     corridorDraft,
     setCorridorDraft,
     roadCatalog,
-    ensureRoadsLoaded,
     retryRoads,
     departureValue,
     setDepartureValue,
@@ -54,12 +53,6 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
     runPlanRequest,
   } = controller;
 
-  useEffect(() => {
-    if (mode === "corridor") {
-      ensureRoadsLoaded();
-    }
-  }, [mode, ensureRoadsLoaded]);
-
   const roads = roadCatalog.status === "ready" ? roadCatalog.roads : EMPTY_ROADS;
   const roadSet = useMemo(() => new Set(roads), [roads]);
   const quickPickRoads = useMemo(
@@ -67,15 +60,18 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
     [roadSet],
   );
 
+  const normalizedDraftRoad = normalizeAutobahnId(corridorDraft.roadId);
+  const selectedRoadId =
+    normalizedDraftRoad !== undefined && roadSet.has(normalizedDraftRoad)
+      ? normalizedDraftRoad
+      : undefined;
+
   const isSelectDisabled = roadCatalog.status !== "ready" || roads.length === 0;
-  const selectedRoadValue = roadSet.has(corridorDraft.roadId) ? corridorDraft.roadId : "";
   const isCorridorSubmitting =
     requestState.status === "loading" && requestState.requestMode === "corridor";
 
   const roadError =
-    validationErrors.road && !normalizeAutobahnId(corridorDraft.roadId)
-      ? validationErrors.road
-      : undefined;
+    validationErrors.road && selectedRoadId === undefined ? validationErrors.road : undefined;
   const departureError =
     validationErrors.departure && localDateTimeToIso(departureValue) === null
       ? validationErrors.departure
@@ -89,6 +85,11 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
     [setCorridorDraft],
   );
 
+  const handleRetryRoads = useCallback(() => {
+    setValidationErrors((prev) => (prev.road ? { departure: prev.departure } : prev));
+    retryRoads();
+  }, [retryRoads]);
+
   const handleDepartureChange = useCallback(
     (nextValue: string) => {
       setDepartureValue(nextValue);
@@ -100,30 +101,19 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const nextErrors: {
-      road?: RoadValidationKey;
-      departure?: DepartureValidationKey;
-    } = {};
-
-    const normalizedRoadId = normalizeAutobahnId(corridorDraft.roadId);
-    if (!normalizedRoadId) {
-      nextErrors.road = "roadRequired";
-    }
-
     const departureIso = localDateTimeToIso(departureValue);
-    if (departureIso === null) {
-      nextErrors.departure = "departureRequired";
-    }
-
-    if (nextErrors.road || nextErrors.departure || !normalizedRoadId || departureIso === null) {
-      setValidationErrors(nextErrors);
+    if (selectedRoadId === undefined || departureIso === null) {
+      setValidationErrors({
+        road: selectedRoadId === undefined ? "roadRequired" : undefined,
+        departure: departureIso === null ? "departureRequired" : undefined,
+      });
       return;
     }
 
     setValidationErrors({});
     void runPlanRequest(
       "corridor",
-      (signal) => submitCorridorPlan(normalizedRoadId, { departureIso, vehicleType }, signal),
+      (signal) => submitCorridorPlan(selectedRoadId, { departureIso, vehicleType }, signal),
       {
         formatError: (error) =>
           mapCorridorApiError(error, dictionaryRef.current.corridorForm.errors),
@@ -142,7 +132,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
           <div className="relative flex min-h-[44px] w-full items-center rounded-input bg-surface-subtle focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
             <select
               id={roadSelectId}
-              value={selectedRoadValue}
+              value={selectedRoadId ?? ""}
               onChange={(event) => handleRoadChange(event.target.value)}
               disabled={isSelectDisabled}
               aria-invalid={roadError ? "true" : undefined}
@@ -164,7 +154,9 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
               viewBox="0 0 16 16"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
-              className="pointer-events-none absolute right-3.5 text-ink"
+              className={`pointer-events-none absolute right-3.5 ${
+                isSelectDisabled ? "text-ink-body" : "text-ink"
+              }`}
             >
               <path
                 d="M4 6L8 10L12 6"
@@ -196,7 +188,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
               <p className="text-xs font-medium text-ink">{t("corridorForm.roadsError")}</p>
               <button
                 type="button"
-                onClick={retryRoads}
+                onClick={handleRetryRoads}
                 className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill bg-uber-black px-4 text-xs font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
               >
                 {t("corridorForm.retryRoads")}
@@ -213,12 +205,16 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
 
         {roadCatalog.status === "ready" && quickPickRoads.length > 0 ? (
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium text-ink-body">
+            <p id={quickPicksHeadingId} className="text-xs font-medium text-ink-body">
               {t("corridorForm.quickPicksHeading")}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div
+              role="group"
+              aria-labelledby={quickPicksHeadingId}
+              className="flex flex-wrap gap-2"
+            >
               {quickPickRoads.map((roadId) => {
-                const isSelected = corridorDraft.roadId === roadId;
+                const isSelected = selectedRoadId === roadId;
                 return (
                   <button
                     key={roadId}

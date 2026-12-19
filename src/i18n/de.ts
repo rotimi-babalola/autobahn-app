@@ -25,8 +25,6 @@ export const de = {
     resultsErrorHeading: "Live-Bedingungen konnten nicht geladen werden",
     resultsLoadedHeading: "Routenübersicht",
     corridorSummaryHeading: "Korridorübersicht",
-    corridorPanelHint:
-      "Wähle eine deutsche Autobahn (A1 – A999), um aktuelle Sperrungen, Baustellen, Webcams und Ladestationen zu prüfen.",
     none: "Keine",
   },
   modes: {

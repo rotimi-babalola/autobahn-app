@@ -61,7 +61,6 @@ export interface AppShellController {
   readonly corridorDraft: CorridorDraftState;
   readonly setCorridorDraft: Dispatch<SetStateAction<CorridorDraftState>>;
   readonly roadCatalog: AutobahnCatalogState;
-  readonly ensureRoadsLoaded: () => void;
   readonly retryRoads: () => void;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: (
@@ -129,7 +128,9 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   const [departureValue, setDepartureValue] = useState<string>("");
   const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
   const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
-  const { roadCatalog, ensureRoadsLoaded, retryRoads } = useAutobahnCatalog();
+  const { roadCatalog, retryRoads } = useAutobahnCatalog(
+    mode === "corridor" && !renderCorridorPanel,
+  );
 
   useEffect(() => {
     setDepartureValue((current) =>
@@ -150,7 +151,6 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       corridorDraft,
       setCorridorDraft,
       roadCatalog,
-      ensureRoadsLoaded,
       retryRoads,
       requestState,
       runPlanRequest,
@@ -164,7 +164,6 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       tripDraft,
       corridorDraft,
       roadCatalog,
-      ensureRoadsLoaded,
       retryRoads,
       requestState,
       runPlanRequest,

@@ -337,6 +337,23 @@ describe("trip-api BFF boundary client", () => {
 
       vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ roads: [] })));
       await expect(fetchAutobahnRoads()).rejects.toBeInstanceOf(BffApiError);
+
+      vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse([{ id: "A3" }])));
+      await expect(fetchAutobahnRoads()).rejects.toMatchObject({
+        name: "BffApiError",
+        status: 200,
+        code: undefined,
+      });
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(["B10", 42, null])),
+      );
+      await expect(fetchAutobahnRoads()).rejects.toMatchObject({
+        name: "BffApiError",
+        status: 200,
+        code: undefined,
+      });
     });
   });
 

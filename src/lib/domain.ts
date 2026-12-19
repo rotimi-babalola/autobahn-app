@@ -51,6 +51,25 @@ export function normalizeAutobahnId(raw: string): string | undefined {
   return `A${match[1]}`;
 }
 
+export function normalizeUniqueRoadIds(rawRoadIds: readonly unknown[]): string[] {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawId of rawRoadIds) {
+    if (typeof rawId !== "string") {
+      continue;
+    }
+    const normalized = normalizeAutobahnId(rawId);
+    if (normalized === undefined || seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    unique.push(normalized);
+  }
+
+  return unique;
+}
+
 export type TripReasonKey =
   | "closures_active"
   | "roadworks_active"

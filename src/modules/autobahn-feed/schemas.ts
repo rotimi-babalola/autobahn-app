@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeAutobahnId, type AutobahnServiceKey } from "@/lib/domain";
+import { normalizeUniqueRoadIds, type AutobahnServiceKey } from "@/lib/domain";
 import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { AutobahnEventKind, AutobahnItem } from "./types";
 
@@ -44,22 +44,6 @@ const SERVICE_ENVELOPE_SCHEMAS: Readonly<
     .object({ electric_charging_station: z.array(z.unknown()) })
     .transform((d) => d.electric_charging_station),
 };
-
-export function normalizeUniqueRoadIds(rawRoadIds: readonly string[]): string[] {
-  const unique: string[] = [];
-  const seen = new Set<string>();
-
-  for (const rawId of rawRoadIds) {
-    const normalized = normalizeAutobahnId(rawId);
-    if (normalized === undefined || seen.has(normalized)) {
-      continue;
-    }
-    seen.add(normalized);
-    unique.push(normalized);
-  }
-
-  return unique;
-}
 
 function parseStrictFiniteNumber(raw: number | string): number | undefined {
   if (typeof raw === "number") {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchAutobahnRoads } from "@/lib/trip-api";
 
 export type AutobahnCatalogState =
@@ -13,72 +13,48 @@ const IDLE_CATALOG_STATE: AutobahnCatalogState = { status: "idle" };
 
 export interface UseAutobahnCatalogResult {
   readonly roadCatalog: AutobahnCatalogState;
-  readonly ensureRoadsLoaded: () => void;
   readonly retryRoads: () => void;
 }
 
-export function useAutobahnCatalog(): UseAutobahnCatalogResult {
+export function useAutobahnCatalog(enabled: boolean): UseAutobahnCatalogResult {
+  const [attempt, setAttempt] = useState(() => (enabled ? 1 : 0));
   const [roadCatalog, setRoadCatalog] = useState<AutobahnCatalogState>(IDLE_CATALOG_STATE);
-  const statusRef = useRef<AutobahnCatalogState["status"]>("idle");
-  const abortControllerRef = useRef<AbortController | null>(null);
 
-  const loadRoads = useCallback(() => {
-    const previousController = abortControllerRef.current;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    if (previousController) {
-      previousController.abort();
+  if (enabled && attempt === 0) {
+    setAttempt(1);
+  }
+
+  useEffect(() => {
+    if (attempt === 0) {
+      return;
     }
 
-    statusRef.current = "loading";
+    const controller = new AbortController();
     setRoadCatalog({ status: "loading" });
 
     void fetchAutobahnRoads(controller.signal)
       .then((roads) => {
-        if (abortControllerRef.current !== controller || controller.signal.aborted) {
-          return;
+        if (!controller.signal.aborted) {
+          setRoadCatalog({ status: "ready", roads });
         }
-        abortControllerRef.current = null;
-        statusRef.current = "ready";
-        setRoadCatalog({ status: "ready", roads });
       })
       .catch(() => {
-        if (abortControllerRef.current !== controller || controller.signal.aborted) {
-          return;
+        if (!controller.signal.aborted) {
+          setRoadCatalog({ status: "error" });
         }
-        abortControllerRef.current = null;
-        statusRef.current = "error";
-        setRoadCatalog({ status: "error" });
       });
-  }, []);
 
-  const ensureRoadsLoaded = useCallback(() => {
-    if (statusRef.current !== "idle") {
-      return;
-    }
-    loadRoads();
-  }, [loadRoads]);
+    return () => {
+      controller.abort();
+    };
+  }, [attempt]);
 
   const retryRoads = useCallback(() => {
-    loadRoads();
-  }, [loadRoads]);
-
-  useEffect(() => {
-    return () => {
-      const activeController = abortControllerRef.current;
-      abortControllerRef.current = null;
-      if (activeController) {
-        activeController.abort();
-        if (statusRef.current === "loading") {
-          statusRef.current = "idle";
-        }
-      }
-    };
+    setAttempt((current) => current + 1);
   }, []);
 
   return {
     roadCatalog,
-    ensureRoadsLoaded,
     retryRoads,
   };
 }

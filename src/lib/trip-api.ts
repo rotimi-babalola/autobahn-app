@@ -1,6 +1,6 @@
 import { isBundeslandCode } from "@/lib/bundesland";
 import {
-  normalizeAutobahnId,
+  normalizeUniqueRoadIds,
   VEHICLE_FUEL_TYPES,
   type RiskLevel,
   type VehicleFuelType,
@@ -231,6 +231,37 @@ async function parseBffError(response: Response): Promise<BffApiError> {
   return new BffApiError(response.status, `Request failed with status ${response.status}.`);
 }
 
+async function requestBffJson(
+  url: string,
+  init: {
+    readonly method: "GET" | "POST";
+    readonly body?: string;
+    readonly signal?: AbortSignal;
+  },
+  malformedMessage: string,
+): Promise<{ readonly status: number; readonly data: unknown }> {
+  const headers: Record<string, string> = {
+    accept: "application/json",
+  };
+  if (init.body !== undefined) {
+    headers["content-type"] = "application/json";
+  }
+
+  const response = await fetch(url, {
+    method: init.method,
+    headers,
+    ...(init.body !== undefined ? { body: init.body } : {}),
+    signal: init.signal,
+  });
+
+  if (!response.ok) {
+    throw await parseBffError(response);
+  }
+
+  const data = await readJsonBody(response, malformedMessage);
+  return { status: response.status, data };
+}
+
 export async function fetchPlaceSuggestions(
   query: string,
   lang: GeocodeLanguage,
@@ -240,51 +271,34 @@ export async function fetchPlaceSuggestions(
     q: query.trim(),
     lang,
   });
-
-  const response = await fetch(`/api/geocode?${params.toString()}`, {
-    method: "GET",
-    headers: {
-      accept: "application/json",
-    },
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await parseBffError(response);
+  const malformedMessage = "Malformed geocode response payload.";
+  const { status, data } = await requestBffJson(
+    `/api/geocode?${params.toString()}`,
+    { method: "GET", signal },
+    malformedMessage,
+  );
+  if (!Array.isArray(data)) {
+    throw new BffApiError(status, malformedMessage);
   }
 
-  const raw = await readJsonBody(response, "Malformed geocode response payload.");
-  if (!Array.isArray(raw)) {
-    throw new BffApiError(response.status, "Malformed geocode response payload.");
-  }
-
-  return raw.filter(isValidPlaceSuggestion);
+  return data.filter(isValidPlaceSuggestion);
 }
 
 export async function submitTripPlan(
   payload: TripPlanRequest,
   signal?: AbortSignal,
 ): Promise<TripPlanResponse> {
-  const response = await fetch("/api/trip", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json",
-    },
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await parseBffError(response);
+  const malformedMessage = "Malformed trip plan response payload.";
+  const { status, data } = await requestBffJson(
+    "/api/trip",
+    { method: "POST", body: JSON.stringify(payload), signal },
+    malformedMessage,
+  );
+  if (!isTripPlanResponse(data)) {
+    throw new BffApiError(status, malformedMessage);
   }
 
-  const raw = await readJsonBody(response, "Malformed trip plan response payload.");
-  if (!isTripPlanResponse(raw)) {
-    throw new BffApiError(response.status, "Malformed trip plan response payload.");
-  }
-
-  return raw;
+  return data;
 }
 
 export function mapTripApiError(error: unknown, errors: TripFormErrorMessages): string {
@@ -305,35 +319,19 @@ export function mapTripApiError(error: unknown, errors: TripFormErrorMessages): 
 }
 
 export async function fetchAutobahnRoads(signal?: AbortSignal): Promise<string[]> {
-  const response = await fetch("/api/roads", {
-    method: "GET",
-    headers: {
-      accept: "application/json",
-    },
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await parseBffError(response);
+  const malformedMessage = "Malformed roads catalog response payload.";
+  const { status, data } = await requestBffJson(
+    "/api/roads",
+    { method: "GET", signal },
+    malformedMessage,
+  );
+  if (!Array.isArray(data)) {
+    throw new BffApiError(status, malformedMessage);
   }
 
-  const raw = await readJsonBody(response, "Malformed roads catalog response payload.");
-  if (!Array.isArray(raw)) {
-    throw new BffApiError(response.status, "Malformed roads catalog response payload.");
-  }
-
-  const seen = new Set<string>();
-  const roads: string[] = [];
-  for (const entry of raw) {
-    if (typeof entry !== "string") {
-      continue;
-    }
-    const normalized = normalizeAutobahnId(entry);
-    if (normalized === undefined || seen.has(normalized)) {
-      continue;
-    }
-    seen.add(normalized);
-    roads.push(normalized);
+  const roads = normalizeUniqueRoadIds(data);
+  if (data.length > 0 && roads.length === 0) {
+    throw new BffApiError(status, malformedMessage);
   }
 
   return roads;
@@ -348,28 +346,17 @@ export async function submitCorridorPlan(
     departureIso: params.departureIso,
     vehicleType: params.vehicleType,
   });
-
-  const response = await fetch(
+  const malformedMessage = "Malformed corridor plan response payload.";
+  const { status, data } = await requestBffJson(
     `/api/corridor/${encodeURIComponent(roadId)}?${searchParams.toString()}`,
-    {
-      method: "GET",
-      headers: {
-        accept: "application/json",
-      },
-      signal,
-    },
+    { method: "GET", signal },
+    malformedMessage,
   );
-
-  if (!response.ok) {
-    throw await parseBffError(response);
+  if (!isTripPlanResponse(data)) {
+    throw new BffApiError(status, malformedMessage);
   }
 
-  const raw = await readJsonBody(response, "Malformed corridor plan response payload.");
-  if (!isTripPlanResponse(raw)) {
-    throw new BffApiError(response.status, "Malformed corridor plan response payload.");
-  }
-
-  return raw;
+  return data;
 }
 
 export function mapCorridorApiError(error: unknown, errors: CorridorFormErrorMessages): string {

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { StrictMode, act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
@@ -158,7 +159,17 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
       .filter((v) => v.length > 0);
     expect(optionValues).toEqual(roadsList);
 
-    // Monochrome quick-pick pills shown only for major Autobahnen present in the catalog
+    // Monochrome quick-pick pills shown only for major Autobahnen present in the catalog,
+    // grouped accessibly under their visible heading
+    const quickPickGroup = corridorPanel.querySelector<HTMLElement>(
+      '[role="group"][aria-labelledby]',
+    );
+    expect(quickPickGroup).not.toBeNull();
+    const headingId = quickPickGroup!.getAttribute("aria-labelledby")!;
+    expect(corridorPanel.querySelector(`#${CSS.escape(headingId)}`)?.textContent).toBe(
+      "Major Autobahnen",
+    );
+
     const a3Pill = getButtonByText(corridorPanel, "A3");
     const a1Pill = getButtonByText(corridorPanel, "A1");
     expect(a3Pill).not.toBeNull();
@@ -237,6 +248,8 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
     );
     const roadSelect = getSelectByLabel(corridorPanel, "Autobahn")!;
     expect(roadSelect.disabled).toBe(true);
+    const selectChevron = roadSelect.parentElement?.querySelector("svg");
+    expect(selectChevron?.getAttribute("class")).toContain("text-ink-body");
 
     act(() => {
       harness.container
@@ -285,6 +298,8 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
     expect(callIndex).toBe(2);
     expect(corridorPanel.querySelector('[role="alert"]')).toBeNull();
     expect(roadSelect.disabled).toBe(false);
+    expect(selectChevron?.getAttribute("class")).toContain("text-ink");
+    expect(selectChevron?.getAttribute("class")).not.toContain("text-ink-body");
     expect(
       Array.from(roadSelect.options)
         .map((opt) => opt.value)
@@ -737,5 +752,224 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
       await Promise.resolve();
     });
     expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it("enforces a single catalog-validated road selection across <select>, quick-pick pills, validation, and submission", async () => {
+    const firstCatalog = createDeferred<Response>();
+    const corridorRequests: string[] = [];
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation((input) => {
+      const url = new URL(getRequestUrl(input), "http://localhost");
+      if (url.pathname === "/api/roads") {
+        return firstCatalog.promise;
+      }
+      if (url.pathname.startsWith("/api/corridor/")) {
+        corridorRequests.push(getRequestUrl(input));
+        return Promise.resolve(jsonResponse(createSampleCorridorResponse("A3")));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    harness.render(
+      <AppShell
+        initialMode="corridor"
+        renderSavedTripsBar={(controller) => (
+          <div>
+            <button
+              type="button"
+              data-testid="draft-unnormalized-a3"
+              onClick={() => controller.setCorridorDraft({ roadId: " a 3 " })}
+            >
+              Draft a3
+            </button>
+            <button
+              type="button"
+              data-testid="draft-unknown-a999"
+              onClick={() => controller.setCorridorDraft({ roadId: "A999" })}
+            >
+              Draft A999
+            </button>
+          </div>
+        )}
+      />,
+    );
+
+    const corridorPanel = getTabPanelForTab(harness.container, 1);
+    const roadSelect = getSelectByLabel(corridorPanel, "Autobahn")!;
+    const submitBtn = corridorPanel.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+    // While catalog is still loading, an externally populated draft cannot be submitted
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[data-testid="draft-unnormalized-a3"]')
+        ?.click();
+    });
+    expect(roadSelect.value).toBe("");
+    act(() => {
+      submitBtn.click();
+    });
+    expect(corridorRequests).toHaveLength(0);
+    expect(roadSelect.getAttribute("aria-invalid")).toBe("true");
+
+    // Once the catalog loads with A3, the normalized draft matches <select>, quick-pick pill, and submit
+    await act(async () => {
+      firstCatalog.resolve(jsonResponse(["A1", "A3", "A7"]));
+      await Promise.resolve();
+    });
+    expect(roadSelect.value).toBe("A3");
+    expect(roadSelect.getAttribute("aria-invalid")).toBeNull();
+    expect(getButtonByText(corridorPanel, "A3")?.getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => {
+      submitBtn.click();
+      await Promise.resolve();
+    });
+    expect(corridorRequests).toHaveLength(1);
+    expect(new URL(corridorRequests[0]!, "http://localhost").pathname).toBe("/api/corridor/A3");
+
+    // A draft absent from the loaded catalog shows placeholder, unselected pills, and blocks submit
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[data-testid="draft-unknown-a999"]')
+        ?.click();
+    });
+    expect(roadSelect.value).toBe("");
+    expect(getButtonByText(corridorPanel, "A3")?.getAttribute("aria-pressed")).toBe("false");
+    act(() => {
+      submitBtn.click();
+    });
+    expect(corridorRequests).toHaveLength(1);
+    expect(roadSelect.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("clears stale roadRequired validation on Retry and handles loading and re-failure transitions", async () => {
+    const retryOne = createDeferred<Response>();
+    const retryTwo = createDeferred<Response>();
+    let calls = 0;
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation((input) => {
+      const url = new URL(getRequestUrl(input), "http://localhost");
+      if (url.pathname === "/api/roads") {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: "UPSTREAM_UNAVAILABLE", message: "Down" } },
+              { status: 503 },
+            ),
+          );
+        }
+        if (calls === 2) {
+          return retryOne.promise;
+        }
+        return retryTwo.promise;
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    harness.render(<AppShell initialMode="corridor" />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const corridorPanel = getTabPanelForTab(harness.container, 1);
+    const roadSelect = getSelectByLabel(corridorPanel, "Autobahn")!;
+    const submitBtn = corridorPanel.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+    // Submit while errored -> sets roadRequired inline error
+    act(() => {
+      submitBtn.click();
+    });
+    expect(roadSelect.getAttribute("aria-invalid")).toBe("true");
+
+    // Click Retry -> clears stale roadRequired immediately and shows loading state
+    act(() => {
+      getButtonByText(corridorPanel, "Retry")!.click();
+    });
+    expect(roadSelect.getAttribute("aria-invalid")).toBeNull();
+    expect(corridorPanel.querySelector('[role="status"]')?.textContent).toContain(
+      "Loading Autobahn list…",
+    );
+
+    // Retry #1 fails again -> returns to error state with Retry button
+    await act(async () => {
+      retryOne.reject(new TypeError("Network down"));
+      await Promise.resolve();
+    });
+    expect(corridorPanel.querySelector('[role="alert"]')?.textContent).toContain(
+      "Unable to load Autobahn list. Please try again.",
+    );
+
+    // Retry #2 succeeds -> populates catalog cleanly
+    act(() => {
+      getButtonByText(corridorPanel, "Retry")!.click();
+    });
+    await act(async () => {
+      retryTwo.resolve(jsonResponse(["A1", "A3"]));
+      await Promise.resolve();
+    });
+    expect(calls).toBe(3);
+    expect(roadSelect.disabled).toBe(false);
+    expect(roadSelect.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("recovers cleanly under React StrictMode mount-cleanup-remount for the Autobahn catalog", async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const deferreds: Array<ReturnType<typeof createDeferred<Response>>> = [];
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation((input, init) => {
+      const url = new URL(getRequestUrl(input), "http://localhost");
+      if (url.pathname === "/api/roads") {
+        signals.push(init?.signal ?? undefined);
+        const deferred = createDeferred<Response>();
+        deferreds.push(deferred);
+        init?.signal?.addEventListener("abort", () => {
+          deferred.reject(new DOMException("Aborted", "AbortError"));
+        });
+        return deferred.promise;
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const strictRoot = createRoot(harness.container);
+
+    try {
+      act(() => {
+        strictRoot.render(
+          <StrictMode>
+            <I18nProvider>
+              <AppShell initialMode="corridor" />
+            </I18nProvider>
+          </StrictMode>,
+        );
+      });
+
+      expect(signals).toHaveLength(2);
+      expect(signals[0]?.aborted).toBe(true);
+      expect(signals[1]?.aborted).toBe(false);
+
+      await act(async () => {
+        deferreds[1]!.resolve(jsonResponse(["A1", "A3", "A7"]));
+        await Promise.resolve();
+      });
+
+      const corridorPanel = getTabPanelForTab(harness.container, 1);
+      const roadSelect = getSelectByLabel(corridorPanel, "Autobahn")!;
+      expect(roadSelect.disabled).toBe(false);
+      expect(
+        Array.from(roadSelect.options)
+          .map((opt) => opt.value)
+          .filter((v) => v.length > 0),
+      ).toEqual(["A1", "A3", "A7"]);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        strictRoot.unmount();
+      });
+    }
   });
 });

@@ -37,8 +37,6 @@ export const en = {
     resultsErrorHeading: "Unable to load live conditions",
     resultsLoadedHeading: "Route overview",
     corridorSummaryHeading: "Corridor overview",
-    corridorPanelHint:
-      "Select any German Autobahn (A1 – A999) to inspect live closures, roadworks, webcams, and EV chargers.",
     none: "None",
   },
   modes: {
