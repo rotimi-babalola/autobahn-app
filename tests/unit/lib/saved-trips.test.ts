@@ -5,6 +5,7 @@ import {
   createSavedTripEntry,
   getCorridorIdentityKey,
   getTripIdentityKey,
+  isValidSavedTripEndpoints,
   parseSavedTripsJson,
   removeSavedEntry,
   SAVED_TRIPS_STORAGE_KEY,
@@ -145,5 +146,26 @@ describe("saved-trips schema, deterministic identity keys, and parsing (#72)", (
     const afterRemove = removeSavedEntry(afterSecond, corridor!.id);
     expect(afterRemove).toEqual([trip!]);
     expect(removeSavedEntry(afterRemove, "non-existent")).toBe(afterRemove);
+  });
+
+  it("rejects malformed savedAtIso timestamps, blank labels, and invalid coordinates in entry constructors", () => {
+    expect(createSavedTripEntry(MUNICH, HAMBURG, "e10", "not-a-timestamp")).toBeNull();
+    expect(createSavedTripEntry(MUNICH, HAMBURG, "e10", "2026-11-14T10:00:00")).toBeNull();
+    expect(createSavedCorridorEntry("A3", "ev", "not-a-timestamp")).toBeNull();
+    expect(createSavedCorridorEntry("A3", "ev", "")).toBeNull();
+
+    const blankOrigin: PlaceSuggestion = { ...MUNICH, label: "   " };
+    const invalidCoordDestination: PlaceSuggestion = {
+      ...HAMBURG,
+      point: { lat: 95, lon: 10 },
+    };
+
+    expect(isValidSavedTripEndpoints(MUNICH, HAMBURG)).toBe(true);
+    expect(isValidSavedTripEndpoints(MUNICH, MUNICH)).toBe(false);
+    expect(isValidSavedTripEndpoints(blankOrigin, HAMBURG)).toBe(false);
+    expect(isValidSavedTripEndpoints(MUNICH, invalidCoordDestination)).toBe(false);
+
+    expect(createSavedTripEntry(blankOrigin, HAMBURG, "e10")).toBeNull();
+    expect(createSavedTripEntry(MUNICH, invalidCoordDestination, "e10")).toBeNull();
   });
 });

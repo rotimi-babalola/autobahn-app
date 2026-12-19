@@ -6,16 +6,25 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from "react";
 import { useI18n } from "@/i18n/provider";
-import { formatLocalDateTimeInput } from "@/lib/departure-time";
+import { ensureValidDeparture, formatLocalDateTimeInput } from "@/lib/departure-time";
 import type { VehicleFuelType } from "@/lib/domain";
+import type { SavedEntry } from "@/lib/saved-trips";
+import {
+  mapCorridorApiError,
+  mapTripApiError,
+  submitCorridorPlan,
+  submitTripPlan,
+  type CorridorPlanParams,
+} from "@/lib/trip-api";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
-import type { TripPlanResponse } from "@/types/trip-plan";
+import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
 import {
   FallbackMapSurface,
@@ -64,9 +73,14 @@ export interface AppShellController {
   readonly setCorridorDraft: Dispatch<SetStateAction<CorridorDraftState>>;
   readonly roadCatalog: AutobahnCatalogState;
   readonly retryRoads: () => void;
-  readonly validationResetCount: number;
-  readonly clearValidationErrors: () => void;
+  readonly subscribeValidationReset: (listener: () => void) => () => void;
   readonly requestState: PlanRequestState;
+  readonly submitTrip: (payload: TripPlanRequest) => Promise<TripPlanResponse | null>;
+  readonly submitCorridor: (
+    roadId: string,
+    params: CorridorPlanParams,
+  ) => Promise<TripPlanResponse | null>;
+  readonly reloadSavedEntry: (entry: SavedEntry) => void;
   readonly runPlanRequest: (
     mode: PlanningMode,
     executor: (signal: AbortSignal) => Promise<TripPlanResponse>,
@@ -121,6 +135,9 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   renderCorridorPanel,
   renderSavedTripsBar,
 }: PlanningControlsSectionProps) {
+  const { dictionary } = useI18n();
+  const dictionaryRef = useRef(dictionary);
+  const validationResetListenersRef = useRef<Set<() => void> | null>(null);
   const baseId = useId();
   const tripTabId = `${baseId}-tab-trip`;
   const corridorTabId = `${baseId}-tab-corridor`;
@@ -132,19 +149,96 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   const [departureValue, setDepartureValue] = useState<string>("");
   const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
   const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
-  const [validationResetCount, setValidationResetCount] = useState(0);
-  const clearValidationErrors = useCallback(() => {
-    setValidationResetCount((count) => count + 1);
-  }, []);
   const { roadCatalog, retryRoads } = useAutobahnCatalog(
     mode === "corridor" && !renderCorridorPanel,
   );
+
+  useEffect(() => {
+    dictionaryRef.current = dictionary;
+  }, [dictionary]);
 
   useEffect(() => {
     setDepartureValue((current) =>
       current.length > 0 ? current : formatLocalDateTimeInput(new Date()),
     );
   }, []);
+
+  const subscribeValidationReset = useCallback((listener: () => void) => {
+    if (validationResetListenersRef.current === null) {
+      validationResetListenersRef.current = new Set();
+    }
+    const listeners = validationResetListenersRef.current;
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+
+  const clearValidationErrors = useCallback(() => {
+    if (validationResetListenersRef.current === null) {
+      return;
+    }
+    for (const listener of validationResetListenersRef.current) {
+      listener();
+    }
+  }, []);
+
+  const submitTrip = useCallback(
+    (payload: TripPlanRequest) =>
+      runPlanRequest("trip", (signal) => submitTripPlan(payload, signal), {
+        formatError: (error) => mapTripApiError(error, dictionaryRef.current.tripForm.errors),
+      }),
+    [runPlanRequest],
+  );
+
+  const submitCorridor = useCallback(
+    (roadId: string, params: CorridorPlanParams) =>
+      runPlanRequest("corridor", (signal) => submitCorridorPlan(roadId, params, signal), {
+        formatError: (error) =>
+          mapCorridorApiError(error, dictionaryRef.current.corridorForm.errors),
+      }),
+    [runPlanRequest],
+  );
+
+  const reloadSavedEntry = useCallback(
+    (entry: SavedEntry) => {
+      clearValidationErrors();
+
+      const resolvedDeparture = ensureValidDeparture(departureValue);
+      if (resolvedDeparture.updated) {
+        setDepartureValue(resolvedDeparture.localValue);
+      }
+
+      setVehicleType(entry.vehicleType);
+
+      if (entry.kind === "trip") {
+        setMode("trip");
+        setTripDraft({
+          originText: entry.origin.label,
+          originSuggestion: entry.origin,
+          destinationText: entry.destination.label,
+          destinationSuggestion: entry.destination,
+        });
+
+        void submitTrip({
+          origin: entry.origin.point,
+          destination: entry.destination.point,
+          departureIso: resolvedDeparture.iso,
+          vehicleType: entry.vehicleType,
+        });
+        return;
+      }
+
+      setMode("corridor");
+      setCorridorDraft({ roadId: entry.roadId });
+
+      void submitCorridor(entry.roadId, {
+        departureIso: resolvedDeparture.iso,
+        vehicleType: entry.vehicleType,
+      });
+    },
+    [departureValue, clearValidationErrors, submitTrip, submitCorridor],
+  );
 
   const controller = useMemo<AppShellController>(
     () => ({
@@ -160,9 +254,11 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       setCorridorDraft,
       roadCatalog,
       retryRoads,
-      validationResetCount,
-      clearValidationErrors,
+      subscribeValidationReset,
       requestState,
+      submitTrip,
+      submitCorridor,
+      reloadSavedEntry,
       runPlanRequest,
       cancelActiveRequest,
       setMobileView,
@@ -175,9 +271,11 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
       corridorDraft,
       roadCatalog,
       retryRoads,
-      validationResetCount,
-      clearValidationErrors,
+      subscribeValidationReset,
       requestState,
+      submitTrip,
+      submitCorridor,
+      reloadSavedEntry,
       runPlanRequest,
       cancelActiveRequest,
       setMobileView,

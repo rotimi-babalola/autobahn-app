@@ -3,6 +3,7 @@ import { StrictMode, act } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
+import { resetSavedTripsStore } from "@/components/useSavedTrips";
 import { LOCALE_STORAGE_KEY } from "@/i18n";
 import { I18nProvider } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
@@ -208,16 +209,19 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
 
     const saveTripBtn = getButtonByText(savedSection, "Save trip");
     expect(saveTripBtn).not.toBeNull();
-    expect(saveTripBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(saveTripBtn?.getAttribute("aria-disabled")).toBeNull();
+    expect(saveTripBtn?.className).toContain("cursor-pointer");
 
-    // Save the trip -> persists to localStorage and flips pill to "Saved"
+    // Save the trip -> persists to localStorage and flips pill to non-toggling "Saved"
     act(() => {
       saveTripBtn!.click();
     });
 
     const savedPill = getButtonByText(savedSection, "Saved");
     expect(savedPill).not.toBeNull();
-    expect(savedPill?.getAttribute("aria-pressed")).toBe("true");
+    expect(savedPill?.getAttribute("aria-disabled")).toBe("true");
+    expect(savedPill?.className).toContain("cursor-default");
+    expect(savedPill?.className).not.toContain("hover:bg-uber-black-elevated");
     expect(savedSection.querySelectorAll("ul > li")).toHaveLength(1);
 
     // Clicking "Saved" again must NOT duplicate
@@ -234,13 +238,13 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     act(() => {
       tripRadios[3]?.click(); // EV
     });
-    expect(getButtonByText(savedSection, "Save trip")?.getAttribute("aria-pressed")).toBe("false");
+    expect(getButtonByText(savedSection, "Save trip")?.getAttribute("aria-disabled")).toBeNull();
 
     // Switch back to E10 -> recognized as already saved
     act(() => {
       tripRadios[0]?.click(); // E10
     });
-    expect(getButtonByText(savedSection, "Saved")?.getAttribute("aria-pressed")).toBe("true");
+    expect(getButtonByText(savedSection, "Saved")?.getAttribute("aria-disabled")).toBe("true");
 
     // Switch to Corridor Explorer -> no Autobahn selected yet -> Save pill hidden
     await act(async () => {
@@ -261,13 +265,13 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
 
     const saveCorridorBtn = getButtonByText(savedSection, "Save corridor");
     expect(saveCorridorBtn).not.toBeNull();
-    expect(saveCorridorBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(saveCorridorBtn?.getAttribute("aria-disabled")).toBeNull();
 
     // Save corridor -> renders newest first (index 0), flips pill to "Saved", prevents duplicates
     act(() => {
       saveCorridorBtn!.click();
     });
-    expect(getButtonByText(savedSection, "Saved")?.getAttribute("aria-pressed")).toBe("true");
+    expect(getButtonByText(savedSection, "Saved")?.getAttribute("aria-disabled")).toBe("true");
 
     act(() => {
       getButtonByText(savedSection, "Saved")!.click();
@@ -286,7 +290,9 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
         .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
         ?.click();
     });
-    expect(getButtonByText(savedSection, "Gespeichert")?.getAttribute("aria-pressed")).toBe("true");
+    expect(getButtonByText(savedSection, "Gespeichert")?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     expect(listItems[0]?.textContent).toContain("Elektro (EV)");
 
     const deReloadCorridorBtn = listItems[0]?.querySelectorAll("button")[0];
@@ -725,7 +731,7 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     });
 
     expect(setItemSpy).toHaveBeenCalled();
-    expect(getButtonByText(savedSection, "Saved")?.getAttribute("aria-pressed")).toBe("true");
+    expect(getButtonByText(savedSection, "Saved")?.getAttribute("aria-disabled")).toBe("true");
     expect(savedSection.querySelectorAll("ul > li")).toHaveLength(1);
     expect(savedSection.textContent).toContain(
       "Frankfurt am Main, Hessen → Köln, Nordrhein-Westfalen",
@@ -748,6 +754,7 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     // Case 2: getItem succeeds (with existing saved corridor), setItem throws QuotaExceededError
     harness.unmount();
     vi.restoreAllMocks();
+    resetSavedTripsStore();
     window.localStorage.setItem(
       SAVED_TRIPS_STORAGE_KEY,
       JSON.stringify([

@@ -1,21 +1,13 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useId, useMemo } from "react";
 import { useI18n } from "@/i18n/provider";
-import { ensureValidDeparture } from "@/lib/departure-time";
 import { normalizeAutobahnId } from "@/lib/domain";
 import {
   getCorridorIdentityKey,
   getTripIdentityKey,
-  isDistinctTripEndpoints,
-  type SavedEntry,
+  isValidSavedTripEndpoints,
 } from "@/lib/saved-trips";
-import {
-  mapCorridorApiError,
-  mapTripApiError,
-  submitCorridorPlan,
-  submitTripPlan,
-} from "@/lib/trip-api";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { AppShellController } from "./AppShell";
 import { useSavedTrips } from "./useSavedTrips";
@@ -41,27 +33,8 @@ export function SavedTripsBar({ controller }: SavedTripsBarProps) {
   const { dictionary, t } = useI18n();
   const headingId = useId();
   const { entries, isSaved, saveTrip, saveCorridor, removeEntry } = useSavedTrips();
-  const dictionaryRef = useRef(dictionary);
 
-  useEffect(() => {
-    dictionaryRef.current = dictionary;
-  }, [dictionary]);
-
-  const {
-    mode,
-    setMode,
-    vehicleType,
-    setVehicleType,
-    departureValue,
-    setDepartureValue,
-    tripDraft,
-    setTripDraft,
-    corridorDraft,
-    setCorridorDraft,
-    roadCatalog,
-    clearValidationErrors,
-    runPlanRequest,
-  } = controller;
+  const { mode, vehicleType, tripDraft, corridorDraft, roadCatalog, reloadSavedEntry } = controller;
 
   const activeSaveCandidate = useMemo<ActiveSaveCandidate | null>(() => {
     if (mode === "trip") {
@@ -69,7 +42,7 @@ export function SavedTripsBar({ controller }: SavedTripsBarProps) {
       if (
         originSuggestion === null ||
         destinationSuggestion === null ||
-        !isDistinctTripEndpoints(originSuggestion, destinationSuggestion)
+        !isValidSavedTripEndpoints(originSuggestion, destinationSuggestion)
       ) {
         return null;
       }
@@ -116,62 +89,6 @@ export function SavedTripsBar({ controller }: SavedTripsBarProps) {
     }
   };
 
-  const handleReload = (entry: SavedEntry) => {
-    clearValidationErrors();
-
-    const resolvedDeparture = ensureValidDeparture(departureValue);
-    if (resolvedDeparture.updated) {
-      setDepartureValue(resolvedDeparture.localValue);
-    }
-
-    setVehicleType(entry.vehicleType);
-
-    if (entry.kind === "trip") {
-      setMode("trip");
-      setTripDraft({
-        originText: entry.origin.label,
-        originSuggestion: entry.origin,
-        destinationText: entry.destination.label,
-        destinationSuggestion: entry.destination,
-      });
-
-      void runPlanRequest(
-        "trip",
-        (signal) =>
-          submitTripPlan(
-            {
-              origin: entry.origin.point,
-              destination: entry.destination.point,
-              departureIso: resolvedDeparture.iso,
-              vehicleType: entry.vehicleType,
-            },
-            signal,
-          ),
-        {
-          formatError: (error) => mapTripApiError(error, dictionaryRef.current.tripForm.errors),
-        },
-      );
-      return;
-    }
-
-    setMode("corridor");
-    setCorridorDraft({ roadId: entry.roadId });
-
-    void runPlanRequest(
-      "corridor",
-      (signal) =>
-        submitCorridorPlan(
-          entry.roadId,
-          { departureIso: resolvedDeparture.iso, vehicleType: entry.vehicleType },
-          signal,
-        ),
-      {
-        formatError: (error) =>
-          mapCorridorApiError(error, dictionaryRef.current.corridorForm.errors),
-      },
-    );
-  };
-
   const savePillLabel =
     activeSaveCandidate === null
       ? ""
@@ -194,12 +111,12 @@ export function SavedTripsBar({ controller }: SavedTripsBarProps) {
         {activeSaveCandidate !== null ? (
           <button
             type="button"
-            aria-pressed={isCurrentSaved}
+            aria-disabled={isCurrentSaved ? "true" : undefined}
             onClick={handleSaveCurrent}
-            className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-4 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-[44px] items-center justify-center rounded-pill px-4 text-xs font-medium transition-colors ${
               isCurrentSaved
-                ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-                : "bg-surface-soft text-ink hover:bg-surface-pressed"
+                ? "cursor-default bg-uber-black text-canvas"
+                : "cursor-pointer bg-surface-soft text-ink hover:bg-surface-pressed"
             }`}
           >
             {savePillLabel}
@@ -241,7 +158,7 @@ export function SavedTripsBar({ controller }: SavedTripsBarProps) {
                 <button
                   type="button"
                   aria-label={reloadAriaLabel}
-                  onClick={() => handleReload(entry)}
+                  onClick={() => reloadSavedEntry(entry)}
                   className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-pill bg-surface-soft px-3.5 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"
                 >
                   <span

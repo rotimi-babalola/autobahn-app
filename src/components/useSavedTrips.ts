@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { VehicleFuelType } from "@/lib/domain";
 import {
   addSavedEntry,
@@ -21,6 +21,7 @@ const storeListeners = new Set<StoreListener>();
 
 let cachedRaw: string | null = null;
 let cachedSnapshot: readonly SavedEntry[] = EMPTY_SAVED_TRIPS;
+let memoryFallback: readonly SavedEntry[] | null = null;
 
 function notifyStoreListeners(): void {
   for (const listener of storeListeners) {
@@ -42,6 +43,10 @@ function readRawStorage():
 }
 
 function getClientSnapshot(): readonly SavedEntry[] {
+  if (memoryFallback !== null) {
+    return memoryFallback;
+  }
+
   const result = readRawStorage();
   if (!result.ok || result.raw === null || result.raw.trim().length === 0) {
     return EMPTY_SAVED_TRIPS;
@@ -61,41 +66,101 @@ function getServerSnapshot(): readonly SavedEntry[] {
   return EMPTY_SAVED_TRIPS;
 }
 
-function subscribeSavedTripsStore(onStoreChange: StoreListener): () => void {
-  storeListeners.add(onStoreChange);
-
-  if (typeof window === "undefined") {
-    return () => {
-      storeListeners.delete(onStoreChange);
-    };
+function handleStorageEvent(event: StorageEvent): void {
+  if (event.key !== null && event.key !== SAVED_TRIPS_STORAGE_KEY) {
+    return;
   }
 
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === SAVED_TRIPS_STORAGE_KEY) {
-      onStoreChange();
-    }
-  };
+  if (memoryFallback !== null && readRawStorage().ok) {
+    memoryFallback = null;
+  }
 
-  window.addEventListener("storage", handleStorage);
+  notifyStoreListeners();
+}
+
+function subscribeSavedTripsStore(onStoreChange: StoreListener): () => void {
+  const shouldAttachWindowListener = storeListeners.size === 0 && typeof window !== "undefined";
+  storeListeners.add(onStoreChange);
+
+  if (shouldAttachWindowListener) {
+    window.addEventListener("storage", handleStorageEvent);
+  }
+
   return () => {
     storeListeners.delete(onStoreChange);
-    window.removeEventListener("storage", handleStorage);
+    if (storeListeners.size === 0 && typeof window !== "undefined") {
+      window.removeEventListener("storage", handleStorageEvent);
+    }
   };
 }
 
-function writeStoredEntries(entries: readonly SavedEntry[]): boolean {
+function writeStoredEntries(entries: readonly SavedEntry[]): string | null {
   if (typeof window === "undefined") {
-    return false;
+    return null;
   }
 
   try {
     const serialized = serializeSavedTrips(entries);
     window.localStorage.setItem(SAVED_TRIPS_STORAGE_KEY, serialized);
     // Verify storage is readable and actually persisted so blocked/no-op storage falls back cleanly.
-    return window.localStorage.getItem(SAVED_TRIPS_STORAGE_KEY) === serialized;
+    return window.localStorage.getItem(SAVED_TRIPS_STORAGE_KEY) === serialized ? serialized : null;
   } catch {
+    return null;
+  }
+}
+
+function commitEntries(
+  computeNext: (current: readonly SavedEntry[]) => readonly SavedEntry[],
+): boolean {
+  const current = getClientSnapshot();
+  const next = computeNext(current);
+  if (next === current) {
     return false;
   }
+
+  const normalizedNext = next.length === 0 ? EMPTY_SAVED_TRIPS : next;
+  const serialized = writeStoredEntries(normalizedNext);
+  if (serialized !== null) {
+    memoryFallback = null;
+    cachedRaw = serialized;
+    cachedSnapshot = normalizedNext;
+  } else {
+    memoryFallback = normalizedNext;
+  }
+
+  notifyStoreListeners();
+  return true;
+}
+
+function saveTrip(
+  origin: PlaceSuggestion,
+  destination: PlaceSuggestion,
+  vehicleType: VehicleFuelType,
+): boolean {
+  const entry = createSavedTripEntry(origin, destination, vehicleType);
+  if (entry === null) {
+    return false;
+  }
+  return commitEntries((current) => addSavedEntry(current, entry));
+}
+
+function saveCorridor(roadId: string, vehicleType: VehicleFuelType): boolean {
+  const entry = createSavedCorridorEntry(roadId, vehicleType);
+  if (entry === null) {
+    return false;
+  }
+  return commitEntries((current) => addSavedEntry(current, entry));
+}
+
+function removeEntry(id: string): boolean {
+  return commitEntries((current) => removeSavedEntry(current, id));
+}
+
+export function resetSavedTripsStore(): void {
+  cachedRaw = null;
+  cachedSnapshot = EMPTY_SAVED_TRIPS;
+  memoryFallback = null;
+  notifyStoreListeners();
 }
 
 export interface UseSavedTripsResult {
@@ -111,103 +176,15 @@ export interface UseSavedTripsResult {
 }
 
 export function useSavedTrips(): UseSavedTripsResult {
-  const [fallbackEntries, setFallbackEntries] = useState<readonly SavedEntry[] | null>(null);
-  const storedEntries = useSyncExternalStore(
+  const entries = useSyncExternalStore(
     subscribeSavedTripsStore,
     getClientSnapshot,
     getServerSnapshot,
   );
 
-  const entries = fallbackEntries ?? storedEntries;
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
-  const fallbackActiveRef = useRef(fallbackEntries !== null);
-  fallbackActiveRef.current = fallbackEntries !== null;
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    const handleStorage = (event: StorageEvent) => {
-      if (
-        (event.key === null || event.key === SAVED_TRIPS_STORAGE_KEY) &&
-        fallbackActiveRef.current &&
-        readRawStorage().ok
-      ) {
-        fallbackActiveRef.current = false;
-        setFallbackEntries(null);
-      }
-    };
-
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener("storage", handleStorage);
-    };
-  }, []);
-
   const savedIdSet = useMemo(() => new Set(entries.map((entry) => entry.id)), [entries]);
 
   const isSaved = useCallback((id: string) => savedIdSet.has(id), [savedIdSet]);
-
-  const commitEntries = useCallback(
-    (computeNext: (current: readonly SavedEntry[]) => readonly SavedEntry[]): boolean => {
-      const current =
-        fallbackActiveRef.current || !readRawStorage().ok
-          ? entriesRef.current
-          : getClientSnapshot();
-
-      const next = computeNext(current);
-      if (next === current) {
-        return false;
-      }
-
-      entriesRef.current = next;
-      if (writeStoredEntries(next)) {
-        fallbackActiveRef.current = false;
-        setFallbackEntries(null);
-        notifyStoreListeners();
-      } else {
-        fallbackActiveRef.current = true;
-        setFallbackEntries(next);
-      }
-      return true;
-    },
-    [],
-  );
-
-  const saveTrip = useCallback(
-    (
-      origin: PlaceSuggestion,
-      destination: PlaceSuggestion,
-      vehicleType: VehicleFuelType,
-    ): boolean => {
-      const entry = createSavedTripEntry(origin, destination, vehicleType);
-      if (entry === null) {
-        return false;
-      }
-      return commitEntries((current) => addSavedEntry(current, entry));
-    },
-    [commitEntries],
-  );
-
-  const saveCorridor = useCallback(
-    (roadId: string, vehicleType: VehicleFuelType): boolean => {
-      const entry = createSavedCorridorEntry(roadId, vehicleType);
-      if (entry === null) {
-        return false;
-      }
-      return commitEntries((current) => addSavedEntry(current, entry));
-    },
-    [commitEntries],
-  );
-
-  const removeEntry = useCallback(
-    (id: string): boolean => {
-      return commitEntries((current) => removeSavedEntry(current, id));
-    },
-    [commitEntries],
-  );
 
   return {
     entries,

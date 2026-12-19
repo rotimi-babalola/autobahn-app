@@ -90,6 +90,10 @@ function formatPointKey(point: GeoPoint): string {
   return `${formatRoundedCoord(point.lat, COORD_KEY_DECIMALS)},${formatRoundedCoord(point.lon, COORD_KEY_DECIMALS)}`;
 }
 
+function formatCorridorIdentityKey(normalizedRoadId: string, vehicleType: VehicleFuelType): string {
+  return `corridor:${normalizedRoadId}:${vehicleType}`;
+}
+
 function sanitizePlaceSuggestion(suggestion: PlaceSuggestion): PlaceSuggestion {
   return {
     label: suggestion.label.trim(),
@@ -105,6 +109,19 @@ export function isDistinctTripEndpoints(
   destination: Pick<PlaceSuggestion, "point">,
 ): boolean {
   return origin.point.lat !== destination.point.lat || origin.point.lon !== destination.point.lon;
+}
+
+export function isValidSavedTripEndpoints(
+  origin: PlaceSuggestion,
+  destination: PlaceSuggestion,
+): boolean {
+  return (
+    origin.label.trim().length > 0 &&
+    destination.label.trim().length > 0 &&
+    isValidGeoPoint(origin.point) &&
+    isValidGeoPoint(destination.point) &&
+    isDistinctTripEndpoints(origin, destination)
+  );
 }
 
 export function getTripIdentityKey(
@@ -123,7 +140,7 @@ export function getCorridorIdentityKey(
   if (normalizedRoadId === undefined) {
     return undefined;
   }
-  return `corridor:${normalizedRoadId}:${vehicleType}`;
+  return formatCorridorIdentityKey(normalizedRoadId, vehicleType);
 }
 
 export function createSavedTripEntry(
@@ -132,14 +149,9 @@ export function createSavedTripEntry(
   vehicleType: VehicleFuelType,
   savedAtIso: string = new Date().toISOString(),
 ): SavedTripEntry | null {
-  const trimmedOriginLabel = origin.label.trim();
-  const trimmedDestinationLabel = destination.label.trim();
   if (
-    trimmedOriginLabel.length === 0 ||
-    trimmedDestinationLabel.length === 0 ||
-    !isValidGeoPoint(origin.point) ||
-    !isValidGeoPoint(destination.point) ||
-    !isDistinctTripEndpoints(origin, destination)
+    !SavedAtIsoSchema.safeParse(savedAtIso).success ||
+    !isValidSavedTripEndpoints(origin, destination)
   ) {
     return null;
   }
@@ -162,13 +174,17 @@ export function createSavedCorridorEntry(
   vehicleType: VehicleFuelType,
   savedAtIso: string = new Date().toISOString(),
 ): SavedCorridorEntry | null {
+  if (!SavedAtIsoSchema.safeParse(savedAtIso).success) {
+    return null;
+  }
+
   const normalizedRoadId = normalizeAutobahnId(roadId);
   if (normalizedRoadId === undefined) {
     return null;
   }
 
   return {
-    id: `corridor:${normalizedRoadId}:${vehicleType}`,
+    id: formatCorridorIdentityKey(normalizedRoadId, vehicleType),
     kind: "corridor",
     roadId: normalizedRoadId,
     vehicleType,
@@ -201,37 +217,24 @@ export function parseSavedTripsJson(raw: string): SavedEntry[] {
     }
 
     const record = parsed.data;
-    if (record.kind === "trip") {
-      if (!isDistinctTripEndpoints(record.origin, record.destination)) {
-        continue;
-      }
-      const cleanOrigin = sanitizePlaceSuggestion(record.origin);
-      const cleanDestination = sanitizePlaceSuggestion(record.destination);
-      indexed.push({
-        entry: {
-          id: getTripIdentityKey(cleanOrigin, cleanDestination, record.vehicleType),
-          kind: "trip",
-          origin: cleanOrigin,
-          destination: cleanDestination,
-          vehicleType: record.vehicleType,
-          savedAtIso: record.savedAtIso,
-        },
-        timestampMs: Date.parse(record.savedAtIso),
-        index,
-      });
-    } else {
-      indexed.push({
-        entry: {
-          id: `corridor:${record.roadId}:${record.vehicleType}`,
-          kind: "corridor",
-          roadId: record.roadId,
-          vehicleType: record.vehicleType,
-          savedAtIso: record.savedAtIso,
-        },
-        timestampMs: Date.parse(record.savedAtIso),
-        index,
-      });
+    const entry =
+      record.kind === "trip"
+        ? createSavedTripEntry(
+            record.origin,
+            record.destination,
+            record.vehicleType,
+            record.savedAtIso,
+          )
+        : createSavedCorridorEntry(record.roadId, record.vehicleType, record.savedAtIso);
+    if (entry === null) {
+      continue;
     }
+
+    indexed.push({
+      entry,
+      timestampMs: Date.parse(entry.savedAtIso),
+      index,
+    });
   }
 
   indexed.sort((a, b) => {
