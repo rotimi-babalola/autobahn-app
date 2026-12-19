@@ -25,8 +25,6 @@ export const de = {
     resultsErrorHeading: "Live-Bedingungen konnten nicht geladen werden",
     resultsLoadedHeading: "Routenübersicht",
     corridorSummaryHeading: "Korridorübersicht",
-    tripPanelHint:
-      "Gib Start und Ziel in Deutschland ein, um Sperrungen, Baustellen, Wetter sowie Tank- und Ladestopps zu prüfen.",
     corridorPanelHint:
       "Wähle eine deutsche Autobahn (A1 – A999), um aktuelle Sperrungen, Baustellen, Webcams und Ladestationen zu prüfen.",
     none: "Keine",

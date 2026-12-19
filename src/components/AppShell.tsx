@@ -23,6 +23,7 @@ import {
 } from "./AppShellFallbacks";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
+import { TripPlannerForm } from "./TripPlannerForm";
 import {
   usePlanRequest,
   type PlanRequestState,
@@ -181,10 +182,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
         {renderTripPanel ? (
           renderTripPanel(controller)
         ) : (
-          <div className="rounded-card border border-surface-pressed bg-canvas p-4">
-            <h2 className="font-display text-base font-bold text-ink">{t("modes.tripPlanner")}</h2>
-            <p className="mt-1.5 text-sm leading-5 text-ink-body">{t("app.tripPanelHint")}</p>
-          </div>
+          <TripPlannerForm controller={controller} />
         )}
       </section>
 
