@@ -27,6 +27,10 @@ export interface PlaceAutocompleteProps {
   readonly debounceMs?: number;
 }
 
+function isPrimaryButtonEvent(event: { readonly button?: number }): boolean {
+  return event.button === undefined || event.button === 0;
+}
+
 export function PlaceAutocomplete({
   id,
   label,
@@ -45,17 +49,12 @@ export function PlaceAutocomplete({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const lastInternalValueRef = useRef(value);
+  const selectedSuggestionsRef = useRef<readonly PlaceSuggestion[] | null>(null);
 
-  const {
-    dropdown,
-    scheduleLookup,
-    resetLookup,
-    closeDropdown,
-    highlightIndex,
-    moveHighlight,
-    consumeResults,
-  } = usePlaceLookup({ locale, debounceMs });
+  const isSelectionMatched = isSameSuggestionLabel(value, selectedSuggestion);
+
+  const { dropdown, scheduleLookup, resetLookup, closeDropdown, highlightIndex, moveHighlight } =
+    usePlaceLookup({ value, locale, isSelectionMatched, debounceMs });
 
   const hasOpenResults = dropdown.status === "results" && dropdown.open;
   const isDropdownVisible =
@@ -63,18 +62,6 @@ export function PlaceAutocomplete({
     dropdown.status === "empty" ||
     dropdown.status === "error" ||
     hasOpenResults;
-
-  // Reset lookup and cached suggestions whenever value changes externally (e.g. Swap or preset) or matches a newly bound suggestion.
-  useEffect(() => {
-    if (value !== lastInternalValueRef.current) {
-      lastInternalValueRef.current = value;
-      resetLookup();
-      return;
-    }
-    if (isSameSuggestionLabel(value, selectedSuggestion)) {
-      resetLookup();
-    }
-  }, [value, selectedSuggestion, resetLookup]);
 
   // Dismiss dropdown on outside pointer/mouse interaction.
   useEffect(() => {
@@ -103,19 +90,18 @@ export function PlaceAutocomplete({
       if (dropdown.status !== "results" || !dropdown.open) {
         return;
       }
-      if (!consumeResults(dropdown.resultsId)) {
+      if (selectedSuggestionsRef.current === dropdown.suggestions) {
         return;
       }
-      lastInternalValueRef.current = suggestion.label;
+      selectedSuggestionsRef.current = dropdown.suggestions;
       resetLookup();
       onSelect(suggestion);
     },
-    [dropdown, consumeResults, resetLookup, onSelect],
+    [dropdown, resetLookup, onSelect],
   );
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextValue = event.target.value;
-    lastInternalValueRef.current = nextValue;
     onInputChange(nextValue);
 
     if (isSameSuggestionLabel(nextValue, selectedSuggestion)) {
@@ -179,7 +165,6 @@ export function PlaceAutocomplete({
   };
 
   const handleClearClick = () => {
-    lastInternalValueRef.current = "";
     resetLookup();
     onClear();
     inputRef.current?.focus();
@@ -205,7 +190,7 @@ export function PlaceAutocomplete({
           autoComplete="off"
           spellCheck={false}
           aria-autocomplete="list"
-          aria-expanded={isDropdownVisible}
+          aria-expanded={hasOpenResults}
           aria-controls={hasOpenResults ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           aria-invalid={invalid ? "true" : undefined}
@@ -245,7 +230,14 @@ export function PlaceAutocomplete({
       </div>
 
       {isDropdownVisible ? (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-card border border-surface-pressed bg-canvas py-1 shadow-card">
+        <div
+          onMouseDown={(event) => {
+            if (isPrimaryButtonEvent(event)) {
+              event.preventDefault();
+            }
+          }}
+          className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-card border border-surface-pressed bg-canvas py-1 shadow-card"
+        >
           {dropdown.status === "loading" ? (
             <div role="status" aria-live="polite" className="px-4 py-3 text-sm text-ink-body">
               {t("tripForm.autocompleteLoading")}
@@ -279,14 +271,25 @@ export function PlaceAutocomplete({
                     aria-selected={isActive}
                     onMouseEnter={() => highlightIndex(index)}
                     onPointerDown={(event) => {
+                      if (!isPrimaryButtonEvent(event)) {
+                        return;
+                      }
                       event.preventDefault();
                       handleSelectSuggestion(suggestion);
                     }}
                     onMouseDown={(event) => {
+                      if (!isPrimaryButtonEvent(event)) {
+                        return;
+                      }
                       event.preventDefault();
                       handleSelectSuggestion(suggestion);
                     }}
-                    onClick={() => handleSelectSuggestion(suggestion)}
+                    onClick={(event) => {
+                      if (!isPrimaryButtonEvent(event)) {
+                        return;
+                      }
+                      handleSelectSuggestion(suggestion);
+                    }}
                     className={`flex min-h-[44px] cursor-pointer items-center px-4 py-2.5 text-sm transition-colors ${
                       isActive ? "bg-surface-soft font-medium text-ink" : "bg-canvas text-ink"
                     }`}

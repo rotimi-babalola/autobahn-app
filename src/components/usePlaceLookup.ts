@@ -11,21 +11,36 @@ import type { GeocodeLanguage, PlaceSuggestion } from "@/modules/route-engine/ty
 
 export type DropdownState =
   | { readonly status: "idle" }
-  | { readonly status: "loading" }
-  | { readonly status: "empty" }
-  | { readonly status: "error" }
+  | {
+      readonly status: "loading";
+      readonly query: string;
+      readonly locale: GeocodeLanguage;
+    }
+  | {
+      readonly status: "empty";
+      readonly query: string;
+      readonly locale: GeocodeLanguage;
+    }
+  | {
+      readonly status: "error";
+      readonly query: string;
+      readonly locale: GeocodeLanguage;
+    }
   | {
       readonly status: "results";
+      readonly query: string;
+      readonly locale: GeocodeLanguage;
       readonly open: boolean;
       readonly suggestions: readonly PlaceSuggestion[];
       readonly activeIndex: number;
-      readonly resultsId: number;
     };
 
 export const IDLE_DROPDOWN_STATE: DropdownState = { status: "idle" };
 
 export interface UsePlaceLookupOptions {
+  readonly value: string;
   readonly locale: GeocodeLanguage;
+  readonly isSelectionMatched: boolean;
   readonly debounceMs?: number;
 }
 
@@ -36,24 +51,23 @@ export interface UsePlaceLookupResult {
   readonly closeDropdown: () => void;
   readonly highlightIndex: (index: number) => void;
   readonly moveHighlight: (direction: "next" | "prev") => void;
-  readonly consumeResults: (resultsId: number) => boolean;
 }
 
 export function usePlaceLookup({
+  value,
   locale,
+  isSelectionMatched,
   debounceMs = GEOCODE_DEBOUNCE_MS,
 }: UsePlaceLookupOptions): UsePlaceLookupResult {
   const [dropdown, setDropdown] = useState<DropdownState>(IDLE_DROPDOWN_STATE);
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const pendingTargetRef = useRef<{
+    readonly query: string;
+    readonly locale: GeocodeLanguage;
+  } | null>(null);
   const requestSeqRef = useRef(0);
-  const consumedResultsIdRef = useRef(-1);
-  const localeRef = useRef(locale);
-
-  useEffect(() => {
-    localeRef.current = locale;
-  }, [locale]);
 
   const cancelPendingLookup = useCallback(() => {
     if (debounceTimerRef.current !== null) {
@@ -64,8 +78,29 @@ export function usePlaceLookup({
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    pendingTargetRef.current = null;
     requestSeqRef.current += 1;
   }, []);
+
+  // Cancel stale timers/fetches and tidy state when value, locale, or selection changes externally.
+  useEffect(() => {
+    const target = pendingTargetRef.current;
+    const matchesPending = target !== null && target.query === value && target.locale === locale;
+
+    if (isSelectionMatched || !matchesPending) {
+      cancelPendingLookup();
+    }
+
+    setDropdown((prev) => {
+      if (prev.status === "idle") {
+        return prev;
+      }
+      if (isSelectionMatched || prev.query !== value || prev.locale !== locale) {
+        return IDLE_DROPDOWN_STATE;
+      }
+      return prev;
+    });
+  }, [value, locale, isSelectionMatched, cancelPendingLookup]);
 
   const resetLookup = useCallback(() => {
     cancelPendingLookup();
@@ -95,6 +130,7 @@ export function usePlaceLookup({
       }
 
       const scheduledSeq = requestSeqRef.current;
+      pendingTargetRef.current = { query: rawQuery, locale };
 
       debounceTimerRef.current = setTimeout(() => {
         debounceTimerRef.current = null;
@@ -106,24 +142,26 @@ export function usePlaceLookup({
         const controller = new AbortController();
         abortControllerRef.current = controller;
 
-        setDropdown({ status: "loading" });
+        setDropdown({ status: "loading", query: rawQuery, locale });
 
-        void fetchPlaceSuggestions(trimmed, localeRef.current, controller.signal)
+        void fetchPlaceSuggestions(trimmed, locale, controller.signal)
           .then((results) => {
             if (activeSeq !== requestSeqRef.current || controller.signal.aborted) {
               return;
             }
             abortControllerRef.current = null;
+            pendingTargetRef.current = null;
             if (results.length === 0) {
-              setDropdown({ status: "empty" });
+              setDropdown({ status: "empty", query: rawQuery, locale });
               return;
             }
             setDropdown({
               status: "results",
+              query: rawQuery,
+              locale,
               open: true,
               suggestions: results,
               activeIndex: -1,
-              resultsId: activeSeq,
             });
           })
           .catch(() => {
@@ -131,51 +169,61 @@ export function usePlaceLookup({
               return;
             }
             abortControllerRef.current = null;
-            setDropdown({ status: "error" });
+            pendingTargetRef.current = null;
+            setDropdown({ status: "error", query: rawQuery, locale });
           });
       }, debounceMs);
     },
-    [cancelPendingLookup, debounceMs],
+    [cancelPendingLookup, debounceMs, locale],
   );
 
-  const highlightIndex = useCallback((index: number) => {
-    setDropdown((prev) =>
-      prev.status === "results" && prev.open && prev.activeIndex !== index
-        ? { ...prev, activeIndex: index }
-        : prev,
-    );
-  }, []);
+  const highlightIndex = useCallback(
+    (index: number) => {
+      setDropdown((prev) =>
+        prev.status === "results" &&
+        prev.open &&
+        prev.query === value &&
+        prev.locale === locale &&
+        !isSelectionMatched &&
+        prev.activeIndex !== index
+          ? { ...prev, activeIndex: index }
+          : prev,
+      );
+    },
+    [value, locale, isSelectionMatched],
+  );
 
-  const moveHighlight = useCallback((direction: "next" | "prev") => {
-    setDropdown((prev) => {
-      if (prev.status !== "results" || prev.suggestions.length === 0) {
-        return prev;
-      }
-      const count = prev.suggestions.length;
-      if (!prev.open) {
-        return {
-          ...prev,
-          open: true,
-          activeIndex: direction === "next" ? 0 : count - 1,
-        };
-      }
-      const nextIndex =
-        direction === "next"
-          ? (prev.activeIndex + 1) % count
-          : prev.activeIndex <= 0
-            ? count - 1
-            : prev.activeIndex - 1;
-      return { ...prev, activeIndex: nextIndex };
-    });
-  }, []);
-
-  const consumeResults = useCallback((resultsId: number): boolean => {
-    if (consumedResultsIdRef.current === resultsId) {
-      return false;
-    }
-    consumedResultsIdRef.current = resultsId;
-    return true;
-  }, []);
+  const moveHighlight = useCallback(
+    (direction: "next" | "prev") => {
+      setDropdown((prev) => {
+        if (
+          prev.status !== "results" ||
+          prev.suggestions.length === 0 ||
+          prev.query !== value ||
+          prev.locale !== locale ||
+          isSelectionMatched
+        ) {
+          return prev;
+        }
+        const count = prev.suggestions.length;
+        if (!prev.open) {
+          return {
+            ...prev,
+            open: true,
+            activeIndex: direction === "next" ? 0 : count - 1,
+          };
+        }
+        const nextIndex =
+          direction === "next"
+            ? (prev.activeIndex + 1) % count
+            : prev.activeIndex <= 0
+              ? count - 1
+              : prev.activeIndex - 1;
+        return { ...prev, activeIndex: nextIndex };
+      });
+    },
+    [value, locale, isSelectionMatched],
+  );
 
   useEffect(() => {
     return () => {
@@ -183,13 +231,18 @@ export function usePlaceLookup({
     };
   }, [cancelPendingLookup]);
 
+  const activeDropdown: DropdownState =
+    isSelectionMatched ||
+    (dropdown.status !== "idle" && (dropdown.query !== value || dropdown.locale !== locale))
+      ? IDLE_DROPDOWN_STATE
+      : dropdown;
+
   return {
-    dropdown,
+    dropdown: activeDropdown,
     scheduleLookup,
     resetLookup,
     closeDropdown,
     highlightIndex,
     moveHighlight,
-    consumeResults,
   };
 }

@@ -59,6 +59,9 @@ describe("trip-api BFF boundary client", () => {
             { label: "Too East", point: { lat: 48.1, lon: 180.1 } },
             { label: "Too West", point: { lat: 48.1, lon: -180.1 } },
             { label: "Missing Point" },
+            { label: "Bad State", point: { lat: 48.1, lon: 11.5 }, state: "INVALID" },
+            { label: "Bad City", point: { lat: 48.1, lon: 11.5 }, city: 123 },
+            { label: "Bad Postcode", point: { lat: 48.1, lon: 11.5 }, postcode: 80331 },
             { label: "Boundary OK", point: { lat: -90, lon: 180 } },
             null,
           ]),
@@ -153,8 +156,24 @@ describe("trip-api BFF boundary client", () => {
   });
 
   describe("submitTripPlan & isTripPlanResponse", () => {
-    it("accepts a valid TripPlanResponse payload", async () => {
-      const validPlan = createSampleTripResponse();
+    it("accepts a valid TripPlanResponse payload including optional fields", async () => {
+      const validPlan = createSampleTripResponse({
+        route: {
+          ...createSampleTripResponse().route,
+          origin: MUNICH_SUGGESTION,
+          destination: {
+            label: "Hamburg",
+            city: "Hamburg",
+            postcode: "20095",
+            state: "HH",
+            point: { lat: 53.5511, lon: 9.9937 },
+          },
+        },
+        stops: {
+          ...createSampleTripResponse().stops,
+          routeAveragePriceEur: 1.729,
+        },
+      });
       vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(validPlan)));
 
       const result = await submitTripPlan(SAMPLE_REQUEST);
@@ -184,6 +203,17 @@ describe("trip-api BFF boundary client", () => {
         { ...valid, route: { ...valid.route, statesCrossed: ["XX"] } },
         { ...valid, route: { ...valid.route, geometry: [{ lat: 99, lon: 11 }] } },
         { ...valid, route: { ...valid.route, mode: "flight" } },
+        {
+          ...valid,
+          route: {
+            ...valid.route,
+            origin: { label: "Bad", point: { lat: 48, lon: 11 }, state: "ZZ" },
+          },
+        },
+        {
+          ...valid,
+          route: { ...valid.route, destination: { label: "", point: { lat: 53, lon: 10 } } },
+        },
         { ...valid, autobahn: { ...valid.autobahn, closures: null } },
         {
           ...valid,
@@ -193,6 +223,7 @@ describe("trip-api BFF boundary client", () => {
           },
         },
         { ...valid, stops: { ...valid.stops, vehicleType: "hydrogen" } },
+        { ...valid, stops: { ...valid.stops, routeAveragePriceEur: "1.75" } },
         { ...valid, degradedSources: [123] },
       ];
 

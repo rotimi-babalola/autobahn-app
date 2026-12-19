@@ -104,19 +104,20 @@ describe("PlaceAutocomplete combobox (#70)", () => {
     expect(calledUrl.pathname).toBe("/api/geocode");
     expect(calledUrl.searchParams.get("q")).toBe("Mün");
     expect(calledUrl.searchParams.get("lang")).toBe("en");
-    expect(originInput?.getAttribute("aria-expanded")).toBe("true");
+    expect(originInput?.getAttribute("aria-expanded")).toBe("false");
     expect(originInput?.getAttribute("aria-controls")).toBeNull();
     expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
     expect(harness.container.querySelector('[role="status"]')?.textContent).toContain(
       "Searching places in Germany…",
     );
 
-    // Resolve results -> listbox renders ONLY role="option" children
+    // Resolve results -> listbox renders ONLY role="option" children with aria-expanded="true"
     await act(async () => {
       pendingGeocode.resolve(jsonResponse([MUNICH_SUGGESTION, HAMBURG_SUGGESTION]));
       await Promise.resolve();
     });
 
+    expect(originInput?.getAttribute("aria-expanded")).toBe("true");
     const listboxId = originInput?.getAttribute("aria-controls");
     expect(listboxId).toBeTruthy();
     const listbox = harness.container.querySelector(`#${CSS.escape(listboxId!)}`);
@@ -152,6 +153,7 @@ describe("PlaceAutocomplete combobox (#70)", () => {
       await vi.advanceTimersByTimeAsync(300);
     });
     expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
+    expect(originInput?.getAttribute("aria-expanded")).toBe("false");
     expect(originInput?.getAttribute("aria-controls")).toBeNull();
     expect(harness.container.querySelector('[role="status"]')?.textContent).toContain(
       "No matching places found in Germany.",
@@ -165,6 +167,7 @@ describe("PlaceAutocomplete combobox (#70)", () => {
       await vi.advanceTimersByTimeAsync(300);
     });
     expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
+    expect(originInput?.getAttribute("aria-expanded")).toBe("false");
     expect(originInput?.getAttribute("aria-controls")).toBeNull();
     expect(harness.container.querySelector('[role="alert"]')?.textContent).toContain(
       "Place lookup failed. Try again shortly.",
@@ -527,6 +530,79 @@ describe("PlaceAutocomplete combobox (#70)", () => {
       );
     });
     expect(destinationInput.getAttribute("aria-expanded")).toBe("false");
+    expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it("invalidates cached suggestions on EN/DE locale switch and ignores secondary mouse clicks while preventing scrollbar blur", async () => {
+    vi.useFakeTimers();
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = new URL(getRequestUrl(input), "http://localhost");
+      if (url.pathname === "/api/geocode") {
+        return jsonResponse([MUNICH_SUGGESTION, HAMBURG_SUGGESTION]);
+      }
+      return jsonResponse([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    harness.render(<AppShell />);
+    const originInput = getInputByLabel(harness.container, "Origin")!;
+
+    act(() => {
+      originInput.focus();
+      setNativeInputValue(originInput, "Mün");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(originInput.getAttribute("aria-expanded")).toBe("true");
+
+    const listboxId = originInput.getAttribute("aria-controls")!;
+    const listbox = harness.container.querySelector<HTMLElement>(`#${CSS.escape(listboxId)}`)!;
+    const dropdownWrapper = listbox.parentElement!;
+    const firstOption = listbox.querySelector<HTMLElement>('[role="option"]')!;
+
+    // Primary mousedown on dropdown wrapper (scrollbar/container) prevents blur dismissal
+    const wrapperMouseDown = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    act(() => {
+      dropdownWrapper.dispatchEvent(wrapperMouseDown);
+    });
+    expect(wrapperMouseDown.defaultPrevented).toBe(true);
+    expect(originInput.getAttribute("aria-expanded")).toBe("true");
+
+    // Right-click (button: 2) and middle-click (button: 1) do NOT select an option
+    act(() => {
+      firstOption.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2 }),
+      );
+      firstOption.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 1 }),
+      );
+    });
+    expect(originInput.value).toBe("Mün");
+    expect(originInput.getAttribute("aria-expanded")).toBe("true");
+
+    // Switching language to DE clears cached EN suggestions so ArrowDown cannot reopen them
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    const deOriginInput = getInputByLabel(harness.container, "Start")!;
+    expect(deOriginInput.getAttribute("aria-expanded")).toBe("false");
+
+    act(() => {
+      deOriginInput.focus();
+      deOriginInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+      deOriginInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    });
+    expect(deOriginInput.getAttribute("aria-expanded")).toBe("false");
     expect(harness.container.querySelector('[role="listbox"]')).toBeNull();
   });
 });

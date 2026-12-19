@@ -1,4 +1,5 @@
-import type { BundeslandCode, RiskLevel, VehicleFuelType } from "@/lib/domain";
+import { isBundeslandCode } from "@/lib/bundesland";
+import { VEHICLE_FUEL_TYPES, type RiskLevel } from "@/lib/domain";
 import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { AutobahnFeedResult } from "@/modules/autobahn-feed/types";
 import type { FuelEvStopsResult } from "@/modules/fuel-ev-stops/types";
@@ -29,31 +30,7 @@ const RISK_LEVEL_MAP: Record<RiskLevel, true> = {
   high: true,
 };
 
-const VEHICLE_FUEL_TYPE_MAP: Record<VehicleFuelType, true> = {
-  e10: true,
-  e5: true,
-  diesel: true,
-  ev: true,
-};
-
-const BUNDESLAND_CODE_MAP: Record<BundeslandCode, true> = {
-  BW: true,
-  BY: true,
-  BE: true,
-  BB: true,
-  HB: true,
-  HH: true,
-  HE: true,
-  MV: true,
-  NI: true,
-  NW: true,
-  RP: true,
-  SL: true,
-  SN: true,
-  ST: true,
-  SH: true,
-  TH: true,
-};
+const VEHICLE_FUEL_TYPE_SET: ReadonlySet<string> = new Set(VEHICLE_FUEL_TYPES);
 
 export interface TripFormErrorMessages {
   readonly GEOCODE_EMPTY: string;
@@ -93,22 +70,6 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-function isApiErrorCode(value: unknown): value is ApiErrorCode {
-  return hasOwnKey(API_ERROR_CODE_MAP, value);
-}
-
-function isRiskLevel(value: unknown): value is RiskLevel {
-  return hasOwnKey(RISK_LEVEL_MAP, value);
-}
-
-function isVehicleFuelType(value: unknown): value is VehicleFuelType {
-  return hasOwnKey(VEHICLE_FUEL_TYPE_MAP, value);
-}
-
-function isBundeslandCode(value: unknown): value is BundeslandCode {
-  return hasOwnKey(BUNDESLAND_CODE_MAP, value);
-}
-
 function isGeoPoint(value: unknown): value is GeoPoint {
   return (
     isRecord(value) &&
@@ -125,6 +86,18 @@ function isValidPlaceSuggestion(value: unknown): value is PlaceSuggestion {
   if (typeof value.label !== "string" || value.label.trim().length === 0) {
     return false;
   }
+  if (value.city !== undefined && typeof value.city !== "string") {
+    return false;
+  }
+  if (value.postcode !== undefined && typeof value.postcode !== "string") {
+    return false;
+  }
+  if (
+    value.state !== undefined &&
+    (typeof value.state !== "string" || !isBundeslandCode(value.state))
+  ) {
+    return false;
+  }
   return isGeoPoint(value.point);
 }
 
@@ -134,6 +107,8 @@ function isRouteContext(value: unknown): value is RouteContext {
   }
   return (
     (value.mode === "trip" || value.mode === "corridor") &&
+    (value.origin === undefined || isValidPlaceSuggestion(value.origin)) &&
+    (value.destination === undefined || isValidPlaceSuggestion(value.destination)) &&
     typeof value.departureIso === "string" &&
     typeof value.distanceKm === "number" &&
     Number.isFinite(value.distanceKm) &&
@@ -144,7 +119,7 @@ function isRouteContext(value: unknown): value is RouteContext {
     isStringArray(value.autobahnIds) &&
     Array.isArray(value.waypoints) &&
     Array.isArray(value.statesCrossed) &&
-    value.statesCrossed.every(isBundeslandCode)
+    value.statesCrossed.every((item) => typeof item === "string" && isBundeslandCode(item))
   );
 }
 
@@ -173,7 +148,7 @@ function isTripIntelligenceResult(value: unknown): value is TripIntelligenceResu
     Array.isArray(value.alerts) &&
     Array.isArray(value.holidayAdvisories) &&
     isRecord(value.summary) &&
-    isRiskLevel(value.summary.overallRisk) &&
+    hasOwnKey(RISK_LEVEL_MAP, value.summary.overallRisk) &&
     isStringArray(value.summary.reasons) &&
     isStringArray(value.degradedSources)
   );
@@ -184,14 +159,23 @@ function isFuelEvStopsResult(value: unknown): value is FuelEvStopsResult {
     return false;
   }
   return (
-    isVehicleFuelType(value.vehicleType) &&
+    typeof value.vehicleType === "string" &&
+    VEHICLE_FUEL_TYPE_SET.has(value.vehicleType) &&
     typeof value.isDemoPrices === "boolean" &&
+    (value.routeAveragePriceEur === undefined ||
+      (typeof value.routeAveragePriceEur === "number" &&
+        Number.isFinite(value.routeAveragePriceEur))) &&
     Array.isArray(value.fuelStops) &&
     Array.isArray(value.evStops) &&
     isStringArray(value.degradedSources)
   );
 }
 
+/**
+ * Same-origin BFF envelope guard for `/api/trip` responses.
+ * Validates top-level sections, scalar/enum fields, coordinates, optional endpoint metadata,
+ * and array envelopes without deep per-element validation of large nested DTO arrays.
+ */
 export function isTripPlanResponse(value: unknown): value is TripPlanResponse {
   if (!isRecord(value)) {
     return false;
@@ -217,7 +201,7 @@ async function parseBffError(response: Response): Promise<BffApiError> {
   try {
     const raw: unknown = await response.json();
     if (isRecord(raw) && isRecord(raw.error)) {
-      const code = isApiErrorCode(raw.error.code) ? raw.error.code : undefined;
+      const code = hasOwnKey(API_ERROR_CODE_MAP, raw.error.code) ? raw.error.code : undefined;
       const rawMessage = raw.error.message;
       const message =
         typeof rawMessage === "string" && rawMessage.trim().length > 0
