@@ -12,6 +12,8 @@ import {
   translate,
   translateDegradedSource,
   translateTripReason,
+  translateWeatherCondition,
+  translateWeatherHazard,
   type AllParityChecksTrue,
   type AssertPlaceholderParity,
   type TranslationKey,
@@ -244,6 +246,21 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
 
     expect(translateDegradedSource("en", "unknown_feed")).toBe("unknown_feed");
     expect(translateDegradedSource("de", "A9:custom_service")).toBe("A9 (custom_service)");
+  });
+
+  it("translates weather conditions and hazards with prototype-safe fallbacks", () => {
+    expect(translateWeatherCondition("en", "sleet")).toBe("Sleet");
+    expect(translateWeatherCondition("de", "sleet")).toBe("Schneeregen");
+    expect(translateWeatherCondition("de", "  Rain ")).toBe("Regen");
+    expect(translateWeatherCondition("en", "unusual_squall")).toBe("unusual_squall");
+    expect(translateWeatherCondition("en", "   ")).toBe("--");
+    expect(translateWeatherCondition("en", "constructor")).toBe("constructor");
+    expect(translateWeatherCondition("de", "toString")).toBe("toString");
+
+    expect(translateWeatherHazard("en", "ice_risk")).toBe("Ice / snow risk");
+    expect(translateWeatherHazard("de", "ice_risk")).toBe("Glätte-/Eisgefahr");
+    expect(translateWeatherHazard("en", "unknown_hazard")).toBe("unknown_hazard");
+    expect(translateWeatherHazard("de", "constructor")).toBe("constructor");
   });
 
   it("enforces non-distributive compile-time placeholder parity so partial mismatches fail typecheck", () => {

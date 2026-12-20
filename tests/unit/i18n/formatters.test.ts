@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createFormatters,
+  formatCivilDateRange,
+  formatDateTime,
   formatDistanceKm,
   formatDurationMinutes,
   formatEtaTime,
@@ -114,7 +116,67 @@ describe("locale-aware tabular formatters (#25)", () => {
     expect(enFmt.windSpeedKmh(48)).toBe("48 km/h");
     expect(deFmt.visibility(2500)).toBe("2,5 km");
     expect(enFmt.etaTime("2026-07-15T12:30:00Z")).toBe("14:30");
+    expect(enFmt.dateTime("2026-04-15T20:00:00.000+0200")).toContain("20:00");
+    expect(deFmt.civilDateRange("2026-11-02", "2026-11-06")).toBe("02.11.2026 – 06.11.2026");
     expect(deFmt.number(2500)).toBe("2.500");
+  });
+
+  it("formats strict ISO-8601 date-times in Europe/Berlin and falls back verbatim for German DD.MM.YYYY, date-only, or invalid strings", () => {
+    // Die Autobahn GmbH compact timezone offset (+0200) -> 20:00 in Europe/Berlin
+    const enAutobahn = formatDateTime("en", "2026-04-15T20:00:00.000+0200");
+    const deAutobahn = formatDateTime("de", "2026-04-15T20:00:00.000+0200");
+    expect(enAutobahn).toContain("15");
+    expect(enAutobahn).toContain("20:00");
+    expect(deAutobahn).toContain("15");
+    expect(deAutobahn).toContain("20:00");
+
+    // UTC Z timestamp -> CET (UTC+1) in November
+    expect(formatDateTime("en", "2026-11-15T14:00:00Z")).toContain("15:00");
+    expect(formatDateTime("de", "2026-11-15T14:00:00Z")).toContain("15:00");
+
+    // Explicit timezone override
+    expect(formatDateTime("en", "2026-11-15T14:00:00Z", { timeZone: "UTC" })).toContain("14:00");
+
+    // Standard colon offset (+01:00) and minute-precision ISO
+    expect(formatDateTime("en", "2026-11-10T06:30+01:00")).toContain("06:30");
+
+    // Non-ISO German DD.MM.YYYY HH:mm MUST fall back verbatim (never misparsed as US MM.DD.YYYY)
+    expect(formatDateTime("en", "10.04.2026 07:00")).toBe("10.04.2026 07:00");
+    expect(formatDateTime("de", "10.04.2026 07:00")).toBe("10.04.2026 07:00");
+
+    // Date-only and timezone-less strings fall back verbatim instead of inventing local offsets
+    expect(formatDateTime("en", "2026-04-15")).toBe("2026-04-15");
+    expect(formatDateTime("de", "2026-04-15T20:00:00")).toBe("2026-04-15T20:00:00");
+
+    // Impossible calendar dates or invalid offsets fall back verbatim
+    expect(formatDateTime("en", "2026-02-30T10:00:00Z")).toBe("2026-02-30T10:00:00Z");
+    expect(formatDateTime("en", "2026-04-15T25:00:00Z")).toBe("2026-04-15T25:00:00Z");
+    expect(formatDateTime("en", "Approx. tonight")).toBe("Approx. tonight");
+
+    // Missing or blank inputs return null
+    expect(formatDateTime("en", undefined)).toBeNull();
+    expect(formatDateTime("en", "")).toBeNull();
+    expect(formatDateTime("de", "   ")).toBeNull();
+  });
+
+  it("formats civil date ranges cleanly across locales and edge cases", () => {
+    expect(formatCivilDateRange("de", "2026-11-02", "2026-11-06")).toBe("02.11.2026 – 06.11.2026");
+    expect(formatCivilDateRange("en", "2026-11-02", "2026-11-06")).toBe(
+      "Nov 02, 2026 – Nov 06, 2026",
+    );
+
+    // Identical start and end collapses to single date
+    expect(formatCivilDateRange("de", "2026-10-31", "2026-10-31")).toBe("31.10.2026");
+    expect(formatCivilDateRange("en", "2026-10-31", "2026-10-31")).toBe("Oct 31, 2026");
+
+    // Missing endDate or missing startDate never produces a dangling dash
+    expect(formatCivilDateRange("de", "2026-11-02", "")).toBe("02.11.2026");
+    expect(formatCivilDateRange("de", "", "2026-11-06")).toBe("06.11.2026");
+    expect(formatCivilDateRange("en", "   ", "2026-11-06")).toBe("Nov 06, 2026");
+    expect(formatCivilDateRange("en", "", "")).toBe("");
+
+    // Invalid calendar dates fall back verbatim
+    expect(formatCivilDateRange("de", "2026-02-30", "2026-03-02")).toBe("2026-02-30 – 02.03.2026");
   });
 
   it("normalizes -0, handles non-finite inputs uniformly, and promotes visibility rounding across 1000 m", () => {

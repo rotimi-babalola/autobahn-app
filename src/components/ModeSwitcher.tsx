@@ -2,6 +2,7 @@
 
 import { memo, useRef, type KeyboardEvent } from "react";
 import { useI18n } from "@/i18n/provider";
+import { getNextTabIndex } from "./tablist-navigation";
 
 export type PlanningMode = "trip" | "corridor";
 
@@ -53,30 +54,12 @@ export const ModeSwitcher = memo(function ModeSwitcher({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) {
+    const nextIndex = getNextTabIndex(event, currentIndex, tabs.length);
+    if (nextIndex === null) {
       return;
     }
-
-    switch (event.key) {
-      case "ArrowRight":
-        event.preventDefault();
-        activateByIndex((currentIndex + 1) % tabs.length);
-        break;
-      case "ArrowLeft":
-        event.preventDefault();
-        activateByIndex((currentIndex - 1 + tabs.length) % tabs.length);
-        break;
-      case "Home":
-        event.preventDefault();
-        activateByIndex(0);
-        break;
-      case "End":
-        event.preventDefault();
-        activateByIndex(tabs.length - 1);
-        break;
-      default:
-        break;
-    }
+    event.preventDefault();
+    activateByIndex(nextIndex);
   };
 
   return (
