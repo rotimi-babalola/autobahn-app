@@ -26,18 +26,20 @@ const RawAutobahnItemSchema = z.object({
   extent: z.unknown().optional(),
 });
 
+function createServiceEnvelopeSchema(
+  key: AutobahnServiceKey,
+): z.ZodType<readonly unknown[], z.ZodTypeDef, unknown> {
+  return z.object({ [key]: z.array(z.unknown()) }).transform((data) => data[key]);
+}
+
 const SERVICE_ENVELOPE_SCHEMAS: Readonly<
   Record<AutobahnServiceKey, z.ZodType<readonly unknown[], z.ZodTypeDef, unknown>>
 > = {
-  roadworks: z.object({ roadworks: z.array(z.unknown()) }).transform((d) => d.roadworks),
-  closure: z.object({ closure: z.array(z.unknown()) }).transform((d) => d.closure),
-  warning: z.object({ warning: z.array(z.unknown()) }).transform((d) => d.warning),
-  parking_lorry: z
-    .object({ parking_lorry: z.array(z.unknown()) })
-    .transform((d) => d.parking_lorry),
-  electric_charging_station: z
-    .object({ electric_charging_station: z.array(z.unknown()) })
-    .transform((d) => d.electric_charging_station),
+  roadworks: createServiceEnvelopeSchema("roadworks"),
+  closure: createServiceEnvelopeSchema("closure"),
+  warning: createServiceEnvelopeSchema("warning"),
+  parking_lorry: createServiceEnvelopeSchema("parking_lorry"),
+  electric_charging_station: createServiceEnvelopeSchema("electric_charging_station"),
 };
 
 function parseStrictFiniteNumber(raw: number | string): number | undefined {

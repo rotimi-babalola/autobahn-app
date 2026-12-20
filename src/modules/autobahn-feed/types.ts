@@ -17,6 +17,16 @@ export interface AutobahnItem {
   distanceToRouteKm?: number;
 }
 
+export const AUTOBAHN_FEED_BUCKET_KEYS = [
+  "roadworks",
+  "closures",
+  "warnings",
+  "parking",
+  "evStations",
+] as const;
+
+export type AutobahnFeedBucketKey = (typeof AUTOBAHN_FEED_BUCKET_KEYS)[number];
+
 export interface AutobahnFeedResult {
   roadsQueried: string[];
   roadworks: AutobahnItem[];
@@ -25,6 +35,21 @@ export interface AutobahnFeedResult {
   parking: AutobahnItem[];
   evStations: AutobahnItem[];
   degradedSources: string[];
+}
+
+export function createEmptyAutobahnFeed(
+  overrides: Partial<AutobahnFeedResult> = {},
+): AutobahnFeedResult {
+  return {
+    roadsQueried: [],
+    roadworks: [],
+    closures: [],
+    warnings: [],
+    parking: [],
+    evStations: [],
+    degradedSources: [],
+    ...overrides,
+  };
 }
 
 export interface GetAutobahnFeedOptions {

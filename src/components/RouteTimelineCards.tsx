@@ -100,18 +100,16 @@ type BadgeDataAttrs = Readonly<Record<`data-${string}`, string>>;
 function StatusBadge({
   style,
   children,
-  className = "",
   dataAttrs,
 }: {
   readonly style: SemanticBadgeStyle;
   readonly children: ReactNode;
-  readonly className?: string;
   readonly dataAttrs?: BadgeDataAttrs;
 }) {
   return (
     <span
       {...dataAttrs}
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-xs font-medium ${style.badge} ${className}`.trim()}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-xs font-medium ${style.badge}`}
     >
       <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} />
       <span className="min-w-0 break-words">{children}</span>

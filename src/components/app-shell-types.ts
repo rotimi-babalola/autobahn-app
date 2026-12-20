@@ -17,6 +17,3 @@ export interface AppShellSlotProps {
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }
-
-export type AppShellResultsSlotProps = AppShellSlotProps;
-export type AppShellMapSlotProps = AppShellSlotProps;

@@ -1,6 +1,10 @@
 import "server-only";
 import type { VehicleFuelType } from "@/lib/domain";
-import { getAutobahnFeed, type AutobahnFeedResult } from "@/modules/autobahn-feed";
+import {
+  createEmptyAutobahnFeed,
+  getAutobahnFeed,
+  type AutobahnFeedResult,
+} from "@/modules/autobahn-feed";
 import {
   findCombustionFuelStops,
   findEvRouteStops,
@@ -57,15 +61,11 @@ export async function assembleTripPlan(
   const [autobahn, rawIntelligence, combustionStops] = await Promise.all([
     withFallback(
       () => getAutobahnFeed(route),
-      (): AutobahnFeedResult => ({
-        roadsQueried: [...route.autobahnIds],
-        roadworks: [],
-        closures: [],
-        warnings: [],
-        parking: [],
-        evStations: [],
-        degradedSources: ["autobahn"],
-      }),
+      (): AutobahnFeedResult =>
+        createEmptyAutobahnFeed({
+          roadsQueried: [...route.autobahnIds],
+          degradedSources: ["autobahn"],
+        }),
     ),
     withFallback<RawTripIntelligence>(
       () => getTripIntelligence(route),

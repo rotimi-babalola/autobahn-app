@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppShell,
   type AppShellController,
-  type AppShellMapSlotProps,
-  type AppShellResultsSlotProps,
+  type AppShellSlotProps,
   type MapFocusTarget,
 } from "@/components/AppShell";
 import type { RiskLevel, TripReasonKey } from "@/lib/domain";
@@ -43,8 +42,8 @@ const SAMPLE_FOCUS_TARGET: MapFocusTarget = {
 function createCoordinationProbe() {
   const counts = { results: 0, map: 0 };
   const observed: {
-    resultsSlot: AppShellResultsSlotProps | null;
-    mapSlot: AppShellMapSlotProps | null;
+    resultsSlot: AppShellSlotProps | null;
+    mapSlot: AppShellSlotProps | null;
   } = {
     resultsSlot: null,
     mapSlot: null,
@@ -98,7 +97,7 @@ function createCoordinationProbe() {
     </div>
   );
 
-  const renderResults = (props: AppShellResultsSlotProps) => {
+  const renderResults = (props: AppShellSlotProps) => {
     counts.results += 1;
     observed.resultsSlot = props;
     return (
@@ -117,7 +116,7 @@ function createCoordinationProbe() {
     );
   };
 
-  const renderMap = (props: AppShellMapSlotProps) => {
+  const renderMap = (props: AppShellSlotProps) => {
     counts.map += 1;
     observed.mapSlot = props;
     return (

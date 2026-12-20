@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AutobahnFeedResult } from "@/modules/autobahn-feed";
+import { createEmptyAutobahnFeed, type AutobahnFeedResult } from "@/modules/autobahn-feed";
 import type { FuelEvStopsResult } from "@/modules/fuel-ev-stops";
 import type { RouteContext } from "@/modules/route-engine";
 import type { TripIntelligenceResult } from "@/modules/trip-intelligence";
@@ -63,16 +63,7 @@ function createSampleRoute(overrides?: Partial<RouteContext>): RouteContext {
 }
 
 function createHealthyAutobahnFeed(overrides?: Partial<AutobahnFeedResult>): AutobahnFeedResult {
-  return {
-    roadsQueried: ["A3"],
-    roadworks: [],
-    closures: [],
-    warnings: [],
-    parking: [],
-    evStations: [],
-    degradedSources: [],
-    ...overrides,
-  };
+  return createEmptyAutobahnFeed({ roadsQueried: ["A3"], ...overrides });
 }
 
 function createHealthyIntelligence(

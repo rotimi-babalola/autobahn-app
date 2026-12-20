@@ -27,13 +27,7 @@ import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
 import { FallbackMapSurface, FallbackResultsSurface } from "./AppShellFallbacks";
-import {
-  type AppShellMapSlotProps,
-  type AppShellResultsSlotProps,
-  type AppShellSlotProps,
-  type MapFocusKind,
-  type MapFocusTarget,
-} from "./app-shell-types";
+import { type AppShellSlotProps, type MapFocusKind, type MapFocusTarget } from "./app-shell-types";
 import { CorridorPicker } from "./CorridorPicker";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
 import { SavedTripsBar } from "./SavedTripsBar";
@@ -48,8 +42,6 @@ import {
 } from "./usePlanRequest";
 
 export type {
-  AppShellMapSlotProps,
-  AppShellResultsSlotProps,
   AppShellSlotProps,
   AutobahnCatalogState,
   MapFocusKind,
@@ -105,8 +97,8 @@ export interface AppShellProps {
   readonly renderTripPanel?: (controller: AppShellController) => ReactNode;
   readonly renderCorridorPanel?: (controller: AppShellController) => ReactNode;
   readonly renderSavedTripsBar?: (controller: AppShellController) => ReactNode;
-  readonly renderResults?: (props: AppShellResultsSlotProps) => ReactNode;
-  readonly renderMap?: (props: AppShellMapSlotProps) => ReactNode;
+  readonly renderResults?: (props: AppShellSlotProps) => ReactNode;
+  readonly renderMap?: (props: AppShellSlotProps) => ReactNode;
   readonly initialMode?: PlanningMode;
   readonly initialVehicleType?: VehicleFuelType;
   readonly initialRequestState?: PlanRequestState;
@@ -339,8 +331,8 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   );
 });
 
-interface ResultsSlotBoundaryProps extends AppShellResultsSlotProps {
-  readonly renderResults?: (props: AppShellResultsSlotProps) => ReactNode;
+interface ResultsSlotBoundaryProps extends AppShellSlotProps {
+  readonly renderResults?: (props: AppShellSlotProps) => ReactNode;
 }
 
 const ResultsSlotBoundary = memo(function ResultsSlotBoundary({
@@ -364,8 +356,8 @@ const ResultsSlotBoundary = memo(function ResultsSlotBoundary({
   return <FallbackResultsSurface requestState={requestState} />;
 });
 
-interface MapSlotBoundaryProps extends AppShellMapSlotProps {
-  readonly renderMap?: (props: AppShellMapSlotProps) => ReactNode;
+interface MapSlotBoundaryProps extends AppShellSlotProps {
+  readonly renderMap?: (props: AppShellSlotProps) => ReactNode;
 }
 
 const MapSlotBoundary = memo(function MapSlotBoundary({
@@ -382,35 +374,31 @@ const MapSlotBoundary = memo(function MapSlotBoundary({
 
 type ReadyPlanRequestState = Extract<PlanRequestState, { readonly status: "ready" }>;
 
-interface PlanCoordinationState {
-  readonly readyState: ReadyPlanRequestState | null;
-  readonly focusedItem: MapFocusTarget | null;
+interface FocusedItemEntry {
+  readonly readyState: ReadyPlanRequestState;
+  readonly target: MapFocusTarget;
 }
 
-function usePlanCoordination(requestState: PlanRequestState) {
+function useFocusedMapItem(requestState: PlanRequestState) {
   const readyState = requestState.status === "ready" ? requestState : null;
-  const [coordination, setCoordination] = useState<PlanCoordinationState>(() => ({
-    readyState,
-    focusedItem: null,
-  }));
+  const [entry, setEntry] = useState<FocusedItemEntry | null>(null);
 
-  if (coordination.readyState !== readyState) {
-    setCoordination({
-      readyState,
-      focusedItem: null,
-    });
-  }
+  const focusedItem = entry !== null && entry.readyState === readyState ? entry.target : null;
 
-  const focusedItem = coordination.readyState === readyState ? coordination.focusedItem : null;
-
-  const handleFocusItem = useCallback((target: MapFocusTarget | null) => {
-    setCoordination((prev) => {
-      if (prev.focusedItem === target || (target !== null && prev.readyState === null)) {
-        return prev;
-      }
-      return { ...prev, focusedItem: target };
-    });
-  }, []);
+  const handleFocusItem = useCallback(
+    (target: MapFocusTarget | null) => {
+      setEntry((prev) => {
+        if (target === null || readyState === null) {
+          return prev === null ? prev : null;
+        }
+        if (prev !== null && prev.readyState === readyState && prev.target === target) {
+          return prev;
+        }
+        return { readyState, target };
+      });
+    },
+    [readyState],
+  );
 
   return {
     focusedItem,
@@ -437,7 +425,7 @@ export function AppShell({
     defaultErrorMessage: t("tripForm.errors.generic"),
   });
 
-  const { focusedItem, handleFocusItem } = usePlanCoordination(requestState);
+  const { focusedItem, handleFocusItem } = useFocusedMapItem(requestState);
 
   const isSheetExpanded = mobileView === "list";
 

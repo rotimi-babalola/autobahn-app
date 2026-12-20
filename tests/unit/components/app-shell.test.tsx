@@ -2,11 +2,7 @@
 import { act, useEffect } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  AppShell,
-  type AppShellMapSlotProps,
-  type AppShellResultsSlotProps,
-} from "@/components/AppShell";
+import { AppShell, type AppShellSlotProps } from "@/components/AppShell";
 import { LOCALE_STORAGE_KEY } from "@/i18n";
 import { I18nProvider } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
@@ -773,7 +769,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     let resultsRenderCount = 0;
     let mapRenderCount = 0;
 
-    const renderResults = ({ requestState }: AppShellResultsSlotProps) => {
+    const renderResults = ({ requestState }: AppShellSlotProps) => {
       resultsRenderCount += 1;
       const summary =
         requestState.status === "ready"
@@ -786,7 +782,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
       return <div data-testid="custom-results">{summary}</div>;
     };
 
-    const renderMap = ({ requestState }: AppShellMapSlotProps) => {
+    const renderMap = ({ requestState }: AppShellSlotProps) => {
       mapRenderCount += 1;
       const summary =
         requestState.status === "ready"

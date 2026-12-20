@@ -1,4 +1,8 @@
-import type { AutobahnFeedResult, AutobahnItem } from "@/modules/autobahn-feed";
+import {
+  createEmptyAutobahnFeed,
+  type AutobahnFeedResult,
+  type AutobahnItem,
+} from "@/modules/autobahn-feed";
 import type { RouteContext } from "@/modules/route-engine";
 
 export const DEMO_TANKERKOENIG_KEY = "00000000-0000-0000-0000-000000000002";
@@ -80,15 +84,7 @@ export function createCorridorRoute(overrides?: Partial<RouteContext>): RouteCon
 }
 
 export function createAutobahnFeed(evStations: AutobahnItem[] = []): AutobahnFeedResult {
-  return {
-    roadsQueried: ["A3"],
-    roadworks: [],
-    closures: [],
-    warnings: [],
-    parking: [],
-    evStations,
-    degradedSources: [],
-  };
+  return createEmptyAutobahnFeed({ roadsQueried: ["A3"], evStations });
 }
 
 export function createEvStation(overrides: Partial<AutobahnItem> & { id: string }): AutobahnItem {

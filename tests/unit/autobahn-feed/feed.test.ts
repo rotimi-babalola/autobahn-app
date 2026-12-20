@@ -643,6 +643,7 @@ describe("autobahn-feed", () => {
       let closureAttempts = 0;
       let parkingAttempts = 0;
       let evAttempts = 0;
+      let a5WarningAttempts = 0;
 
       const fetchMock = vi.fn<typeof fetch>((input, init) => {
         const url = getRequestUrl(input);
@@ -685,17 +686,36 @@ describe("autobahn-feed", () => {
           return Promise.resolve(jsonResponse(a3RoadworksFixture));
         }
 
+        if (url.endsWith("/A5/services/warning")) {
+          a5WarningAttempts += 1;
+          if (a5WarningAttempts === 1) {
+            return Promise.resolve(
+              new Response("{invalid json", {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }
+          return Promise.resolve(emptyServiceResponse(url));
+        }
+
+        if (url.includes("/A5/services/")) {
+          return Promise.resolve(emptyServiceResponse(url));
+        }
+
         return Promise.resolve(new Response("Not Found", { status: 404 }));
       });
       vi.stubGlobal("fetch", fetchMock);
 
-      // First call: 4 services fail (HTTP 500, 8s timeout, invalid envelope, network error), 1 succeeds
-      const firstPromise = getAutobahnFeed(createA3CorridorRoute());
+      const route = createA3CorridorRoute({ autobahnIds: ["A3", "A5"] });
+
+      // First call: 5 services fail (HTTP 500, 8s timeout, malformed JSON, invalid envelope, network error), 5 succeed
+      const firstPromise = getAutobahnFeed(route);
       await vi.advanceTimersByTimeAsync(DEFAULT_HTTP_TIMEOUT_MS);
       const firstResult = await firstPromise;
 
       expect(vi.getTimerCount()).toBe(0);
-      expect(firstResult.roadsQueried).toEqual(["A3"]);
+      expect(firstResult.roadsQueried).toEqual(["A3", "A5"]);
       expect(firstResult.roadworks).toHaveLength(4);
       expect(firstResult.closures).toEqual([]);
       expect(firstResult.warnings).toEqual([]);
@@ -706,18 +726,19 @@ describe("autobahn-feed", () => {
         "A3:warning",
         "A3:parking_lorry",
         "A3:electric_charging_station",
+        "A5:warning",
       ]);
 
-      // Immediate retry: healthy service stays cached, previously failed services retry and recover
-      const retryResult = await getAutobahnFeed(createA3CorridorRoute());
+      // Immediate retry: healthy services stay cached, previously failed services retry and recover
+      const retryResult = await getAutobahnFeed(route);
       expect(retryResult.degradedSources).toEqual([]);
       expect(retryResult.closures).toHaveLength(2);
       expect(retryResult.warnings).toHaveLength(1);
       expect(retryResult.parking).toHaveLength(1);
       expect(retryResult.roadworks).toHaveLength(4);
       expect(retryResult.evStations).toHaveLength(4);
-      // 5 calls initially + 4 retried failed endpoints (roadworks served from cache)
-      expect(fetchMock).toHaveBeenCalledTimes(9);
+      // 10 calls initially + 5 retried failed endpoints (5 healthy endpoints served from cache)
+      expect(fetchMock).toHaveBeenCalledTimes(15);
     });
 
     it("handles fallback titles, mixed description types, and corridor-mode multi-road deduplication", async () => {

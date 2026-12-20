@@ -36,7 +36,7 @@ Deliver a fast, responsive, bilingual (`EN`/`DE`) Next.js App Router PWA that co
 ## Non-Functional Targets & Success Criteria
 - Initial page shell loads in < 1.5s locally; `/api/trip` returns within 3s on warm cache (and degrades gracefully if any single upstream exceeds 8s timeout).
 - Zero console errors and zero hydration mismatches on desktop (1440px) and mobile (390px) viewports.
-- Accessible keyboard navigation and focus states on all forms, layer toggles, and modals; sufficient WCAG AA contrast.
+- Accessible keyboard navigation and focus states on all forms and layer toggles; sufficient WCAG AA contrast.
 - Playwright E2E suite passes for:
   1. Planning an A→B trip and verifying summary banner, map route, roadworks list, and fuel stop cards render.
   2. Switching to Corridor Mode (`A3`) and inspecting live corridor conditions.
