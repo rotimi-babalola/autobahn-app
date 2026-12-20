@@ -12,11 +12,10 @@ import {
   createOfficialAlert,
   createRoadEvent,
   createWeatherSegment,
-  createWebcamItem,
   getTimelineTabs,
 } from "./timeline-test-fixtures";
 
-describe("Route Events Timeline — Road Events, Alerts, Holidays, Weather, and Webcams Cards (#81)", () => {
+describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather Cards (#81)", () => {
   const harness = createComponentTestHarness();
 
   beforeEach(() => {
@@ -87,7 +86,6 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, Weather, and 
             point: { lat: 50.11, lon: 9.61 },
           }),
         ],
-        webcams: [],
         parking: [],
         evStations: [],
         degradedSources: [],
@@ -586,120 +584,5 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, Weather, and 
     expect(seg1.textContent).toContain("5,2 mm");
     expect(seg1.textContent).toContain("Glätte-/Eisgefahr");
     expect(seg2.textContent).toContain("12,4 km");
-  });
-
-  it("renders Live Webcams cards with webcam-blue road tag, whitespace-title fallback, map-focus sync, and >=44px preview button that opens the shell-level Webcam Preview Modal and restores focus on close", () => {
-    const probe = createMapFocusProbe("timeline-map-probe");
-    const webcam1 = createWebcamItem({
-      id: "cam-a3-1",
-      roadId: "A3",
-      title: "A3 Aschaffenburg West",
-      subtitle: "Richtung Würzburg",
-      distanceToRouteKm: 0.3,
-      point: { lat: 49.973, lon: 9.104 },
-      imageUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.jpg",
-    });
-    const webcam2 = createWebcamItem({
-      id: "cam-a9-2",
-      roadId: "A9",
-      title: "   ",
-      subtitle: undefined,
-      distanceToRouteKm: undefined,
-      point: { lat: 48.43, lon: 11.59 },
-      imageUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a9-2.jpg",
-    });
-
-    const plan = createSampleTripResponse({
-      autobahn: {
-        roadsQueried: ["A3", "A9"],
-        closures: [],
-        warnings: [],
-        roadworks: [],
-        webcams: [webcam1, webcam2],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-    });
-
-    harness.render(
-      <AppShell initialRequestState={{ status: "ready", plan }} renderMap={probe.renderMap} />,
-    );
-
-    // Webcams tab auto-selected when only webcams are present
-    const webcamCards = Array.from(
-      harness.container.querySelectorAll<HTMLElement>('[data-timeline-card="webcam"]'),
-    );
-    expect(webcamCards).toHaveLength(2);
-
-    const camCard1 = webcamCards[0]!;
-    const roadTag = camCard1.querySelector<HTMLElement>('[data-webcam-road-tag="A3"]');
-    expect(roadTag?.textContent?.trim()).toBe("A3");
-    expect(roadTag?.className).toContain("bg-status-webcam-bg");
-    expect(roadTag?.className).toContain("text-status-webcam-text");
-    expect(camCard1.textContent).toContain("A3 Aschaffenburg West");
-    expect(camCard1.textContent).toContain("Richtung Würzburg");
-    expect(camCard1.textContent).toContain("0.3 km from route");
-
-    // Card 2: whitespace-only title falls back to localized dialogLabel, optional subtitle & distance omitted
-    const camCard2 = webcamCards[1]!;
-    expect(camCard2.querySelector("h3")?.textContent?.trim()).toBe("Live Autobahn webcam preview");
-    expect(
-      camCard2.querySelector<HTMLButtonElement>(
-        'button[aria-label="Preview webcam: Live Autobahn webcam preview"]',
-      ),
-    ).not.toBeNull();
-    expect(camCard2.textContent).not.toContain("from route");
-
-    // Map-focus sync emits kind: "webcam"
-    const focusBtn = camCard1.querySelector<HTMLButtonElement>(
-      'button[aria-label="Show on map: A3 Aschaffenburg West"]',
-    );
-    expect(focusBtn).not.toBeNull();
-    expect(focusBtn?.className).toContain("min-h-[44px]");
-
-    act(() => {
-      focusBtn?.click();
-    });
-    expect(probe.observed.mapSlot?.focusedItem).toEqual({
-      kind: "webcam",
-      id: "cam-a3-1",
-      point: { lat: 49.973, lon: 9.104 },
-    });
-    expect(focusBtn?.getAttribute("aria-pressed")).toBe("true");
-    expect(camCard1.getAttribute("data-focused")).toBe("true");
-
-    // Preview trigger button (>= 44px, 999px pill, accessible name referencing camera title)
-    const previewBtn = camCard1.querySelector<HTMLButtonElement>(
-      'button[aria-label="Preview webcam: A3 Aschaffenburg West"]',
-    );
-    expect(previewBtn).not.toBeNull();
-    expect(previewBtn?.className).toContain("min-h-[44px]");
-    expect(previewBtn?.className).toContain("rounded-pill");
-    expect(focusBtn?.contains(previewBtn!)).toBe(false);
-    expect(previewBtn?.contains(focusBtn!)).toBe(false);
-
-    // Launch shell-level Webcam Preview Modal from the Webcams tab
-    act(() => {
-      previewBtn?.focus();
-      previewBtn?.click();
-    });
-
-    const dialog = harness.container.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog?.getAttribute("aria-modal")).toBe("true");
-    expect(dialog?.textContent).toContain("A3 Aschaffenburg West");
-    expect(dialog?.querySelector("img")?.getAttribute("src")).toBe(
-      "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.jpg",
-    );
-
-    // Dismissing via Escape restores keyboard focus directly back to the triggering timeline button
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(previewBtn);
   });
 });

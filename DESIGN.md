@@ -643,7 +643,7 @@ The pill `button-primary` renders at ~44 px tall (10 px vertical padding + 24 px
 > This section adapts the upstream Uber design system above (`getdesign.md` / `VoltAgent/awesome-design-md`) to the interactive map, bilingual (`EN`/`DE`), and real-time alert requirements defined in [CAPABILITY-MAP.md](./CAPABILITY-MAP.md) and [SPEC-web-app.md](./SPEC-web-app.md).
 
 ### 1. Core Rule — Monochrome Chrome, Chromatic Signals Only
-- **Strict Uber monochrome for all UI chrome:** The top bar, desktop left panel, mobile bottom sheet, primary CTAs, `EN`/`DE` language switcher, `Trip Planner` / `Corridor Explorer` mode switcher, `E10` / `E5` / `Diesel` / `EV` vehicle selectors, autocomplete fields, saved-trip cards, webcam modal frame, and the `isDemoPrices` pill badge must use **only** Uber's monochrome tokens (`#000000`, `#ffffff`, `#f3f3f3`, `#efefef`, `#e2e2e2`, `#5e5e5e`, `#4b4b4b`, `#afafaf`, `#282828`).
+- **Strict Uber monochrome for all UI chrome:** The top bar, desktop left panel, mobile bottom sheet, primary CTAs, `EN`/`DE` language switcher, `Trip Planner` / `Corridor Explorer` mode switcher, `E10` / `E5` / `Diesel` / `EV` vehicle selectors, autocomplete fields, saved-trip cards, and the `isDemoPrices` pill badge must use **only** Uber's monochrome tokens (`#000000`, `#ffffff`, `#f3f3f3`, `#efefef`, `#e2e2e2`, `#5e5e5e`, `#4b4b4b`, `#afafaf`, `#282828`).
 - **Color is reserved exclusively for real-time data semantics:** Chromatic hues appear only on MapLibre markers, route highlights, the *Go / Caution / Expect Delays* (*Freie Fahrt / Vorsicht / Verzögerungen erwarten*) risk banner, weather/NINA severity pills, and fuel-savings deltas—never on decorative chrome or generic buttons.
 
 ### 2. Web-Safe Open Font Fallback (`next/font/google`)
@@ -661,7 +661,6 @@ Aligned with Uber Base status hues and [SPEC-web-app.md](./SPEC-web-app.md) laye
 | **Closures & High Risk** (*Expect Delays / Verzögerungen erwarten*) | `#e11900` | `#ffefed` | `#ab1300` | Full closures, extreme NINA/DWD alerts, high overall risk |
 | **Traffic Warnings** | `#e05a00` | `#fff3eb` | `#9a3b00` | Live traffic warnings, weather hazard callouts |
 | **Roadworks & Moderate Risk** (*Caution / Vorsicht*) | `#f59e0b` (`#000000` pin icon) | `#fffbeb` | `#92400e` | Active *Baustellen*, moderate *Reisewelle* holiday risk (WCAG AA safe text) |
-| **Webcams** | `#276ef1` | `#eef3fe` | `#174291` | Autobahn live webcam pins & modal metadata tag |
 | **Fuel / EV Stops, Savings & Low Risk** (*Go / Freie Fahrt*) | `#05944f` | `#e6f2ed` | `#035830` | Recommended stations, `savingsVsRouteAvgCents` badges, EV hubs, low risk |
 | **Demo Prices Badge** (`isDemoPrices === true`) | `#e2e2e2` border | `#efefef` | `#000000` label / `#5e5e5e` helper | Non-intrusive `999px` pill so demo pricing never mimics a traffic alert |
 
@@ -673,7 +672,7 @@ Aligned with Uber Base status hues and [SPEC-web-app.md](./SPEC-web-app.md) laye
   - Active pill / primary CTA: `#000000` background, `#ffffff` text, weight `500`, min-height `44px` on touch targets.
   - Inactive chip (vehicle types, route presets, saved trips): `#efefef` (`canvas-soft`) background, `#000000` text, `#e2e2e2` hover/pressed fill.
   - Floating MapLibre layer toggles: `#ffffff` background, `1px solid #e2e2e2`, `0 2px 8px rgba(0, 0, 0, 0.12)` shadow when inactive; polarity-flipped `#000000` background / `#ffffff` text when active.
-- **Cards & Webcam Modal:** `16px` radius (`rounded.xl`). Flat `#ffffff` cards with `1px solid #e2e2e2` dividers inside the sidebar; Level 2 drop shadow (`0 4px 16px rgba(0, 0, 0, 0.16)`) reserved for floating overlays and the webcam preview modal.
+- **Cards & Overlays:** `16px` radius (`rounded.xl`). Flat `#ffffff` cards with `1px solid #e2e2e2` dividers inside the sidebar; Level 2 drop shadow (`0 4px 16px rgba(0, 0, 0, 0.16)`) reserved for floating overlays.
 
 ### 5. Tailwind CSS v4 `@theme` Token Reference (`src/app/globals.css`)
 ```css
@@ -704,10 +703,6 @@ Aligned with Uber Base status hues and [SPEC-web-app.md](./SPEC-web-app.md) laye
   --color-status-roadwork: #f59e0b;
   --color-status-roadwork-bg: #fffbeb;
   --color-status-roadwork-text: #92400e;
-
-  --color-status-webcam: #276ef1;
-  --color-status-webcam-bg: #eef3fe;
-  --color-status-webcam-text: #174291;
 
   --color-status-go: #05944f;
   --color-status-go-bg: #e6f2ed;

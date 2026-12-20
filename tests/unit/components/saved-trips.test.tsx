@@ -68,7 +68,6 @@ function createSampleCorridorResponse(
       roadworks: [],
       closures: [],
       warnings: [],
-      webcams: [],
       parking: [],
       evStations: [],
       degradedSources: [],

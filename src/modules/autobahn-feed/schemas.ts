@@ -24,25 +24,22 @@ const RawAutobahnItemSchema = z.object({
   isBlocked: z.unknown().optional(),
   startTimestamp: z.unknown().optional(),
   extent: z.unknown().optional(),
-  imageurl: z.unknown().optional(),
-  imageUrl: z.unknown().optional(),
-  linkurl: z.unknown().optional(),
-  streamUrl: z.unknown().optional(),
 });
+
+function createServiceEnvelopeSchema(
+  key: AutobahnServiceKey,
+): z.ZodType<readonly unknown[], z.ZodTypeDef, unknown> {
+  return z.object({ [key]: z.array(z.unknown()) }).transform((data) => data[key]);
+}
 
 const SERVICE_ENVELOPE_SCHEMAS: Readonly<
   Record<AutobahnServiceKey, z.ZodType<readonly unknown[], z.ZodTypeDef, unknown>>
 > = {
-  roadworks: z.object({ roadworks: z.array(z.unknown()) }).transform((d) => d.roadworks),
-  closure: z.object({ closure: z.array(z.unknown()) }).transform((d) => d.closure),
-  warning: z.object({ warning: z.array(z.unknown()) }).transform((d) => d.warning),
-  webcam: z.object({ webcam: z.array(z.unknown()) }).transform((d) => d.webcam),
-  parking_lorry: z
-    .object({ parking_lorry: z.array(z.unknown()) })
-    .transform((d) => d.parking_lorry),
-  electric_charging_station: z
-    .object({ electric_charging_station: z.array(z.unknown()) })
-    .transform((d) => d.electric_charging_station),
+  roadworks: createServiceEnvelopeSchema("roadworks"),
+  closure: createServiceEnvelopeSchema("closure"),
+  warning: createServiceEnvelopeSchema("warning"),
+  parking_lorry: createServiceEnvelopeSchema("parking_lorry"),
+  electric_charging_station: createServiceEnvelopeSchema("electric_charging_station"),
 };
 
 function parseStrictFiniteNumber(raw: number | string): number | undefined {
@@ -76,26 +73,6 @@ function normalizeOptionalString(raw: unknown): string | undefined {
   }
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function normalizeHttpUrl(raw: unknown): string | undefined {
-  const candidate = normalizeOptionalString(raw);
-  if (candidate === undefined) {
-    return undefined;
-  }
-  try {
-    const parsed = new URL(candidate);
-    if (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      parsed.username === "" &&
-      parsed.password === ""
-    ) {
-      return parsed.toString();
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
 }
 
 function normalizeIsBlocked(raw: unknown): boolean {
@@ -195,17 +172,6 @@ function normalizeAutobahnItem(
   const extent = normalizeOptionalString(data.extent);
   if (extent !== undefined) {
     item.extent = extent;
-  }
-
-  if (kind === "webcam") {
-    const imageUrl = normalizeHttpUrl(data.imageurl) ?? normalizeHttpUrl(data.imageUrl);
-    if (imageUrl !== undefined) {
-      item.imageUrl = imageUrl;
-    }
-    const streamUrl = normalizeHttpUrl(data.linkurl) ?? normalizeHttpUrl(data.streamUrl);
-    if (streamUrl !== undefined) {
-      item.streamUrl = streamUrl;
-    }
   }
 
   if (kind === "ev_charging") {

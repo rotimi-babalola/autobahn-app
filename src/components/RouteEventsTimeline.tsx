@@ -12,13 +12,12 @@ import {
   RoadEventCard,
   TimelineEmptyState,
   WeatherSegmentCard,
-  WebcamCard,
   type RoadEventCategory,
 } from "./RouteTimelineCards";
 import { getNextTabIndex } from "./tablist-navigation";
 
 export type TimelineCategory =
-  "closures" | "warnings" | "roadworks" | "alerts" | "holidays" | "weather" | "webcams";
+  "closures" | "warnings" | "roadworks" | "alerts" | "holidays" | "weather";
 
 export type RouteEventsTimelinePlan = Pick<TripPlanResponse, "autobahn" | "intelligence">;
 
@@ -29,7 +28,6 @@ const TIMELINE_CATEGORY_ORDER: readonly TimelineCategory[] = [
   "alerts",
   "holidays",
   "weather",
-  "webcams",
 ];
 
 const DEFAULT_TAB_PRIORITY: readonly TimelineCategory[] = [
@@ -39,7 +37,6 @@ const DEFAULT_TAB_PRIORITY: readonly TimelineCategory[] = [
   "roadworks",
   "holidays",
   "weather",
-  "webcams",
 ];
 
 type RoadEventTabCategory = "closures" | "warnings" | "roadworks";
@@ -73,7 +70,6 @@ export interface RouteEventsTimelineProps {
   readonly plan: RouteEventsTimelinePlan;
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
-  readonly onOpenWebcam: (webcam: AutobahnItem) => void;
 }
 
 function getCategoryCounts(
@@ -87,7 +83,6 @@ function getCategoryCounts(
     alerts: intelligence.alerts.length,
     holidays: intelligence.holidayAdvisories.length,
     weather: intelligence.weatherAlongRoute.length,
-    webcams: autobahn.webcams.length,
   };
 }
 
@@ -131,7 +126,6 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
   plan,
   focusedItem,
   onFocusItem,
-  onOpenWebcam,
 }: RouteEventsTimelineProps) {
   const { format, t } = useI18n();
   const baseId = useId();
@@ -168,7 +162,6 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     alerts: t("timeline.alertsTab"),
     holidays: t("timeline.holidaysTab"),
     weather: t("timeline.weatherTab"),
-    webcams: t("timeline.webcamsTab"),
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
@@ -235,20 +228,6 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
               />
             );
           },
-        );
-      case "webcams":
-        return renderTimelineList(
-          autobahn.webcams,
-          t("timeline.emptyWebcams"),
-          (item) => item.id,
-          (item) => (
-            <WebcamCard
-              item={item}
-              isFocused={focusedItem?.kind === "webcam" && focusedItem.id === item.id}
-              onFocusItem={onFocusItem}
-              onOpenWebcam={onOpenWebcam}
-            />
-          ),
         );
     }
   };

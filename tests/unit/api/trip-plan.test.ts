@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AutobahnFeedResult } from "@/modules/autobahn-feed";
+import { createEmptyAutobahnFeed, type AutobahnFeedResult } from "@/modules/autobahn-feed";
 import type { FuelEvStopsResult } from "@/modules/fuel-ev-stops";
 import type { RouteContext } from "@/modules/route-engine";
 import type { TripIntelligenceResult } from "@/modules/trip-intelligence";
@@ -63,17 +63,7 @@ function createSampleRoute(overrides?: Partial<RouteContext>): RouteContext {
 }
 
 function createHealthyAutobahnFeed(overrides?: Partial<AutobahnFeedResult>): AutobahnFeedResult {
-  return {
-    roadsQueried: ["A3"],
-    roadworks: [],
-    closures: [],
-    warnings: [],
-    webcams: [],
-    parking: [],
-    evStations: [],
-    degradedSources: [],
-    ...overrides,
-  };
+  return createEmptyAutobahnFeed({ roadsQueried: ["A3"], ...overrides });
 }
 
 function createHealthyIntelligence(
@@ -121,11 +111,11 @@ describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () =
   it("merges, trims, and deduplicates degradedSources in deterministic first-seen order", () => {
     expect(
       mergeDegradedSources(
-        ["A3:webcam", "  ", "", " A3:closure ", "A3:webcam"],
+        ["A3:warning", "  ", "", " A3:closure ", "A3:warning"],
         ["brightsky", "nina", "A3:closure", "holidays"],
         ["tankerkoenig", "brightsky", "   "],
       ),
-    ).toEqual(["A3:webcam", "A3:closure", "brightsky", "nina", "holidays", "tankerkoenig"]);
+    ).toEqual(["A3:warning", "A3:closure", "brightsky", "nina", "holidays", "tankerkoenig"]);
 
     expect(mergeDegradedSources([], [], [])).toEqual([]);
   });
@@ -203,7 +193,6 @@ describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () =
       roadworks: [],
       closures: [],
       warnings: [],
-      webcams: [],
       parking: [],
       evStations: [],
       degradedSources: ["autobahn"],

@@ -9,7 +9,7 @@ The project is designed to work **out of the box with zero mandatory API keys**:
 ## Key Features
 
 - **A → B Trip Planner & Corridor Explorer:** Plan full origin-to-destination drives across Germany—extracting traversed Autobahnen and crossed _Bundesländer_—or inspect a single motorway (`A1`, `A3`, `A7`, `A9`, …) directly.
-- **Live Autobahn Conditions:** Roadworks (_Baustellen_), closures (_Sperrungen_), traffic warnings, live webcam snapshots, lorry parking, and EV chargers sourced from _Die Autobahn GmbH_ and spatially filtered to the active route corridor.
+- **Live Autobahn Conditions:** Roadworks (_Baustellen_), closures (_Sperrungen_), traffic warnings, lorry parking, and EV chargers sourced from _Die Autobahn GmbH_ and spatially filtered to the active route corridor.
 - **ETA-Aligned Trip Intelligence:** Hourly DWD weather matched to waypoint arrival times (flagging ice risk, heavy rain, strong wind, and fog/low visibility), official DWD and NINA civil/flood/police alerts, and _Bundesland_ public/school holiday (_Reisewelle_ / _Brückentag_) congestion scoring—distilled into a clear **Go / Caution / Expect Delays** (_Freie Fahrt / Vorsicht / Verzögerungen erwarten_) status.
 - **Off-Exit Fuel Savings & EV Charging:** Surfaces open petrol stations (`E10`, `E5`, `Diesel`) near Autobahn exits via Tankerkönig—highlighting savings versus the route average so drivers can avoid overpriced motorway service areas (_Autobahnraststätten_)—or motorway fast-charging stops for EVs.
 - **Bilingual Mobile-First PWA:** Instant `EN` ↔ `DE` language switch, locally saved favorite routes (`localStorage`), installable standalone PWA manifest, and an Uber-inspired monochrome interface where color is reserved strictly for semantic risk signals, fuel savings, and map markers.
@@ -24,7 +24,7 @@ This repository follows a **spec-driven modular architecture**:
 | Module              | Responsibility                                                                                                                                                         | Depends on                      | Specification                                            |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------- |
 | `route-engine`      | Geocoding, OSRM routing, Autobahn ID extraction, ETA waypoint sampling, _Bundesland_ mapping, and direct corridor mode                                                 | —                               | [SPEC-route-engine.md](./SPEC-route-engine.md)           |
-| `autobahn-feed`     | Caching and spatial corridor filtering for `verkehr.autobahn.de` roadworks, closures, warnings, webcams, parking, and EV stations                                      | `route-engine`                  | [SPEC-autobahn-feed.md](./SPEC-autobahn-feed.md)         |
+| `autobahn-feed`     | Caching and spatial corridor filtering for `verkehr.autobahn.de` roadworks, closures, warnings, parking, and EV stations                                               | `route-engine`                  | [SPEC-autobahn-feed.md](./SPEC-autobahn-feed.md)         |
 | `trip-intelligence` | ETA-aligned Bright Sky (DWD) weather hazards, NINA alerts, holiday _Reisewelle_ congestion scoring, and overall trip risk summary                                      | `route-engine`                  | [SPEC-trip-intelligence.md](./SPEC-trip-intelligence.md) |
 | `fuel-ev-stops`     | Tankerkönig off-exit fuel price sampling (with demo-key fallback), route-average savings calculation, and EV stop ranking                                              | `route-engine`, `autobahn-feed` | [SPEC-fuel-ev-stops.md](./SPEC-fuel-ev-stops.md)         |
 | `web-app`           | Next.js BFF API routes (`/api/geocode`, `/api/roads`, `/api/trip`, `/api/corridor/[roadId]`), split-screen / bottom-sheet MapLibre UI, `EN`/`DE` i18n, and saved trips | All domain modules              | [SPEC-web-app.md](./SPEC-web-app.md)                     |
@@ -53,16 +53,16 @@ See [CAPABILITY-MAP.md](./CAPABILITY-MAP.md) for full architecture boundaries an
 
 ## External Data Sources
 
-| Provider                                                 | Data Provided                                                                       | API Key                                         |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------- |
-| _Die Autobahn GmbH_ (`verkehr.autobahn.de`)              | Roadworks, closures, traffic warnings, webcams, lorry parking, motorway EV stations | None                                            |
-| Photon (`photon.komoot.io`) & OpenPLZ (`openplzapi.org`) | Germany-bounded place search, reverse geocoding, postcode / _Bundesland_ lookup     | None                                            |
-| OSRM (`router.project-osrm.org`)                         | Driving route geometry, distance, duration, and road references                     | None (configurable base URL)                    |
-| Bright Sky (`api.brightsky.dev`)                         | DWD hourly weather forecasts and official weather alerts                            | None                                            |
-| NINA / Bund (`warnung.bund.de`)                          | Official MoWaS civil protection, flood (LHP), and police alerts                     | None                                            |
-| `feiertage-api.de` & `mehr-schulferien.de`               | German public holidays and _Bundesland_ school vacation periods                     | None                                            |
-| Tankerkönig (`creativecommons.tankerkoenig.de`)          | Live `E5`, `E10`, and `Diesel` station prices (MTS-K)                               | Optional free key (automatic demo-key fallback) |
-| OpenFreeMap / OpenStreetMap                              | Vector map tiles for MapLibre GL JS                                                 | None                                            |
+| Provider                                                 | Data Provided                                                                   | API Key                                         |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
+| _Die Autobahn GmbH_ (`verkehr.autobahn.de`)              | Roadworks, closures, traffic warnings, lorry parking, motorway EV stations      | None                                            |
+| Photon (`photon.komoot.io`) & OpenPLZ (`openplzapi.org`) | Germany-bounded place search, reverse geocoding, postcode / _Bundesland_ lookup | None                                            |
+| OSRM (`router.project-osrm.org`)                         | Driving route geometry, distance, duration, and road references                 | None (configurable base URL)                    |
+| Bright Sky (`api.brightsky.dev`)                         | DWD hourly weather forecasts and official weather alerts                        | None                                            |
+| NINA / Bund (`warnung.bund.de`)                          | Official MoWaS civil protection, flood (LHP), and police alerts                 | None                                            |
+| `feiertage-api.de` & `mehr-schulferien.de`               | German public holidays and _Bundesland_ school vacation periods                 | None                                            |
+| Tankerkönig (`creativecommons.tankerkoenig.de`)          | Live `E5`, `E10`, and `Diesel` station prices (MTS-K)                           | Optional free key (automatic demo-key fallback) |
+| OpenFreeMap / OpenStreetMap                              | Vector map tiles for MapLibre GL JS                                             | None                                            |
 
 ## Tech Stack
 

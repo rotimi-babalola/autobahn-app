@@ -6,11 +6,14 @@ import { preparePolyline, roundToOneDecimal, type PreparedPolyline } from "@/lib
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache, UpstreamParseError } from "@/lib/http";
 import type { RouteContext } from "@/modules/route-engine";
 import { parseAutobahnRoadsResponse, parseAutobahnServiceResponse } from "./schemas";
-import type {
-  AutobahnEventKind,
-  AutobahnFeedResult,
-  AutobahnItem,
-  GetAutobahnFeedOptions,
+import {
+  AUTOBAHN_FEED_BUCKET_KEYS,
+  createEmptyAutobahnFeed,
+  type AutobahnEventKind,
+  type AutobahnFeedBucketKey,
+  type AutobahnFeedResult,
+  type AutobahnItem,
+  type GetAutobahnFeedOptions,
 } from "./types";
 
 const AUTOBAHN_API_BASE_URL = "https://verkehr.autobahn.de/o/autobahn";
@@ -21,13 +24,10 @@ const STATIC_SERVICE_TTL_SECONDS = 300;
 const MAX_CONCURRENT_REQUESTS = 6;
 const DEFAULT_CORRIDOR_KM = 3;
 
-type FeedBucketKey = "roadworks" | "closures" | "warnings" | "webcams" | "parking" | "evStations";
-type FeedBuckets = Record<FeedBucketKey, AutobahnItem[]>;
-
 interface ServiceDefinition {
   readonly service: AutobahnServiceKey;
   readonly kind: AutobahnEventKind;
-  readonly bucket: FeedBucketKey;
+  readonly bucket: AutobahnFeedBucketKey;
   readonly ttlSeconds: number;
 }
 
@@ -48,12 +48,6 @@ const AUTOBAHN_SERVICES: readonly ServiceDefinition[] = [
     service: "warning",
     kind: "warning",
     bucket: "warnings",
-    ttlSeconds: VOLATILE_SERVICE_TTL_SECONDS,
-  },
-  {
-    service: "webcam",
-    kind: "webcam",
-    bucket: "webcams",
     ttlSeconds: VOLATILE_SERVICE_TTL_SECONDS,
   },
   {
@@ -78,7 +72,7 @@ interface ServiceTask {
 type SettledServiceResult =
   | {
       readonly status: "fulfilled";
-      readonly bucket: FeedBucketKey;
+      readonly bucket: AutobahnFeedBucketKey;
       readonly items: AutobahnItem[];
     }
   | {
@@ -157,31 +151,25 @@ function filterAndSortTripItems(
   }));
 }
 
-function mapBuckets(
-  buckets: FeedBuckets,
-  transform: (items: readonly AutobahnItem[]) => AutobahnItem[],
-): FeedBuckets {
-  return {
-    roadworks: transform(buckets.roadworks),
-    closures: transform(buckets.closures),
-    warnings: transform(buckets.warnings),
-    webcams: transform(buckets.webcams),
-    parking: transform(buckets.parking),
-    evStations: transform(buckets.evStations),
-  };
-}
-
-function finalizeBuckets(
-  buckets: FeedBuckets,
+function finalizeFeedBuckets(
+  feed: AutobahnFeedResult,
   route: RouteContext,
   corridorKm: number,
-): FeedBuckets {
-  if (route.mode === "trip") {
-    const preparedRoute = preparePolyline(route.geometry);
-    return mapBuckets(buckets, (items) => filterAndSortTripItems(items, preparedRoute, corridorKm));
+): AutobahnFeedResult {
+  const transform =
+    route.mode === "trip"
+      ? (() => {
+          const preparedRoute = preparePolyline(route.geometry);
+          return (items: readonly AutobahnItem[]) =>
+            filterAndSortTripItems(items, preparedRoute, corridorKm);
+        })()
+      : deduplicateCorridorItems;
+
+  for (const key of AUTOBAHN_FEED_BUCKET_KEYS) {
+    feed[key] = transform(feed[key]);
   }
 
-  return mapBuckets(buckets, deduplicateCorridorItems);
+  return feed;
 }
 
 export async function listAutobahnRoads(): Promise<string[]> {
@@ -210,21 +198,8 @@ export async function getAutobahnFeed(
   const corridorKm = validateCorridorKm(options?.corridorKm);
   const roadsQueried = normalizeUniqueRoadIds(route.autobahnIds);
 
-  const buckets: FeedBuckets = {
-    roadworks: [],
-    closures: [],
-    warnings: [],
-    webcams: [],
-    parking: [],
-    evStations: [],
-  };
-
   if (roadsQueried.length === 0 || (route.mode === "trip" && route.geometry.length === 0)) {
-    return {
-      roadsQueried: [],
-      ...buckets,
-      degradedSources: [],
-    };
+    return createEmptyAutobahnFeed();
   }
 
   const tasks: ServiceTask[] = [];
@@ -257,20 +232,14 @@ export async function getAutobahnFeed(
     },
   );
 
-  const degradedSources: string[] = [];
+  const feed = createEmptyAutobahnFeed({ roadsQueried });
   for (const outcome of settled) {
     if (outcome.status === "fulfilled") {
-      buckets[outcome.bucket].push(...outcome.items);
+      feed[outcome.bucket].push(...outcome.items);
     } else {
-      degradedSources.push(outcome.degradedKey);
+      feed.degradedSources.push(outcome.degradedKey);
     }
   }
 
-  const finalBuckets = finalizeBuckets(buckets, route, corridorKm);
-
-  return {
-    roadsQueried,
-    ...finalBuckets,
-    degradedSources,
-  };
+  return finalizeFeedBuckets(feed, route, corridorKm);
 }

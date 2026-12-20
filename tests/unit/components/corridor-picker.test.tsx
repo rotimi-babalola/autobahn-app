@@ -88,7 +88,6 @@ function createSampleCorridorResponse(
         },
       ],
       warnings: [],
-      webcams: [],
       parking: [],
       evStations: [],
       degradedSources: [],

@@ -69,7 +69,6 @@ describe("client-safe BFF API contracts (src/types/trip-plan.ts)", () => {
         roadworks: [],
         closures: [],
         warnings: [],
-        webcams: [],
         parking: [],
         evStations: [],
         degradedSources: [],

@@ -1,9 +1,10 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, hydrateRoot, type HydrationOptions, type Root } from "react-dom/client";
 import { vi } from "vitest";
-import type { AppShellMapSlotProps } from "@/components/AppShell";
+import type { AppShellSlotProps } from "@/components/AppShell";
 import { resetSavedTripsStore } from "@/components/useSavedTrips";
 import { I18nProvider } from "@/i18n/provider";
+import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
 
@@ -49,16 +50,7 @@ export function createSampleTripResponse(
       waypoints: [],
       statesCrossed: ["BY", "HE", "NI", "HH"],
     },
-    autobahn: {
-      roadsQueried: ["A9", "A7"],
-      roadworks: [],
-      closures: [],
-      warnings: [],
-      webcams: [],
-      parking: [],
-      evStations: [],
-      degradedSources: [],
-    },
+    autobahn: createEmptyAutobahnFeed({ roadsQueried: ["A9", "A7"] }),
     intelligence: {
       weatherAlongRoute: [],
       alerts: [],
@@ -157,7 +149,6 @@ export function createSampleCorridorResponse(
           isBlocked: false,
         },
       ],
-      webcams: [],
       parking: [],
       evStations: [],
       degradedSources: [],
@@ -177,8 +168,8 @@ export function createSampleCorridorResponse(
 }
 
 export function createMapFocusProbe(testId = "map-focus-probe") {
-  const observed: { mapSlot: AppShellMapSlotProps | null } = { mapSlot: null };
-  const renderMap = (props: AppShellMapSlotProps) => {
+  const observed: { mapSlot: AppShellSlotProps | null } = { mapSlot: null };
+  const renderMap = (props: AppShellSlotProps) => {
     observed.mapSlot = props;
     return createElement(
       "output",

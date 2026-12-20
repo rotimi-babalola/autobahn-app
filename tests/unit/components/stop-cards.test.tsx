@@ -108,8 +108,8 @@ describe("Demo Price Transparency Badge (#79)", () => {
       expect(pill?.className).toContain("border-surface-pressed");
       expect(pill?.className).toContain("text-ink");
       expect(pill?.className).toContain("font-medium");
-      expect(badge?.innerHTML).not.toMatch(/status-(closure|warning|roadwork|go|webcam)/);
-      expect(badge?.className).not.toMatch(/status-(closure|warning|roadwork|go|webcam)/);
+      expect(badge?.innerHTML).not.toMatch(/status-(closure|warning|roadwork|go)/);
+      expect(badge?.className).not.toMatch(/status-(closure|warning|roadwork|go)/);
     },
   );
 
