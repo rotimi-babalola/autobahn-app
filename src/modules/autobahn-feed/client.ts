@@ -21,7 +21,7 @@ const STATIC_SERVICE_TTL_SECONDS = 300;
 const MAX_CONCURRENT_REQUESTS = 6;
 const DEFAULT_CORRIDOR_KM = 3;
 
-type FeedBucketKey = "roadworks" | "closures" | "warnings" | "webcams" | "parking" | "evStations";
+type FeedBucketKey = "roadworks" | "closures" | "warnings" | "parking" | "evStations";
 type FeedBuckets = Record<FeedBucketKey, AutobahnItem[]>;
 
 interface ServiceDefinition {
@@ -48,12 +48,6 @@ const AUTOBAHN_SERVICES: readonly ServiceDefinition[] = [
     service: "warning",
     kind: "warning",
     bucket: "warnings",
-    ttlSeconds: VOLATILE_SERVICE_TTL_SECONDS,
-  },
-  {
-    service: "webcam",
-    kind: "webcam",
-    bucket: "webcams",
     ttlSeconds: VOLATILE_SERVICE_TTL_SECONDS,
   },
   {
@@ -165,7 +159,6 @@ function mapBuckets(
     roadworks: transform(buckets.roadworks),
     closures: transform(buckets.closures),
     warnings: transform(buckets.warnings),
-    webcams: transform(buckets.webcams),
     parking: transform(buckets.parking),
     evStations: transform(buckets.evStations),
   };
@@ -214,7 +207,6 @@ export async function getAutobahnFeed(
     roadworks: [],
     closures: [],
     warnings: [],
-    webcams: [],
     parking: [],
     evStations: [],
   };

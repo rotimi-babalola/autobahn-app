@@ -12,7 +12,6 @@ Base URL: `https://verkehr.autobahn.de/o/autobahn`
 - `GET /{roadId}/services/roadworks`
 - `GET /{roadId}/services/closure`
 - `GET /{roadId}/services/warning`
-- `GET /{roadId}/services/webcam`
 - `GET /{roadId}/services/parking_lorry`
 - `GET /{roadId}/services/electric_charging_station`
 
@@ -22,7 +21,6 @@ export type AutobahnEventKind =
   | "roadwork"
   | "closure"
   | "warning"
-  | "webcam"
   | "parking"
   | "ev_charging";
 
@@ -37,8 +35,6 @@ export interface AutobahnItem {
   isBlocked: boolean;
   startTimestamp?: string;
   extent?: string;
-  imageUrl?: string;        // For webcams
-  streamUrl?: string;       // For webcams if present
   maxPowerKw?: number;      // Parsed from EV station description when available
   distanceToRouteKm?: number;
 }
@@ -48,7 +44,6 @@ export interface AutobahnFeedResult {
   roadworks: AutobahnItem[];
   closures: AutobahnItem[];
   warnings: AutobahnItem[];
-  webcams: AutobahnItem[];
   parking: AutobahnItem[];
   evStations: AutobahnItem[];
   degradedSources: string[]; // Roads/endpoints that timed out or failed
@@ -61,7 +56,7 @@ export interface AutobahnFeedResult {
 
 ## Key Logic & Edge Cases
 - **Corridor filtering:** In `trip` mode, keep only items within `corridorKm` (default `3 km`) of `route.geometry` using `distancePointToPolylineKm`, sorted by progression along the route. In `corridor` mode, return all items for the selected Autobahn.
-- **Caching:** Cache per `(roadId, service)` for 120s (`warning`, `closure`, `webcam`) and 300s (`roadworks`, `parking_lorry`, `electric_charging_station`) to keep latency low and be polite to `verkehr.autobahn.de`.
+- **Caching:** Cache per `(roadId, service)` for 120s (`warning`, `closure`) and 300s (`roadworks`, `parking_lorry`, `electric_charging_station`) to keep latency low and be polite to `verkehr.autobahn.de`.
 - **Concurrency & partial failure:** Query road services via `Promise.allSettled` with bounded concurrency (max 6 concurrent requests); record any failed endpoint in `degradedSources` instead of failing the entire trip.
 - **Coordinate normalization:** `verkehr.autobahn.de` returns coordinates as strings (`{ lat: "50.123", long: "8.654" }`); parse strictly to numbers and drop malformed entries safely.
 

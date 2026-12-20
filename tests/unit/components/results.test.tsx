@@ -6,11 +6,9 @@ import {
   type AppShellController,
   type AppShellMapSlotProps,
   type AppShellResultsSlotProps,
-  type AppShellWebcamSlotProps,
   type MapFocusTarget,
 } from "@/components/AppShell";
 import type { RiskLevel, TripReasonKey } from "@/lib/domain";
-import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import {
   createComponentTestHarness,
@@ -36,18 +34,6 @@ function createRiskTripResponse(
   });
 }
 
-const SAMPLE_WEBCAM: AutobahnItem = {
-  id: "cam-a3-1",
-  roadId: "A3",
-  kind: "webcam",
-  title: "A3 Aschaffenburg West",
-  subtitle: "Richtung Würzburg",
-  description: [],
-  point: { lat: 49.973, lon: 9.104 },
-  isBlocked: false,
-  imageUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.jpg",
-};
-
 const SAMPLE_FOCUS_TARGET: MapFocusTarget = {
   kind: "fuel_stop",
   id: "station-a3-1",
@@ -55,15 +41,13 @@ const SAMPLE_FOCUS_TARGET: MapFocusTarget = {
 };
 
 function createCoordinationProbe() {
-  const counts = { results: 0, map: 0, webcam: 0 };
+  const counts = { results: 0, map: 0 };
   const observed: {
     resultsSlot: AppShellResultsSlotProps | null;
     mapSlot: AppShellMapSlotProps | null;
-    webcamSlot: AppShellWebcamSlotProps | null;
   } = {
     resultsSlot: null,
     mapSlot: null,
-    webcamSlot: null,
   };
   let pendingRequest = createDeferred<TripPlanResponse>();
 
@@ -129,13 +113,6 @@ function createCoordinationProbe() {
         >
           Focus stop
         </button>
-        <button
-          type="button"
-          data-testid="open-webcam-from-results"
-          onClick={() => props.onOpenWebcam(SAMPLE_WEBCAM)}
-        >
-          Open webcam
-        </button>
       </div>
     );
   };
@@ -155,26 +132,6 @@ function createCoordinationProbe() {
         >
           Clear focus
         </button>
-        <button
-          type="button"
-          data-testid="open-webcam-from-map"
-          onClick={() => props.onOpenWebcam(SAMPLE_WEBCAM)}
-        >
-          Open webcam from map
-        </button>
-      </div>
-    );
-  };
-
-  const renderWebcamModal = (props: AppShellWebcamSlotProps) => {
-    counts.webcam += 1;
-    observed.webcamSlot = props;
-    return (
-      <div data-testid="webcam-probe">
-        <output data-testid="active-webcam">{props.webcam?.id ?? "none"}</output>
-        <button type="button" data-testid="close-webcam" onClick={props.onClose}>
-          Close
-        </button>
       </div>
     );
   };
@@ -186,7 +143,6 @@ function createCoordinationProbe() {
     renderTripPanel,
     renderResults,
     renderMap,
-    renderWebcamModal,
   };
 }
 
@@ -208,7 +164,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     harness.teardown();
   });
 
-  it("shares focusedItem, onFocusItem, and onOpenWebcam across results/map slots, isolates draft edits and webcam state from slot re-renders, and resets focus/webcam on plan transitions", async () => {
+  it("shares focusedItem and onFocusItem across results/map slots, isolates draft edits from slot re-renders, and resets focus on plan transitions", async () => {
     const planA = createSampleTripResponse();
     const planB = createSampleTripResponse({
       route: {
@@ -227,13 +183,11 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
         renderTripPanel={probe.renderTripPanel}
         renderResults={probe.renderResults}
         renderMap={probe.renderMap}
-        renderWebcamModal={probe.renderWebcamModal}
       />,
     );
 
     expect(textOf("results-focused")).toBe("none");
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
     expect(probe.counts.results).toBe(1);
     expect(probe.counts.map).toBe(1);
 
@@ -260,44 +214,25 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     });
     expect(probe.counts).toEqual(rendersAfterFocus);
 
-    // 3. Opening/closing a webcam updates shell-level activeWebcam without re-rendering results/map slots
-    act(() => {
-      clickTestId("open-webcam-from-map");
-    });
-    expect(textOf("active-webcam")).toBe("cam-a3-1");
-    expect(probe.observed.webcamSlot?.webcam).toEqual(SAMPLE_WEBCAM);
-    expect(probe.counts.results).toBe(rendersAfterFocus.results);
-    expect(probe.counts.map).toBe(rendersAfterFocus.map);
-
-    const rendersAfterWebcam = { ...probe.counts };
-    act(() => {
-      clickTestId("open-webcam-from-map");
-    });
-    expect(probe.counts).toEqual(rendersAfterWebcam);
-
-    // 4. Batched same-plan transition (planA -> loading -> planA in one tick) clears stale focus and webcam
+    // 3. Batched same-plan transition (planA -> loading -> planA in one tick) clears stale focus
     await act(async () => {
       clickTestId("replay-same-plan");
       await Promise.resolve();
     });
     expect(textOf("results-focused")).toBe("none");
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
 
-    // 5. Leaving "ready" (loading -> same planA later) automatically resets focus and webcam
+    // 4. Leaving "ready" (loading -> same planA later) automatically resets focus
     act(() => {
       clickTestId("focus-from-results");
-      clickTestId("open-webcam-from-results");
     });
     expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
-    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     act(() => {
       clickTestId("start-next-request");
     });
     expect(textOf("results-focused")).toBe("none");
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
 
     await act(async () => {
       const pending = probe.getPendingRequest();
@@ -305,12 +240,10 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
       await pending.promise;
     });
     expect(textOf("results-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
 
-    // 6. Re-focus and transition to a different plan object (planB)
+    // 5. Re-focus and transition to a different plan object (planB)
     act(() => {
       clickTestId("focus-from-results");
-      clickTestId("open-webcam-from-results");
     });
     act(() => {
       clickTestId("start-next-request");
@@ -322,22 +255,17 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     });
     expect(textOf("results-focused")).toBe("none");
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
 
-    // 7. Explicit clear from map and close from webcam slot work cleanly on planB
+    // 6. Explicit clear from map works cleanly on planB
     act(() => {
       clickTestId("focus-from-results");
-      clickTestId("open-webcam-from-results");
     });
     expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
-    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     act(() => {
       clickTestId("clear-focus-from-map");
-      clickTestId("close-webcam");
     });
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
   });
 
   it("renders all 3 semantic risk states (low, moderate, high) in TripSummaryBanner with WCAG AA status tokens, bulleted risk reasons, and calm low-risk reassurance", () => {
@@ -534,7 +462,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
       degradedSources: [
         "nina",
         "tankerkoenig",
-        "A3:webcam",
+        "A3:warning",
         "nina",
         "weather",
         "brightsky",
@@ -563,7 +491,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(notice?.className).not.toContain("status-roadwork");
     expect(notice?.textContent).toContain("Partial live data");
     expect(notice?.textContent).toContain(
-      "Some live feeds could not be reached and were skipped: NINA civil alerts, Tankerkönig fuel prices, A3 (Webcams), DWD weather (Bright Sky), A3 (Closures).",
+      "Some live feeds could not be reached and were skipped: NINA civil alerts, Tankerkönig fuel prices, A3 (Warnings), DWD weather (Bright Sky), A3 (Closures).",
     );
   });
 
@@ -585,7 +513,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
         waypoints: [],
         statesCrossed: ["BY", "HE"],
       },
-      degradedSources: ["nina", "A3:closure", "A3:webcam"],
+      degradedSources: ["nina", "A3:closure", "A3:warning"],
     });
 
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: highDegradedPlan }} />);
@@ -600,7 +528,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(banner?.textContent).toContain("Active Autobahn closure along your route");
     expect(banner?.textContent).toContain("Extreme official civil or weather warning active");
     expect(banner?.querySelector('[role="status"]')?.textContent).toContain(
-      "NINA civil alerts, A3 (Closures), A3 (Webcams)",
+      "NINA civil alerts, A3 (Closures), A3 (Warnings)",
     );
 
     // Switch to DE via header control
@@ -627,7 +555,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
       "Eingeschränkte Live-Daten",
     );
     expect(banner?.querySelector('[role="status"]')?.textContent).toContain(
-      "NINA-Warnmeldungen, A3 (Sperrungen), A3 (Webcams)",
+      "NINA-Warnmeldungen, A3 (Sperrungen), A3 (Warnungen)",
     );
 
     // Also verify low-risk reassurance translates live on EN ↔ DE without triggering network fetches
@@ -660,7 +588,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("resets focusedItem and activeWebcam when a request errors or cancels back to idle", async () => {
+  it("resets focusedItem when a request errors or cancels back to idle", async () => {
     const planA = createSampleTripResponse();
     const probe = createCoordinationProbe();
 
@@ -669,16 +597,13 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
         initialRequestState={{ status: "ready", plan: planA }}
         renderTripPanel={probe.renderTripPanel}
         renderMap={probe.renderMap}
-        renderWebcamModal={probe.renderWebcamModal}
       />,
     );
 
     act(() => {
       probe.observed.mapSlot?.onFocusItem(SAMPLE_FOCUS_TARGET);
-      clickTestId("open-webcam-from-map");
     });
     expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
-    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     // Trigger request that rejects into error state
     act(() => {
@@ -690,12 +615,11 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     });
 
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
     expect(
       harness.container.querySelector('[aria-label="Trip results"] [role="alert"]')?.textContent,
     ).toContain("Unable to load live conditions");
 
-    // Re-load planA, re-focus/re-open webcam, then start a request and cancel back to idle
+    // Re-load planA, re-focus, then start a request and cancel back to idle
     act(() => {
       clickTestId("start-next-request");
     });
@@ -706,17 +630,14 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     });
     act(() => {
       probe.observed.mapSlot?.onFocusItem(SAMPLE_FOCUS_TARGET);
-      clickTestId("open-webcam-from-map");
     });
     expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
-    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     act(() => {
       clickTestId("start-next-request");
       clickTestId("cancel-active-request");
     });
     expect(textOf("map-focused")).toBe("none");
-    expect(textOf("active-webcam")).toBe("none");
     expect(harness.container.querySelector('[aria-label="Trip results"]')?.textContent).toContain(
       "Ready to plan",
     );

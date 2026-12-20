@@ -147,7 +147,6 @@ function isAutobahnFeedResult(value: unknown): value is AutobahnFeedResult {
     Array.isArray(value.roadworks) &&
     Array.isArray(value.closures) &&
     Array.isArray(value.warnings) &&
-    Array.isArray(value.webcams) &&
     Array.isArray(value.parking) &&
     Array.isArray(value.evStations) &&
     isStringArray(value.degradedSources)

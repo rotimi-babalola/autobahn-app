@@ -2,7 +2,6 @@
 
 import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
-import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import type { MapFocusTarget } from "./app-shell-types";
 import { RouteEventsTimeline } from "./RouteEventsTimeline";
@@ -13,14 +12,12 @@ export interface TripResultsPanelProps {
   readonly plan: TripPlanResponse;
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
-  readonly onOpenWebcam: (webcam: AutobahnItem) => void;
 }
 
 export const TripResultsPanel = memo(function TripResultsPanel({
   plan,
   focusedItem,
   onFocusItem,
-  onOpenWebcam,
 }: TripResultsPanelProps) {
   const { t } = useI18n();
 
@@ -33,12 +30,7 @@ export const TripResultsPanel = memo(function TripResultsPanel({
         focusedItem={focusedItem}
         onFocusItem={onFocusItem}
       />
-      <RouteEventsTimeline
-        plan={plan}
-        focusedItem={focusedItem}
-        onFocusItem={onFocusItem}
-        onOpenWebcam={onOpenWebcam}
-      />
+      <RouteEventsTimeline plan={plan} focusedItem={focusedItem} onFocusItem={onFocusItem} />
     </section>
   );
 });

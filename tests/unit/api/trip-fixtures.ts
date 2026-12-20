@@ -5,7 +5,6 @@ import a3EvFixture from "../../fixtures/autobahn/a3-electric-charging-station.js
 import a3ParkingFixture from "../../fixtures/autobahn/a3-parking-lorry.json";
 import a3RoadworksFixture from "../../fixtures/autobahn/a3-roadworks.json";
 import a3WarningFixture from "../../fixtures/autobahn/a3-warning.json";
-import a3WebcamFixture from "../../fixtures/autobahn/a3-webcam.json";
 import feiertageBy2026Fixture from "../../fixtures/holidays/feiertage-by-2026.json";
 import feiertageHe2026Fixture from "../../fixtures/holidays/feiertage-he-2026.json";
 import schulferienBy2026Fixture from "../../fixtures/holidays/schulferien-by-2026.json";
@@ -149,9 +148,6 @@ export function createFullTripFetchMock(
     }
     if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/warning") {
       return jsonResponse(a3WarningFixture);
-    }
-    if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/webcam") {
-      return jsonResponse(a3WebcamFixture);
     }
     if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry") {
       return jsonResponse(a3ParkingFixture);

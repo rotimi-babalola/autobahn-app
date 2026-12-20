@@ -1,7 +1,6 @@
 import type { GeoPoint } from "@/lib/geo";
 
-export type AutobahnEventKind =
-  "roadwork" | "closure" | "warning" | "webcam" | "parking" | "ev_charging";
+export type AutobahnEventKind = "roadwork" | "closure" | "warning" | "parking" | "ev_charging";
 
 export interface AutobahnItem {
   id: string;
@@ -14,8 +13,6 @@ export interface AutobahnItem {
   isBlocked: boolean;
   startTimestamp?: string;
   extent?: string;
-  imageUrl?: string;
-  streamUrl?: string;
   maxPowerKw?: number;
   distanceToRouteKm?: number;
 }
@@ -25,7 +22,6 @@ export interface AutobahnFeedResult {
   roadworks: AutobahnItem[];
   closures: AutobahnItem[];
   warnings: AutobahnItem[];
-  webcams: AutobahnItem[];
   parking: AutobahnItem[];
   evStations: AutobahnItem[];
   degradedSources: string[];

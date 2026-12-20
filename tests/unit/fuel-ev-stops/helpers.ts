@@ -85,7 +85,6 @@ export function createAutobahnFeed(evStations: AutobahnItem[] = []): AutobahnFee
     roadworks: [],
     closures: [],
     warnings: [],
-    webcams: [],
     parking: [],
     evStations,
     degradedSources: [],

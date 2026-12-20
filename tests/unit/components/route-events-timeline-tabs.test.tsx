@@ -13,7 +13,6 @@ import {
   createOfficialAlert,
   createRoadEvent,
   createWeatherSegment,
-  createWebcamItem,
   getTimelineTablist,
   getTimelineTabs,
 } from "./timeline-test-fixtures";
@@ -29,7 +28,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     harness.teardown();
   });
 
-  it("mounts all 7 category tabs with monochrome pill styling, tabular counts, and deterministic aria-controls/aria-labelledby links", () => {
+  it("mounts all 6 category tabs with monochrome pill styling, tabular counts, and deterministic aria-controls/aria-labelledby links", () => {
     const plan = createSampleTripResponse({
       autobahn: {
         roadsQueried: ["A3"],
@@ -43,7 +42,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
           createRoadEvent("roadwork", { id: "rw-2" }),
           createRoadEvent("roadwork", { id: "rw-3" }),
         ],
-        webcams: [createWebcamItem({ id: "cam-1" })],
         parking: [],
         evStations: [],
         degradedSources: [],
@@ -70,7 +68,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     expect(tablist?.className).toContain("min-w-0");
 
     const tabs = getTimelineTabs(harness.container);
-    expect(tabs).toHaveLength(7);
+    expect(tabs).toHaveLength(6);
 
     const expectedTabs = [
       { label: "Closures", count: "1" },
@@ -79,7 +77,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
       { label: "Alerts", count: "2" },
       { label: "Holidays", count: "1" },
       { label: "Weather", count: "4" },
-      { label: "Webcams", count: "1" },
     ];
 
     for (let i = 0; i < expectedTabs.length; i += 1) {
@@ -115,7 +112,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     }
   });
 
-  it("selects the first non-empty category in priority order (closures -> alerts -> warnings -> roadworks -> holidays -> weather -> webcams, defaulting to closures when empty)", () => {
+  it("selects the first non-empty category in priority order (closures -> alerts -> warnings -> roadworks -> holidays -> weather, defaulting to closures when empty)", () => {
     const cases: Array<{
       readonly name: string;
       readonly plan: TripPlanResponse;
@@ -129,7 +126,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
             closures: [],
             warnings: [createRoadEvent("warning")],
             roadworks: [createRoadEvent("roadwork")],
-            webcams: [createWebcamItem()],
             parking: [],
             evStations: [],
             degradedSources: [],
@@ -152,7 +148,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
             closures: [],
             warnings: [createRoadEvent("warning")],
             roadworks: [createRoadEvent("roadwork")],
-            webcams: [],
             parking: [],
             evStations: [],
             degradedSources: [],
@@ -168,7 +163,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
             closures: [],
             warnings: [],
             roadworks: [createRoadEvent("roadwork")],
-            webcams: [],
             parking: [],
             evStations: [],
             degradedSources: [],
@@ -190,14 +184,13 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
         expectedTabLabel: "Holidays",
       },
       {
-        name: "weather when only weather and webcams exist",
+        name: "weather when only weather exists",
         plan: createSampleTripResponse({
           autobahn: {
             roadsQueried: ["A3"],
             closures: [],
             warnings: [],
             roadworks: [],
-            webcams: [createWebcamItem()],
             parking: [],
             evStations: [],
             degradedSources: [],
@@ -211,22 +204,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
           },
         }),
         expectedTabLabel: "Weather",
-      },
-      {
-        name: "webcams when only webcams exist",
-        plan: createSampleTripResponse({
-          autobahn: {
-            roadsQueried: ["A3"],
-            closures: [],
-            warnings: [],
-            roadworks: [],
-            webcams: [createWebcamItem()],
-            parking: [],
-            evStations: [],
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Webcams",
       },
       {
         name: "closures fallback when all categories are empty",
@@ -250,7 +227,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     harness.render(<AppShell initialRequestState={{ status: "ready", plan }} />);
 
     const tabs = getTimelineTabs(harness.container);
-    expect(tabs).toHaveLength(7);
+    expect(tabs).toHaveLength(6);
 
     // Starts on Closures (index 0)
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
@@ -272,21 +249,21 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
       expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
     }
 
-    // ArrowLeft from index 0 wraps around to index 6 (Webcams)
+    // ArrowLeft from index 0 wraps around to index 5 (Weather)
     act(() => {
       tabs[0]?.focus();
       tabs[0]?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
       );
     });
-    expect(tabs[6]?.getAttribute("aria-selected")).toBe("true");
-    expect(tabs[6]?.tabIndex).toBe(0);
+    expect(tabs[5]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[5]?.tabIndex).toBe(0);
     expect(tabs[0]?.tabIndex).toBe(-1);
-    expect(document.activeElement).toBe(tabs[6]);
+    expect(document.activeElement).toBe(tabs[5]);
 
-    // ArrowRight from index 6 wraps around to index 0 (Closures)
+    // ArrowRight from index 5 wraps around to index 0 (Closures)
     act(() => {
-      tabs[6]?.dispatchEvent(
+      tabs[5]?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
       );
     });
@@ -302,18 +279,18 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tabs[1]);
 
-    // End jumps to Webcams (index 6)
+    // End jumps to Weather (index 5)
     act(() => {
       tabs[1]?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }),
       );
     });
-    expect(tabs[6]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs[6]);
+    expect(tabs[5]?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tabs[5]);
 
     // Home jumps to Closures (index 0)
     act(() => {
-      tabs[6]?.dispatchEvent(
+      tabs[5]?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }),
       );
     });
@@ -336,7 +313,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
         closures: [createRoadEvent("closure")],
         warnings: [],
         roadworks: [],
-        webcams: [],
         parking: [],
         evStations: [],
         degradedSources: [],
@@ -355,7 +331,6 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
         closures: [],
         warnings: [],
         roadworks: [createRoadEvent("roadwork", { id: "rw-a9", roadId: "A9" })],
-        webcams: [],
         parking: [],
         evStations: [],
         degradedSources: [],
@@ -401,7 +376,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     });
 
     const deTabs = getTimelineTabs(harness.container, "Meldungen & Bedingungen auf der Route");
-    expect(deTabs).toHaveLength(7);
+    expect(deTabs).toHaveLength(6);
     expect(deTabs[5]?.textContent).toContain("Wetter");
     expect(deTabs[5]?.getAttribute("aria-selected")).toBe("true");
 
@@ -425,7 +400,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
     expect(planBTabs[5]?.getAttribute("aria-selected")).toBe("false");
   });
 
-  it("renders tailored localized empty states for all 7 timeline categories in both EN and DE", () => {
+  it("renders tailored localized empty states for all 6 timeline categories in both EN and DE", () => {
     const emptyPlan = createSampleTripResponse();
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: emptyPlan }} />);
 
@@ -436,11 +411,10 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
       "No active official alerts for your route.",
       "No public or school holiday advisories affect crossed states.",
       "No weather forecast segments available.",
-      "No live webcams found on this route.",
     ];
 
     const enTabs = getTimelineTabs(harness.container);
-    expect(enTabs).toHaveLength(7);
+    expect(enTabs).toHaveLength(6);
 
     for (let i = 0; i < enTabs.length; i += 1) {
       act(() => {
@@ -452,7 +426,7 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
       expect(panel?.textContent).toContain(expectedEnEmpty[i]);
     }
 
-    // Switch to DE -> currently selected tab (Webcams, index 6) stays active and all 7 DE empty states render
+    // Switch to DE -> currently selected tab (Weather, index 5) stays active and all 6 DE empty states render
     act(() => {
       harness.container
         .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
@@ -466,11 +440,10 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
       "Keine aktiven amtlichen Warnungen für deine Route.",
       "Keine Feiertage oder Schulferien in den durchfahrenen Bundesländern.",
       "Keine Wetterabschnitte verfügbar.",
-      "Keine Live-Webcams auf dieser Route gefunden.",
     ];
 
     const deTabs = getTimelineTabs(harness.container, "Meldungen & Bedingungen auf der Route");
-    expect(deTabs[6]?.getAttribute("aria-selected")).toBe("true");
+    expect(deTabs[5]?.getAttribute("aria-selected")).toBe("true");
 
     for (let i = 0; i < deTabs.length; i += 1) {
       act(() => {

@@ -4,7 +4,7 @@ export type VehicleFuelType = (typeof VEHICLE_FUEL_TYPES)[number];
 
 export type RiskLevel = "low" | "moderate" | "high";
 
-export type MapLayerKey = "closures" | "warnings" | "roadworks" | "webcams" | "stops" | "weather";
+export type MapLayerKey = "closures" | "warnings" | "roadworks" | "stops" | "weather";
 
 export type BundeslandCode =
   | "BW"
@@ -39,7 +39,7 @@ export type KnownDegradedSource =
   "autobahn" | "weather" | "brightsky" | "nina" | "holidays" | "tankerkoenig" | "geocode" | "route";
 
 export type AutobahnServiceKey =
-  "roadworks" | "closure" | "warning" | "webcam" | "parking_lorry" | "electric_charging_station";
+  "roadworks" | "closure" | "warning" | "parking_lorry" | "electric_charging_station";
 
 const AUTOBAHN_ID_REGEX = /^A\s?(\d{1,3})$/i;
 

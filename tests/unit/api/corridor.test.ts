@@ -80,10 +80,6 @@ describe("GET /api/corridor/[roadId]", () => {
         "rw-a3-passau-far",
       ]);
       expect(body.autobahn.warnings.map((item) => item.id)).toEqual(["warn-a3-seligenstadt"]);
-      expect(body.autobahn.webcams.map((item) => item.id)).toEqual([
-        "cam-a3-frankfurt",
-        "cam-a3-unsafe-url",
-      ]);
       expect(body.autobahn.parking.map((item) => item.id)).toEqual(["park-a3-spessart"]);
       expect(body.autobahn.evStations).toHaveLength(4);
       expect(body.autobahn.degradedSources).toEqual([]);
@@ -114,9 +110,9 @@ describe("GET /api/corridor/[roadId]", () => {
       expect(body.stops.degradedSources).toEqual([]);
       expect(body.degradedSources).toEqual([]);
 
-      // Only the 6 Autobahn services for A3 are fetched; zero weather/alerts/holiday/Tankerkoenig fetches
+      // Only the 5 Autobahn services for A3 are fetched; zero weather/alerts/holiday/Tankerkoenig fetches
       const calledUrls = fetchMock.mock.calls.map(([input]) => getRequestUrl(input));
-      expect(calledUrls).toHaveLength(6);
+      expect(calledUrls).toHaveLength(5);
       expect(
         calledUrls.every((called) =>
           called.startsWith("https://verkehr.autobahn.de/o/autobahn/A3/services/"),
@@ -262,7 +258,7 @@ describe("GET /api/corridor/[roadId]", () => {
       degradedSources: [],
     });
     expect(body.degradedSources).toEqual([]);
-    expect(emptyA100Fetch).toHaveBeenCalledTimes(6);
+    expect(emptyA100Fetch).toHaveBeenCalledTimes(5);
   });
 
   it("evaluates the default UTC departureIso per request when omitted", async () => {
@@ -324,7 +320,7 @@ describe("GET /api/corridor/[roadId]", () => {
       expect(body.degradedSources).toEqual([]);
 
       const calledUrls = fetchMock.mock.calls.map(([input]) => getRequestUrl(input));
-      expect(calledUrls).toHaveLength(6);
+      expect(calledUrls).toHaveLength(5);
       expect(calledUrls.some((url) => url.includes("tankerkoenig.de"))).toBe(false);
     }
 
@@ -358,7 +354,7 @@ describe("GET /api/corridor/[roadId]", () => {
         if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/closure") {
           return Promise.resolve(new Response("Closure Service Error", { status: 500 }));
         }
-        if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/webcam") {
+        if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry") {
           return Promise.reject(new TypeError("network down"));
         }
         return undefined;
@@ -378,17 +374,16 @@ describe("GET /api/corridor/[roadId]", () => {
 
     const body = JSON.parse(rawText) as TripPlanResponse;
     expect(body.autobahn.closures).toEqual([]);
-    expect(body.autobahn.webcams).toEqual([]);
+    expect(body.autobahn.parking).toEqual([]);
     expect(body.autobahn.roadworks).toHaveLength(4);
     expect(body.autobahn.warnings).toHaveLength(1);
-    expect(body.autobahn.parking).toHaveLength(1);
     expect(body.autobahn.evStations).toHaveLength(4);
     expect(body.stops.evStops).toHaveLength(4);
     expect(body.intelligence.summary).toEqual({
       overallRisk: "moderate",
       reasons: ["warnings_active", "roadworks_active"],
     });
-    expect(body.degradedSources).toEqual(["A3:closure", "A3:webcam"]);
+    expect(body.degradedSources).toEqual(["A3:closure", "A3:parking_lorry"]);
   });
 
   it("degrades gracefully on an 8-second Autobahn sub-service timeout with zero leaked timers", async () => {
@@ -397,7 +392,7 @@ describe("GET /api/corridor/[roadId]", () => {
     vi.stubGlobal(
       "fetch",
       createFullTripFetchMock((url, init) => {
-        if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/webcam") {
+        if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry") {
           return hanging(url, init);
         }
         return undefined;
@@ -416,13 +411,12 @@ describe("GET /api/corridor/[roadId]", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as TripPlanResponse;
-    expect(body.autobahn.webcams).toEqual([]);
+    expect(body.autobahn.parking).toEqual([]);
     expect(body.autobahn.closures).toHaveLength(2);
     expect(body.autobahn.roadworks).toHaveLength(4);
     expect(body.autobahn.warnings).toHaveLength(1);
-    expect(body.autobahn.parking).toHaveLength(1);
     expect(body.autobahn.evStations).toHaveLength(4);
     expect(body.stops.evStops).toHaveLength(4);
-    expect(body.degradedSources).toEqual(["A3:webcam"]);
+    expect(body.degradedSources).toEqual(["A3:parking_lorry"]);
   });
 });

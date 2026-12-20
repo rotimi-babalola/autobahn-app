@@ -19,7 +19,6 @@ import a3EvFixture from "../../fixtures/autobahn/a3-electric-charging-station.js
 import a3ParkingFixture from "../../fixtures/autobahn/a3-parking-lorry.json";
 import a3RoadworksFixture from "../../fixtures/autobahn/a3-roadworks.json";
 import a3WarningFixture from "../../fixtures/autobahn/a3-warning.json";
-import a3WebcamFixture from "../../fixtures/autobahn/a3-webcam.json";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import { createHangingFetch, jsonResponse } from "../helpers/http";
 
@@ -79,7 +78,6 @@ function createA3ServiceFetchMock() {
     "https://verkehr.autobahn.de/o/autobahn/A3/services/roadworks": a3RoadworksFixture,
     "https://verkehr.autobahn.de/o/autobahn/A3/services/closure": a3ClosureFixture,
     "https://verkehr.autobahn.de/o/autobahn/A3/services/warning": a3WarningFixture,
-    "https://verkehr.autobahn.de/o/autobahn/A3/services/webcam": a3WebcamFixture,
     "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry": a3ParkingFixture,
     "https://verkehr.autobahn.de/o/autobahn/A3/services/electric_charging_station": a3EvFixture,
   };
@@ -200,7 +198,6 @@ describe("autobahn-feed", () => {
         roadworks: [],
         closures: [],
         warnings: [],
-        webcams: [],
         parking: [],
         evStations: [],
         degradedSources: [],
@@ -223,13 +220,13 @@ describe("autobahn-feed", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("queries all 6 services in corridor mode without spatial clipping and normalizes coordinates, flags, webcams, and EV maxPowerKw", async () => {
+    it("queries all 5 services in corridor mode without spatial clipping and normalizes coordinates, flags, and EV maxPowerKw", async () => {
       const fetchMock = createA3ServiceFetchMock();
       vi.stubGlobal("fetch", fetchMock);
 
       const result = await getAutobahnFeed(createA3CorridorRoute());
 
-      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
       expect(result.roadsQueried).toEqual(["A3"]);
       expect(result.degradedSources).toEqual([]);
 
@@ -276,32 +273,6 @@ describe("autobahn-feed", () => {
         isBlocked: false,
       });
 
-      // Webcams: valid HTTP(S) URLs extracted, unsafe/malformed URLs stripped, numeric coords & "TRUE" accepted
-      expect(result.webcams).toHaveLength(2);
-      expect(result.webcams[0]).toEqual({
-        id: "cam-a3-frankfurt",
-        roadId: "A3",
-        kind: "webcam",
-        title: "A3 Frankfurter Kreuz Ost",
-        subtitle: "Blickrichtung Würzburg",
-        description: ["Live-Verkehrskamera"],
-        point: { lat: 50.046, lon: 8.59 },
-        isBlocked: false,
-        imageUrl: "https://verkehr.autobahn.de/o/autobahn/webcam/cam-a3-frankfurt.jpg",
-        streamUrl: "https://verkehr.autobahn.de/o/autobahn/webcam/cam-a3-frankfurt-stream",
-      });
-      expect(result.webcams[1]).toEqual({
-        id: "cam-a3-unsafe-url",
-        roadId: "A3",
-        kind: "webcam",
-        title: "A3 Seligenstadt Kamera",
-        description: [],
-        point: { lat: 50.012, lon: 8.86 },
-        isBlocked: true,
-      });
-      expect(result.webcams[1]?.imageUrl).toBeUndefined();
-      expect(result.webcams[1]?.streamUrl).toBeUndefined();
-
       // Parking
       expect(result.parking).toHaveLength(1);
       expect(result.parking[0]).toMatchObject({
@@ -320,25 +291,9 @@ describe("autobahn-feed", () => {
       ]);
     });
 
-    it("falls back to camelCase webcam URLs, strips control chars, rejects credentialed URLs, and parses hyphenated/dot-decimal EV kW", async () => {
+    it("parses hyphenated and dot-decimal EV kW ratings while ignoring negative values", async () => {
       const fetchMock = vi.fn<typeof fetch>(async (input) => {
         const url = getRequestUrl(input);
-        if (url.endsWith("/A3/services/webcam")) {
-          return jsonResponse({
-            webcam: [
-              {
-                identifier: "cam-fallback-urls",
-                title: "A3 Fallback Webcam",
-                description: [],
-                coordinate: { lat: "50.01", long: "8.86" },
-                imageurl: "https://user:pass@verkehr.autobahn.de/secret.jpg",
-                imageUrl: "https://verkehr.autobahn.de/fall\nback.jpg",
-                linkurl: "javascript:void(0)",
-                streamUrl: "http://verkehr.autobahn.de/fallback-stream",
-              },
-            ],
-          });
-        }
         if (url.endsWith("/A3/services/electric_charging_station")) {
           return jsonResponse({
             electric_charging_station: [
@@ -363,11 +318,6 @@ describe("autobahn-feed", () => {
 
       const result = await getAutobahnFeed(createA3CorridorRoute());
 
-      expect(result.webcams[0]).toMatchObject({
-        id: "cam-fallback-urls",
-        imageUrl: "https://verkehr.autobahn.de/fallback.jpg",
-        streamUrl: "http://verkehr.autobahn.de/fallback-stream",
-      });
       expect(result.evStations.map((s) => ({ id: s.id, maxPowerKw: s.maxPowerKw }))).toEqual([
         { id: "ev-dot-decimal", maxPowerKw: 50.5 },
         { id: "ev-hyphenated-prefix", maxPowerKw: 300 },
@@ -401,7 +351,7 @@ describe("autobahn-feed", () => {
         createA3CorridorRoute({ autobahnIds: ["a3", "A 3", "..", ".", "A3/../admin", "B10"] }),
       );
 
-      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
       expect(result.roadsQueried).toEqual(["A3"]);
       expect(result.closures).toEqual([
         {
@@ -447,12 +397,6 @@ describe("autobahn-feed", () => {
         "ev-a3-wuerzburg-hpc",
       ]);
       expect(result.evStations.map((item) => item.maxPowerKw)).toEqual([150.5, undefined, 300]);
-
-      // Webcams sorted along route: Frankfurter Kreuz before Seligenstadt
-      expect(result.webcams.map((item) => item.id)).toEqual([
-        "cam-a3-frankfurt",
-        "cam-a3-unsafe-url",
-      ]);
 
       // Warning and parking within 3 km are kept
       expect(result.warnings.map((item) => item.id)).toEqual(["warn-a3-seligenstadt"]);
@@ -526,7 +470,6 @@ describe("autobahn-feed", () => {
       expect(result.roadworks).toEqual([]);
       expect(result.closures).toEqual([]);
       expect(result.warnings).toEqual([]);
-      expect(result.webcams).toEqual([]);
       expect(result.parking).toEqual([]);
       expect(result.evStations).toEqual([]);
       expect(result.degradedSources).toEqual([]);
@@ -604,41 +547,40 @@ describe("autobahn-feed", () => {
 
       const route = createA3CorridorRoute();
 
-      // First call hits all 6 endpoints
+      // First call hits all 5 endpoints
       await getAutobahnFeed(route);
-      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
 
-      // Repeat call within 120s reuses cache for all 6 endpoints (0 new calls)
+      // Repeat call within 120s reuses cache for all 5 endpoints (0 new calls)
       await vi.advanceTimersByTimeAsync(119_000);
       await getAutobahnFeed(route);
-      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
 
-      // At 120s, only volatile services (closure, warning, webcam) expire and refetch (3 new calls)
+      // At 120s, only volatile services (closure, warning) expire and refetch (2 new calls)
       await vi.advanceTimersByTimeAsync(1_000);
       await getAutobahnFeed(route);
-      expect(fetchMock).toHaveBeenCalledTimes(9);
-      const refetchedAt120s = fetchMock.mock.calls.slice(6).map((call) => getRequestUrl(call[0]));
+      expect(fetchMock).toHaveBeenCalledTimes(7);
+      const refetchedAt120s = fetchMock.mock.calls.slice(5).map((call) => getRequestUrl(call[0]));
       expect(refetchedAt120s).toEqual([
         "https://verkehr.autobahn.de/o/autobahn/A3/services/closure",
         "https://verkehr.autobahn.de/o/autobahn/A3/services/warning",
-        "https://verkehr.autobahn.de/o/autobahn/A3/services/webcam",
       ]);
 
       // At 240s, volatile services expire a second time while slower services stay cached
       await vi.advanceTimersByTimeAsync(120_000);
       await getAutobahnFeed(route);
-      expect(fetchMock).toHaveBeenCalledTimes(12);
+      expect(fetchMock).toHaveBeenCalledTimes(9);
 
-      // At 299s, all 6 services are still within their respective TTLs (0 new calls)
+      // At 299s, all 5 services are still within their respective TTLs (0 new calls)
       await vi.advanceTimersByTimeAsync(59_000);
       await getAutobahnFeed(route);
-      expect(fetchMock).toHaveBeenCalledTimes(12);
+      expect(fetchMock).toHaveBeenCalledTimes(9);
 
       // At 300s, only the 3 slower services (roadworks, parking_lorry, electric_charging_station) expire and refetch
       await vi.advanceTimersByTimeAsync(1_000);
       await getAutobahnFeed(route);
-      expect(fetchMock).toHaveBeenCalledTimes(15);
-      const refetchedAt300s = fetchMock.mock.calls.slice(12).map((call) => getRequestUrl(call[0]));
+      expect(fetchMock).toHaveBeenCalledTimes(12);
+      const refetchedAt300s = fetchMock.mock.calls.slice(9).map((call) => getRequestUrl(call[0]));
       expect(refetchedAt300s).toEqual([
         "https://verkehr.autobahn.de/o/autobahn/A3/services/roadworks",
         "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry",
@@ -668,7 +610,7 @@ describe("autobahn-feed", () => {
       });
       vi.stubGlobal("fetch", fetchMock);
 
-      // 3 roads * 6 services = 18 total requests
+      // 3 roads * 5 services = 15 total requests
       const feedPromise = getAutobahnFeed(
         createA3CorridorRoute({ autobahnIds: ["A3", "A5", "A7"] }),
       );
@@ -687,7 +629,7 @@ describe("autobahn-feed", () => {
       }
 
       const result = await feedPromise;
-      expect(fetchMock).toHaveBeenCalledTimes(18);
+      expect(fetchMock).toHaveBeenCalledTimes(15);
       expect(peakConcurrency).toBe(6);
       expect(activeRequests).toBe(0);
       expect(result.roadsQueried).toEqual(["A3", "A5", "A7"]);
@@ -699,7 +641,6 @@ describe("autobahn-feed", () => {
 
       let warningAttempts = 0;
       let closureAttempts = 0;
-      let webcamAttempts = 0;
       let parkingAttempts = 0;
       let evAttempts = 0;
 
@@ -722,19 +663,6 @@ describe("autobahn-feed", () => {
             return createHangingFetch()(input, init);
           }
           return Promise.resolve(jsonResponse(a3ClosureFixture));
-        }
-
-        if (url.endsWith("/A3/services/webcam")) {
-          webcamAttempts += 1;
-          if (webcamAttempts === 1) {
-            return Promise.resolve(
-              new Response("{invalid json", {
-                status: 200,
-                headers: { "content-type": "application/json" },
-              }),
-            );
-          }
-          return Promise.resolve(jsonResponse(a3WebcamFixture));
         }
 
         if (url.endsWith("/A3/services/parking_lorry")) {
@@ -761,7 +689,7 @@ describe("autobahn-feed", () => {
       });
       vi.stubGlobal("fetch", fetchMock);
 
-      // First call: 5 services fail (HTTP 500, 8s timeout, malformed JSON, invalid envelope, network error), 1 succeeds
+      // First call: 4 services fail (HTTP 500, 8s timeout, invalid envelope, network error), 1 succeeds
       const firstPromise = getAutobahnFeed(createA3CorridorRoute());
       await vi.advanceTimersByTimeAsync(DEFAULT_HTTP_TIMEOUT_MS);
       const firstResult = await firstPromise;
@@ -771,13 +699,11 @@ describe("autobahn-feed", () => {
       expect(firstResult.roadworks).toHaveLength(4);
       expect(firstResult.closures).toEqual([]);
       expect(firstResult.warnings).toEqual([]);
-      expect(firstResult.webcams).toEqual([]);
       expect(firstResult.parking).toEqual([]);
       expect(firstResult.evStations).toEqual([]);
       expect(firstResult.degradedSources).toEqual([
         "A3:closure",
         "A3:warning",
-        "A3:webcam",
         "A3:parking_lorry",
         "A3:electric_charging_station",
       ]);
@@ -787,12 +713,11 @@ describe("autobahn-feed", () => {
       expect(retryResult.degradedSources).toEqual([]);
       expect(retryResult.closures).toHaveLength(2);
       expect(retryResult.warnings).toHaveLength(1);
-      expect(retryResult.webcams).toHaveLength(2);
       expect(retryResult.parking).toHaveLength(1);
       expect(retryResult.roadworks).toHaveLength(4);
       expect(retryResult.evStations).toHaveLength(4);
-      // 6 calls initially + 5 retried failed endpoints (roadworks served from cache)
-      expect(fetchMock).toHaveBeenCalledTimes(11);
+      // 5 calls initially + 4 retried failed endpoints (roadworks served from cache)
+      expect(fetchMock).toHaveBeenCalledTimes(9);
     });
 
     it("handles fallback titles, mixed description types, and corridor-mode multi-road deduplication", async () => {

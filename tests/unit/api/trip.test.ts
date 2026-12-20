@@ -181,7 +181,6 @@ describe("POST /api/trip", () => {
     expect(demoBody.autobahn.closures).toHaveLength(1);
     expect(demoBody.autobahn.warnings).toHaveLength(1);
     expect(demoBody.autobahn.roadworks).toHaveLength(3);
-    expect(demoBody.autobahn.webcams).toHaveLength(2);
     expect(demoBody.autobahn.parking).toHaveLength(1);
     expect(demoBody.autobahn.evStations).toHaveLength(3);
     expect(demoBody.intelligence.weatherAlongRoute).toHaveLength(3);
@@ -388,7 +387,6 @@ describe("POST /api/trip", () => {
       "A3:roadworks",
       "A3:closure",
       "A3:warning",
-      "A3:webcam",
       "A3:parking_lorry",
       "A3:electric_charging_station",
       "brightsky",
@@ -481,7 +479,6 @@ describe("POST /api/trip", () => {
       "A3:roadworks",
       "A3:closure",
       "A3:warning",
-      "A3:webcam",
       "A3:parking_lorry",
       "A3:electric_charging_station",
       "brightsky",
@@ -512,8 +509,8 @@ describe("POST /api/trip", () => {
     vi.stubGlobal(
       "fetch",
       createFullTripFetchMock((url) => {
-        if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/webcam") {
-          return Promise.resolve(new Response("Webcam Down", { status: 503 }));
+        if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry") {
+          return Promise.resolve(new Response("Parking Down", { status: 503 }));
         }
         if (url.startsWith("https://api.brightsky.dev/")) {
           return Promise.resolve(new Response("Bright Sky Down", { status: 503 }));
@@ -538,15 +535,14 @@ describe("POST /api/trip", () => {
     expect(body.autobahn.closures).toHaveLength(1);
     expect(body.autobahn.roadworks).toHaveLength(3);
     expect(body.autobahn.warnings).toHaveLength(1);
-    expect(body.autobahn.parking).toHaveLength(1);
+    expect(body.autobahn.parking).toEqual([]);
     expect(body.autobahn.evStations).toHaveLength(3);
-    expect(body.autobahn.webcams).toEqual([]);
     expect(body.intelligence.summary).toEqual({
       overallRisk: "high",
       reasons: ["closures_active", "warnings_active", "roadworks_active"],
     });
     expect(body.degradedSources).toEqual([
-      "A3:webcam",
+      "A3:parking_lorry",
       "brightsky",
       "nina",
       "holidays",

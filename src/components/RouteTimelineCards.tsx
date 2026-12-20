@@ -36,10 +36,6 @@ const BADGE_TONES = {
     badge: "bg-status-go-bg text-status-go-text",
     dot: "bg-status-go",
   },
-  webcam: {
-    badge: "bg-status-webcam-bg text-status-webcam-text",
-    dot: "bg-status-webcam",
-  },
   neutral: {
     badge: "border border-surface-pressed bg-surface-soft text-ink",
     dot: "bg-ink-body",
@@ -143,13 +139,11 @@ function TimelineCardFrame({
   cardKind,
   cardId,
   focusAction,
-  leadingActions,
   children,
 }: {
   readonly cardKind: string;
   readonly cardId?: string;
   readonly focusAction?: CardFocusAction;
-  readonly leadingActions?: ReactNode;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -168,7 +162,6 @@ function TimelineCardFrame({
 
       {focusAction !== undefined ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-surface-pressed pt-3">
-          {leadingActions}
           <button
             type="button"
             aria-pressed={focusAction.isFocused}
@@ -449,70 +442,6 @@ export const WeatherSegmentCard = memo(function WeatherSegmentCard({
             </StatusBadge>
           ))}
         </div>
-      ) : null}
-    </TimelineCardFrame>
-  );
-});
-
-export const WebcamCard = memo(function WebcamCard({
-  item,
-  isFocused,
-  onFocusItem,
-  onOpenWebcam,
-}: {
-  readonly item: AutobahnItem;
-  readonly isFocused: boolean;
-  readonly onFocusItem: (target: MapFocusTarget | null) => void;
-  readonly onOpenWebcam: (webcam: AutobahnItem) => void;
-}) {
-  const { format, t } = useI18n();
-  const roadId = item.roadId.trim();
-  const title = item.title.trim() || t("webcamModal.dialogLabel");
-  const subtitle = item.subtitle?.trim() ?? "";
-  const distanceKm = getValidDistanceKm(item.distanceToRouteKm);
-
-  return (
-    <TimelineCardFrame
-      cardKind="webcam"
-      cardId={item.id}
-      focusAction={{
-        target: { kind: "webcam", id: item.id, point: item.point },
-        isFocused,
-        ariaLabel: t("timeline.focusItemLabel", { title }),
-        onFocusItem,
-      }}
-      leadingActions={
-        <button
-          type="button"
-          aria-label={t("timeline.previewWebcamLabel", { title })}
-          onClick={() => onOpenWebcam(item)}
-          className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill bg-uber-black px-4 py-2 text-xs font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
-        >
-          {t("timeline.previewWebcam")}
-        </button>
-      }
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {roadId.length > 0 ? (
-          <StatusBadge
-            style={BADGE_TONES.webcam}
-            className="tabular-nums"
-            dataAttrs={{ "data-webcam-road-tag": roadId }}
-          >
-            {roadId}
-          </StatusBadge>
-        ) : null}
-
-        {distanceKm !== null ? (
-          <span className="min-w-0 max-w-full tabular-nums text-xs text-ink-body">
-            {t("timeline.offRouteLabel", { distance: format.distanceKm(distanceKm) })}
-          </span>
-        ) : null}
-      </div>
-
-      <h3 className="mt-2 break-words text-sm font-bold leading-5 text-ink">{title}</h3>
-      {subtitle.length > 0 ? (
-        <p className="mt-0.5 break-words text-xs font-medium text-ink-body">{subtitle}</p>
       ) : null}
     </TimelineCardFrame>
   );

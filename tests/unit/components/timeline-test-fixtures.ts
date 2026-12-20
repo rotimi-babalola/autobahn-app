@@ -25,23 +25,6 @@ export function createRoadEvent(
   };
 }
 
-export function createWebcamItem(overrides: Partial<AutobahnItem> = {}): AutobahnItem {
-  return {
-    id: "cam-a3-1",
-    roadId: "A3",
-    kind: "webcam",
-    title: "A3 Aschaffenburg West",
-    subtitle: "Richtung Würzburg",
-    description: [],
-    point: { lat: 49.973, lon: 9.104 },
-    isBlocked: false,
-    distanceToRouteKm: 0.2,
-    imageUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.jpg",
-    streamUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.m3u8",
-    ...overrides,
-  };
-}
-
 export function createOfficialAlert(overrides: Partial<OfficialAlert> = {}): OfficialAlert {
   return {
     id: "alert-1",

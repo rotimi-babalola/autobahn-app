@@ -62,7 +62,6 @@ export async function assembleTripPlan(
         roadworks: [],
         closures: [],
         warnings: [],
-        webcams: [],
         parking: [],
         evStations: [],
         degradedSources: ["autobahn"],

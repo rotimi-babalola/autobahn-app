@@ -25,7 +25,6 @@ const SAMPLE_TRIP_PLAN: TripPlanResponse = {
     roadworks: [],
     closures: [],
     warnings: [],
-    webcams: [],
     parking: [],
     evStations: [],
     degradedSources: [],

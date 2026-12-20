@@ -109,14 +109,7 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
       expect(getDictionary("de").fuelTypes[fuelType].length).toBeGreaterThan(0);
     }
 
-    const mapLayers: MapLayerKey[] = [
-      "closures",
-      "warnings",
-      "roadworks",
-      "webcams",
-      "stops",
-      "weather",
-    ];
+    const mapLayers: MapLayerKey[] = ["closures", "warnings", "roadworks", "stops", "weather"];
     for (const layer of mapLayers) {
       expect(getDictionary("en").map.layers[layer].length).toBeGreaterThan(0);
       expect(getDictionary("de").map.layers[layer].length).toBeGreaterThan(0);
@@ -151,8 +144,6 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(translate("en", "app.localeDe")).toBe("DE");
     expect(translate("de", "app.localeEn")).toBe("EN");
     expect(translate("de", "app.localeDe")).toBe("DE");
-    expect(translate("en", "webcamModal.locationLabel")).toBe("Location");
-    expect(translate("de", "webcamModal.locationLabel")).toBe("Standort");
 
     expect(translate("en", "demoPrices.badge")).toBe("Demo prices");
     expect(translate("de", "demoPrices.badge")).toBe("Demopreise");
@@ -174,12 +165,6 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     const tDe = createTranslator("de");
     expect(tEn("stops.savingsBadge", { savings: "-14.2 ct/L" })).toBe("-14.2 ct/L vs avg");
     expect(tDe("stops.savingsBadge", { savings: "-14,2 ct/L" })).toBe("-14,2 ct/L vs. Routen-Ø");
-    expect(tEn("webcamModal.snapshotAlt", { title: "A3 Würzburg" })).toBe(
-      "Live webcam snapshot: A3 Würzburg",
-    );
-    expect(tDe("webcamModal.snapshotAlt", { title: "A3 Würzburg" })).toBe(
-      "Live-Webcam-Aufnahme: A3 Würzburg",
-    );
     expect(translate("en", "timeline.countSummaryOne")).toBe("1 item");
     expect(translate("de", "timeline.countSummaryOne")).toBe("1 Eintrag");
 
@@ -239,7 +224,7 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(translateDegradedSource("en", "tankerkoenig")).toBe("Tankerkönig fuel prices");
     expect(translateDegradedSource("de", "tankerkoenig")).toBe("Tankerkönig-Kraftstoffpreise");
 
-    expect(translateDegradedSource("en", "A3:webcam")).toBe("A3 (Webcams)");
+    expect(translateDegradedSource("en", "A3:warning")).toBe("A3 (Warnings)");
     expect(translateDegradedSource("de", "A3:roadworks")).toBe("A3 (Baustellen)");
     expect(translateDegradedSource("en", "A7:closure")).toBe("A7 (Closures)");
     expect(translateDegradedSource("de", "A7:closure")).toBe("A7 (Sperrungen)");

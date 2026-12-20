@@ -7,10 +7,10 @@ Bilingual (`EN`/`DE`) Autobahn Trip & Fuel/EV Co-Pilot built with Next.js (App R
 | Module ID | Responsibility | Depends on | Spec |
 |---|---|---|---|
 | `route-engine` | Geocode places (`photon.komoot.io`), compute A→B route & extract Autobahn IDs/waypoints (OSRM), map waypoints to German states (*Bundesländer*), support direct corridor mode | — | [SPEC-route-engine.md](./SPEC-route-engine.md) |
-| `autobahn-feed` | Query & cache `verkehr.autobahn.de` (roadworks, closures, warnings, webcams, parking, EV stations) and filter items within corridor distance of the route | `route-engine` | [SPEC-autobahn-feed.md](./SPEC-autobahn-feed.md) |
+| `autobahn-feed` | Query & cache `verkehr.autobahn.de` (roadworks, closures, warnings, parking, EV stations) and filter items within corridor distance of the route | `route-engine` | [SPEC-autobahn-feed.md](./SPEC-autobahn-feed.md) |
 | `trip-intelligence` | Sample ETA-aligned DWD weather (`brightsky.dev`), fetch active NINA/DWD alerts (`warnung.bund.de`), evaluate Bundesland public/school holiday congestion risk (`feiertage-api.de`, `mehr-schulferien.de`), and compute trip risk summary | `route-engine` | [SPEC-trip-intelligence.md](./SPEC-trip-intelligence.md) |
 | `fuel-ev-stops` | Query `tankerkoenig.de` around route stop intervals (with official demo-key fallback), combine with Autobahn EV chargers, rank cheapest/best stops by vehicle type | `route-engine`, `autobahn-feed` | [SPEC-fuel-ev-stops.md](./SPEC-fuel-ev-stops.md) |
-| `web-app` | Next.js App Router BFF endpoints, bilingual (`EN`/`DE`) mobile-first PWA UI, MapLibre interactive map with layered toggles, timeline/webcam viewer, stop cards, and `localStorage` saved trips | `route-engine`, `autobahn-feed`, `trip-intelligence`, `fuel-ev-stops` | [SPEC-web-app.md](./SPEC-web-app.md) |
+| `web-app` | Next.js App Router BFF endpoints, bilingual (`EN`/`DE`) mobile-first PWA UI, MapLibre interactive map with layered toggles, route events timeline, stop cards, and `localStorage` saved trips | `route-engine`, `autobahn-feed`, `trip-intelligence`, `fuel-ev-stops` | [SPEC-web-app.md](./SPEC-web-app.md) |
 
 **Build order:** `route-engine` → `autobahn-feed`, `trip-intelligence` (parallel) → `fuel-ev-stops` → `web-app`
 
@@ -51,7 +51,7 @@ src/
 │   ├── autobahn-feed/       # verkehr.autobahn.de client, spatial corridor filter, types
 │   ├── trip-intelligence/   # Bright Sky weather, NINA alerts, holiday/Reisewelle risk scoring
 │   └── fuel-ev-stops/       # Tankerkönig client + demo fallback, EV stop aggregation & ranking
-├── components/              # MapLibre map, trip form, severity drawer, webcam modal, stop cards
+├── components/              # MapLibre map, trip form, severity drawer, route timeline, stop cards
 ├── i18n/                    # Typed EN / DE dictionaries and hook
 └── lib/                     # Shared fetch-with-timeout/cache, haversine/corridor geo math, env config
 tests/
