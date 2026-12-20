@@ -1,6 +1,6 @@
 "use client";
 
-import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
+import type { GeoJSONSource, MapEventType, Map as MapLibreMap } from "maplibre-gl";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import {
   createDestinationSquareImage,
@@ -23,6 +23,8 @@ import {
   type MapCameraTarget,
 } from "./map-geometry";
 
+export type MapFallbackReason = "webgl" | "style";
+
 export interface AutobahnMapEngine {
   syncPlan(plan: TripPlanResponse | null): void;
   destroy(): void;
@@ -31,7 +33,7 @@ export interface AutobahnMapEngine {
 export interface CreateMapEngineOptions {
   readonly container: HTMLElement;
   readonly signal: AbortSignal;
-  readonly onFatalError?: () => void;
+  readonly onFatalError?: (reason: MapFallbackReason) => void;
 }
 
 const CAMERA_ANIMATION_DURATION_MS = 600;
@@ -219,6 +221,13 @@ function applyCameraTarget(
   }
 }
 
+function isTileOrSourceError(event: unknown): boolean {
+  if (typeof event !== "object" || event === null) {
+    return false;
+  }
+  return ("tile" in event && event.tile != null) || ("sourceId" in event && event.sourceId != null);
+}
+
 export async function createMapEngine({
   container,
   signal,
@@ -256,10 +265,55 @@ export async function createMapEngine({
   let styleReady = false;
   let pendingPlan: TripPlanResponse | null = null;
   let hadActivePlan = false;
-  let resizeObserver: ResizeObserver | null = null;
+  const cleanups: Array<() => void> = [];
+
+  const addCleanup = (cleanup: () => void) => {
+    cleanups.push(cleanup);
+  };
+
+  const runSafeCleanup = (cleanup: () => void) => {
+    try {
+      cleanup();
+    } catch {
+      // Ignore cleanup errors during teardown
+    }
+  };
+
+  const destroy = () => {
+    if (destroyed) {
+      return;
+    }
+    destroyed = true;
+    while (cleanups.length > 0) {
+      const cleanup = cleanups.pop();
+      if (cleanup) {
+        runSafeCleanup(cleanup);
+      }
+    }
+    runSafeCleanup(() => map.remove());
+  };
+
+  const triggerFatalError = (reason: MapFallbackReason) => {
+    if (destroyed) {
+      return;
+    }
+    destroy();
+    onFatalError?.(reason);
+  };
+
+  const addMapListener = <T extends keyof MapEventType>(
+    event: T,
+    listener: (ev: MapEventType[T]) => void,
+  ) => {
+    map.on(event, listener);
+    addCleanup(() => map.off(event, listener));
+  };
 
   const applyPlanToMap = (plan: TripPlanResponse | null) => {
     if (destroyed || !styleReady) {
+      return;
+    }
+    if (plan === null && !hadActivePlan) {
       return;
     }
 
@@ -276,59 +330,36 @@ export async function createMapEngine({
   };
 
   const initializeLoadedStyle = () => {
+    if (destroyed || styleReady) {
+      return;
+    }
     styleReady = true;
     ensureBaseRouteLayers(map);
-    applyPlanToMap(pendingPlan);
-  };
-
-  const runSafeCleanup = (cleanup: () => void) => {
-    try {
-      cleanup();
-    } catch {
-      // Ignore cleanup errors during teardown
+    if (pendingPlan !== null) {
+      applyPlanToMap(pendingPlan);
     }
   };
 
-  const destroy = () => {
-    if (destroyed) {
-      return;
-    }
-    destroyed = true;
-    resizeObserver?.disconnect();
-    resizeObserver = null;
-    runSafeCleanup(() => map.off("load", handleLoad));
-    runSafeCleanup(() => map.off("error", handleError));
-    runSafeCleanup(() => map.remove());
-  };
-
-  const triggerFatalError = () => {
-    if (destroyed) {
-      return;
-    }
-    destroy();
-    onFatalError?.();
-  };
-
-  const handleLoad = () => {
-    if (destroyed) {
+  const handleStyleReady = () => {
+    if (destroyed || styleReady) {
       return;
     }
     try {
       initializeLoadedStyle();
     } catch {
-      triggerFatalError();
+      triggerFatalError("webgl");
     }
   };
 
-  const handleError = () => {
-    if (destroyed || styleReady) {
+  const handleError = (event: unknown) => {
+    if (destroyed || styleReady || isTileOrSourceError(event)) {
       return;
     }
-    triggerFatalError();
+    triggerFatalError("style");
   };
 
   try {
-    map.on("error", handleError);
+    addMapListener("error", handleError);
 
     if (typeof maplibre.NavigationControl === "function") {
       map.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
@@ -337,11 +368,12 @@ export async function createMapEngine({
     if (typeof map.isStyleLoaded === "function" && map.isStyleLoaded()) {
       initializeLoadedStyle();
     } else {
-      map.on("load", handleLoad);
+      addMapListener("style.load", handleStyleReady);
+      addMapListener("load", handleStyleReady);
     }
 
     if (typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(() => {
+      const observer = new ResizeObserver(() => {
         if (destroyed) {
           return;
         }
@@ -351,7 +383,8 @@ export async function createMapEngine({
           // Ignore resize errors on detached canvas
         }
       });
-      resizeObserver.observe(container);
+      addCleanup(() => observer.disconnect());
+      observer.observe(container);
     }
   } catch {
     destroy();

@@ -54,11 +54,6 @@ export type MapCameraTarget =
       readonly kind: "center";
       readonly center: LngLatTuple;
       readonly zoom: number;
-    }
-  | {
-      readonly kind: "overview";
-      readonly center: LngLatTuple;
-      readonly zoom: number;
     };
 
 export interface RouteEndpointProperties {
@@ -83,7 +78,7 @@ export function createEmptyFeatureCollection<
 
 function createOverviewCameraTarget(): MapCameraTarget {
   return {
-    kind: "overview",
+    kind: "center",
     center: [GERMANY_OVERVIEW_CAMERA.center[0], GERMANY_OVERVIEW_CAMERA.center[1]],
     zoom: GERMANY_OVERVIEW_CAMERA.zoom,
   };
@@ -157,7 +152,7 @@ function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
 
   const originCoord = explicitOrigin ?? coordinates[0] ?? null;
   const destinationCoord =
-    explicitDestination ?? (coordinates.length >= 2 ? coordinates[coordinates.length - 1]! : null);
+    explicitDestination ?? (coordinates.length >= 2 ? (coordinates.at(-1) ?? null) : null);
 
   const route: GeoJSON.FeatureCollection<GeoJSON.LineString> =
     coordinates.length >= 2

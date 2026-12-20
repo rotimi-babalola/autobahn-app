@@ -126,7 +126,7 @@ export function createMockMapInstance(
       instance.removed = true;
     }),
     emit: (event: string, payload?: unknown) => {
-      if (event === "load") {
+      if (event === "load" || event === "style.load") {
         instance.styleLoaded = true;
       }
       const handlers = [...(listeners.get(event) ?? [])];

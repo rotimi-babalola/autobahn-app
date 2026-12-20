@@ -100,6 +100,8 @@ export const de = {
     webglFallbackTitle: "Interaktive Karte nicht verfügbar",
     webglFallbackDescription:
       "WebGL ist in diesem Browser nicht verfügbar. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
+    styleFallbackDescription:
+      "Der Kartenstil konnte derzeit nicht geladen werden. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
     toggleLayerShow: "{layer} auf der Karte anzeigen",
     toggleLayerHide: "{layer} auf der Karte ausblenden",
     layers: {

@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import type { AppShellSlotProps } from "./app-shell-types";
-import { createMapEngine, type AutobahnMapEngine } from "./map-engine";
+import { createMapEngine, type AutobahnMapEngine, type MapFallbackReason } from "./map-engine";
 import type { PlanRequestState } from "./usePlanRequest";
 
 export type AutobahnMapProps = AppShellSlotProps;
@@ -30,20 +30,26 @@ function formatReadyAnnouncement(
   });
 }
 
-interface WebGlFallbackSurfaceProps {
+interface MapFallbackSurfaceProps {
+  readonly reason: MapFallbackReason;
   readonly requestState: PlanRequestState;
   readonly readyAnnouncement: string | null;
   readonly t: I18nContextValue["t"];
 }
 
-function WebGlFallbackSurface({
+function MapFallbackSurface({
+  reason,
   requestState,
   readyAnnouncement,
   t,
-}: WebGlFallbackSurfaceProps) {
+}: MapFallbackSurfaceProps) {
+  const description = t(
+    reason === "style" ? "map.styleFallbackDescription" : "map.webglFallbackDescription",
+  );
+
   return (
     <div
-      data-map-fallback="webgl"
+      data-map-fallback={reason}
       className="flex h-full w-full items-center justify-center bg-surface-subtle p-6 pb-32 text-center lg:pb-6"
     >
       <div className="flex max-w-sm flex-col gap-3 rounded-card border border-surface-pressed bg-canvas p-6 shadow-float">
@@ -51,7 +57,7 @@ function WebGlFallbackSurface({
           <h2 className="font-display text-base font-bold text-ink">
             {t("map.webglFallbackTitle")}
           </h2>
-          <p className="text-sm leading-5 text-ink-body">{t("map.webglFallbackDescription")}</p>
+          <p className="text-sm leading-5 text-ink-body">{description}</p>
         </div>
 
         <div className="border-t border-surface-pressed pt-3">
@@ -88,7 +94,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   const latestSyncedPlanRef = useRef<TripPlanResponse | null>(
     requestState.status === "ready" ? requestState.plan : null,
   );
-  const [isFallback, setIsFallback] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<MapFallbackReason | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -97,12 +103,12 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     }
 
     const controller = new AbortController();
-    const enterFallback = () => {
+    const enterFallback = (reason: MapFallbackReason = "webgl") => {
       if (controller.signal.aborted) {
         return;
       }
       engineRef.current = null;
-      setIsFallback(true);
+      setFallbackReason(reason);
     };
 
     void createMapEngine({
@@ -117,7 +123,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
         }
 
         if (!engine) {
-          enterFallback();
+          enterFallback("webgl");
           return;
         }
 
@@ -125,7 +131,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
         engine.syncPlan(latestSyncedPlanRef.current);
       })
       .catch(() => {
-        enterFallback();
+        enterFallback("webgl");
       });
 
     return () => {
@@ -146,9 +152,10 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
 
   const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
-  if (isFallback) {
+  if (fallbackReason !== null) {
     return (
-      <WebGlFallbackSurface
+      <MapFallbackSurface
+        reason={fallbackReason}
         requestState={requestState}
         readyAnnouncement={readyAnnouncement}
         t={t}
