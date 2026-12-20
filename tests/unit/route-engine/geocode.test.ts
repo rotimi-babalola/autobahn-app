@@ -321,15 +321,136 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("maps HTTP 5xx/429 errors, network failures, malformed JSON, and invalid schemas/coordinates to UPSTREAM_UNAVAILABLE without caching failures", async () => {
+  it("falls back to Open-Meteo when Photon is unreachable for prefix queries like 'duisbur'", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }))
-      .mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }))
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(new Response("<html>oops</html>", { status: 200 }))
-      .mockResolvedValueOnce(jsonResponse({ type: "FeatureCollection", features: "not-an-array" }))
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED 116.202.51.114:443"))
       .mockResolvedValueOnce(
+        jsonResponse({
+          results: [
+            {
+              id: 2934691,
+              name: "Duisburg",
+              latitude: 51.43247,
+              longitude: 6.76516,
+              country_code: "DE",
+              country: "Germany",
+              admin1: "North Rhine-Westphalia",
+              admin4: "Duisburg",
+              postcodes: ["47259"],
+            },
+            {
+              id: 2813505,
+              name: "Wedau",
+              latitude: 51.3921,
+              longitude: 6.79387,
+              country_code: "DE",
+              country: "Germany",
+              admin1: "North Rhine-Westphalia",
+              admin4: "Duisburg",
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("duisbur", "en");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const fallbackUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(fallbackUrl.origin + fallbackUrl.pathname).toBe(
+      "https://geocoding-api.open-meteo.com/v1/search",
+    );
+    expect(fallbackUrl.searchParams.get("name")).toBe("duisbur");
+    expect(fallbackUrl.searchParams.get("countryCode")).toBe("DE");
+    expect(fallbackUrl.searchParams.get("language")).toBe("en");
+
+    expect(results).toEqual([
+      {
+        label: "Duisburg, North Rhine-Westphalia",
+        city: "Duisburg",
+        state: "NW",
+        point: { lat: 51.43247, lon: 6.76516 },
+      },
+      {
+        label: "Wedau, Duisburg, North Rhine-Westphalia",
+        city: "Duisburg",
+        state: "NW",
+        point: { lat: 51.3921, lon: 6.79387 },
+      },
+    ]);
+  });
+
+  it("falls back to Nominatim when Photon is unreachable and Open-Meteo returns no matches (e.g. postcodes or street addresses)", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED 116.202.51.114:443"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            lat: "51.4326231",
+            lon: "6.7678271",
+            name: "47051",
+            display_name: "47051, Duisburg, Nordrhein-Westfalen, Deutschland",
+            address: {
+              postcode: "47051",
+              city: "Duisburg",
+              state: "Nordrhein-Westfalen",
+              "ISO3166-2-lvl4": "DE-NW",
+              country: "Deutschland",
+              country_code: "de",
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("47051", "de");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const nominatimUrl = new URL(String(fetchMock.mock.calls[2]?.[0]));
+    expect(nominatimUrl.origin + nominatimUrl.pathname).toBe(
+      "https://nominatim.openstreetmap.org/search",
+    );
+    expect(nominatimUrl.searchParams.get("q")).toBe("47051");
+    expect(nominatimUrl.searchParams.get("countrycodes")).toBe("de");
+
+    expect(results).toEqual([
+      {
+        label: "47051 Duisburg, Nordrhein-Westfalen",
+        city: "Duisburg",
+        postcode: "47051",
+        state: "NW",
+        point: { lat: 51.4326231, lon: 6.7678271 },
+      },
+    ]);
+  });
+
+  it("throws GEOCODE_EMPTY when Photon is unavailable and fallback providers confirm zero matches", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(jsonResponse([]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await searchPlaces("zzzzzznotaplace", "en").catch((e: unknown) => e);
+    expect(isRouteEngineError(err)).toBe(true);
+    expect((err as RouteEngineError).code).toBe("GEOCODE_EMPTY");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("maps HTTP 5xx/429 errors, network failures, malformed JSON, and invalid schemas/coordinates to UPSTREAM_UNAVAILABLE without caching failures", async () => {
+    const photonResponses: Array<() => Promise<Response>> = [
+      async () => new Response("Service Unavailable", { status: 503 }),
+      async () => new Response("Too Many Requests", { status: 429 }),
+      async () => {
+        throw new TypeError("network down");
+      },
+      async () => new Response("<html>oops</html>", { status: 200 }),
+      async () => jsonResponse({ type: "FeatureCollection", features: "not-an-array" }),
+      async () =>
         jsonResponse({
           type: "FeatureCollection",
           features: [
@@ -340,8 +461,21 @@ describe("searchPlaces", () => {
             },
           ],
         }),
-      )
-      .mockResolvedValueOnce(jsonResponse(searchMuenchenDeFixture));
+      async () => jsonResponse(searchMuenchenDeFixture),
+    ];
+
+    let photonCallIndex = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://photon.komoot.io/api/")) {
+        const next = photonResponses[photonCallIndex++];
+        if (!next) {
+          throw new Error("Unexpected extra Photon call");
+        }
+        return next();
+      }
+      return new Response("Fallback unavailable", { status: 503 });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const http503Err = await searchPlaces("München", "de").catch((e: unknown) => e);
@@ -376,6 +510,6 @@ describe("searchPlaces", () => {
 
     const recovered = await searchPlaces("München", "de");
     expect(recovered).toHaveLength(2);
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(photonCallIndex).toBe(7);
   });
 });
