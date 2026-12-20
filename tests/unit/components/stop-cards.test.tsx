@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AppShell, type AppShellMapSlotProps } from "@/components/AppShell";
+import { AppShell } from "@/components/AppShell";
 import { MAX_EV_DESCRIPTION_LINES } from "@/components/StopCardList";
 import type { EvStop, FuelStop } from "@/modules/fuel-ev-stops/types";
 import {
   createComponentTestHarness,
+  createMapFocusProbe,
   createSampleCorridorResponse,
   createSampleTripResponse,
 } from "./test-helpers";
@@ -42,19 +43,6 @@ function createEvStop(overrides: Partial<EvStop> = {}): EvStop {
     routeProgressKm: 245,
     ...overrides,
   };
-}
-
-function createMapFocusProbe() {
-  const observed: { mapSlot: AppShellMapSlotProps | null } = { mapSlot: null };
-  const renderMap = (props: AppShellMapSlotProps) => {
-    observed.mapSlot = props;
-    return (
-      <output data-testid="map-focus-probe">
-        {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
-      </output>
-    );
-  };
-  return { observed, renderMap };
 }
 
 function clickLinksWithoutNavigating(

@@ -1,6 +1,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, hydrateRoot, type HydrationOptions, type Root } from "react-dom/client";
 import { vi } from "vitest";
+import type { AppShellMapSlotProps } from "@/components/AppShell";
 import { resetSavedTripsStore } from "@/components/useSavedTrips";
 import { I18nProvider } from "@/i18n/provider";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
@@ -173,6 +174,19 @@ export function createSampleCorridorResponse(
     },
     ...overrides,
   });
+}
+
+export function createMapFocusProbe(testId = "map-focus-probe") {
+  const observed: { mapSlot: AppShellMapSlotProps | null } = { mapSlot: null };
+  const renderMap = (props: AppShellMapSlotProps) => {
+    observed.mapSlot = props;
+    return createElement(
+      "output",
+      { "data-testid": testId },
+      props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none",
+    );
+  };
+  return { observed, renderMap };
 }
 
 export function createDeferred<T>() {

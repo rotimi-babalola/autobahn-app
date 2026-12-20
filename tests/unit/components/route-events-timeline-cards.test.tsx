@@ -1,122 +1,22 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AppShell } from "@/components/AppShell";
 import {
-  AppShell,
-  type AppShellController,
-  type AppShellMapSlotProps,
-} from "@/components/AppShell";
-import type { AutobahnItem } from "@/modules/autobahn-feed/types";
-import type {
-  HolidayAdvisory,
-  OfficialAlert,
-  WeatherSegment,
-} from "@/modules/trip-intelligence/types";
-import type { TripPlanResponse } from "@/types/trip-plan";
-import { createComponentTestHarness, createSampleTripResponse } from "./test-helpers";
+  createComponentTestHarness,
+  createMapFocusProbe,
+  createSampleTripResponse,
+} from "./test-helpers";
+import {
+  createHolidayAdvisory,
+  createOfficialAlert,
+  createRoadEvent,
+  createWeatherSegment,
+  createWebcamItem,
+  getTimelineTabs,
+} from "./timeline-test-fixtures";
 
-function createRoadEvent(
-  kind: "closure" | "warning" | "roadwork",
-  overrides: Partial<AutobahnItem> = {},
-): AutobahnItem {
-  return {
-    id: `${kind}-1`,
-    roadId: "A3",
-    kind,
-    title: `Sample ${kind}`,
-    subtitle: "Between Frankfurt and Würzburg",
-    description: ["Lane restricted", "Expect slow traffic"],
-    point: { lat: 49.972, lon: 9.152 },
-    isBlocked: kind === "closure",
-    startTimestamp: "2026-04-15T20:00:00.000+0200",
-    extent: "4.5 km",
-    distanceToRouteKm: 0.6,
-    ...overrides,
-  };
-}
-
-function createWebcamItem(overrides: Partial<AutobahnItem> = {}): AutobahnItem {
-  return {
-    id: "cam-a3-1",
-    roadId: "A3",
-    kind: "webcam",
-    title: "A3 Aschaffenburg West",
-    subtitle: "Richtung Würzburg",
-    description: [],
-    point: { lat: 49.973, lon: 9.104 },
-    isBlocked: false,
-    distanceToRouteKm: 0.2,
-    imageUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.jpg",
-    streamUrl: "https://verkehr.autobahn.de/o/autobahn/cam-a3-1.m3u8",
-    ...overrides,
-  };
-}
-
-function createOfficialAlert(overrides: Partial<OfficialAlert> = {}): OfficialAlert {
-  return {
-    id: "alert-1",
-    source: "dwd",
-    severity: "severe",
-    headline: "Severe wind gusts expected",
-    description: "Gusts up to 85 km/h along exposed stretches.",
-    effectiveIso: "2026-11-15T14:00:00Z",
-    expiresIso: "2026-11-15T22:00:00Z",
-    state: "BY",
-    ...overrides,
-  };
-}
-
-function createHolidayAdvisory(overrides: Partial<HolidayAdvisory> = {}): HolidayAdvisory {
-  return {
-    state: "BY",
-    kind: "school_vacation",
-    name: "Herbstferien",
-    startDate: "2026-11-02",
-    endDate: "2026-11-06",
-    congestionRisk: "high",
-    ...overrides,
-  };
-}
-
-function createWeatherSegment(overrides: Partial<WeatherSegment> = {}): WeatherSegment {
-  return {
-    waypointIndex: 0,
-    point: { lat: 49.8, lon: 9.9 },
-    etaIso: "2026-11-15T15:30:00Z",
-    temperatureC: 1.0,
-    precipitationMm: 4.5,
-    windSpeedKmh: 65,
-    visibilityM: 420,
-    condition: "rain",
-    icon: "rain",
-    hazards: ["ice_risk", "heavy_rain", "strong_wind", "low_visibility"],
-    ...overrides,
-  };
-}
-
-function createMapProbe() {
-  const observed: { mapSlot: AppShellMapSlotProps | null } = { mapSlot: null };
-  const renderMap = (props: AppShellMapSlotProps) => {
-    observed.mapSlot = props;
-    return (
-      <output data-testid="timeline-map-probe">
-        {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
-      </output>
-    );
-  };
-  return { observed, renderMap };
-}
-
-function getTimelineTablist(container: HTMLElement, label = "Route events & conditions") {
-  return container.querySelector<HTMLElement>(`[role="tablist"][aria-label="${label}"]`);
-}
-
-function getTimelineTabs(container: HTMLElement, label = "Route events & conditions") {
-  const tablist = getTimelineTablist(container, label);
-  return Array.from(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
-}
-
-describe("Route Events Timeline — Tabs, Defaults, and Keyboard Navigation (#81)", () => {
+describe("Route Events Timeline — Road Events, Alerts, Holidays, Weather, and Webcams Cards (#81)", () => {
   const harness = createComponentTestHarness();
 
   beforeEach(() => {
@@ -125,418 +25,11 @@ describe("Route Events Timeline — Tabs, Defaults, and Keyboard Navigation (#81
 
   afterEach(() => {
     harness.teardown();
+    document.body.style.overflow = "";
   });
 
-  it("mounts all 7 category tabs with monochrome pill styling, tabular counts, and deterministic aria-controls/aria-labelledby links", () => {
-    const plan = createSampleTripResponse({
-      autobahn: {
-        roadsQueried: ["A3"],
-        closures: [createRoadEvent("closure", { id: "cl-1" })],
-        warnings: [
-          createRoadEvent("warning", { id: "wa-1" }),
-          createRoadEvent("warning", { id: "wa-2" }),
-        ],
-        roadworks: [
-          createRoadEvent("roadwork", { id: "rw-1" }),
-          createRoadEvent("roadwork", { id: "rw-2" }),
-          createRoadEvent("roadwork", { id: "rw-3" }),
-        ],
-        webcams: [createWebcamItem({ id: "cam-1" })],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-      intelligence: {
-        alerts: [createOfficialAlert({ id: "al-1" }), createOfficialAlert({ id: "al-2" })],
-        holidayAdvisories: [createHolidayAdvisory()],
-        weatherAlongRoute: [
-          createWeatherSegment({ waypointIndex: 0 }),
-          createWeatherSegment({ waypointIndex: 1 }),
-          createWeatherSegment({ waypointIndex: 2 }),
-          createWeatherSegment({ waypointIndex: 3 }),
-        ],
-        summary: { overallRisk: "high", reasons: ["closures_active"] },
-        degradedSources: [],
-      },
-    });
-
-    harness.render(<AppShell initialRequestState={{ status: "ready", plan }} />);
-
-    const tablist = getTimelineTablist(harness.container);
-    expect(tablist).not.toBeNull();
-    expect(tablist?.className).toContain("flex-wrap");
-    expect(tablist?.className).toContain("min-w-0");
-
-    const tabs = getTimelineTabs(harness.container);
-    expect(tabs).toHaveLength(7);
-
-    const expectedTabs = [
-      { label: "Closures", count: "1" },
-      { label: "Warnings", count: "2" },
-      { label: "Roadworks", count: "3" },
-      { label: "Alerts", count: "2" },
-      { label: "Holidays", count: "1" },
-      { label: "Weather", count: "4" },
-      { label: "Webcams", count: "1" },
-    ];
-
-    for (let i = 0; i < expectedTabs.length; i += 1) {
-      const tab = tabs[i]!;
-      const expected = expectedTabs[i]!;
-      expect(tab.textContent).toContain(expected.label);
-      expect(tab.textContent).toContain(expected.count);
-      expect(tab.className).toContain("min-h-[44px]");
-      expect(tab.className).toContain("rounded-pill");
-
-      const countEl = tab.querySelector(".tabular-nums");
-      expect(countEl?.textContent?.trim()).toBe(expected.count);
-
-      const panelId = tab.getAttribute("aria-controls");
-      expect(panelId).toBeTruthy();
-      const panel = harness.container.querySelector<HTMLElement>(`#${CSS.escape(panelId!)}`);
-      expect(panel?.getAttribute("role")).toBe("tabpanel");
-      expect(panel?.getAttribute("aria-labelledby")).toBe(tab.id);
-
-      if (i === 0) {
-        expect(tab.getAttribute("aria-selected")).toBe("true");
-        expect(tab.tabIndex).toBe(0);
-        expect(tab.className).toContain("bg-uber-black");
-        expect(tab.className).toContain("text-canvas");
-        expect(panel?.hidden).toBe(false);
-      } else {
-        expect(tab.getAttribute("aria-selected")).toBe("false");
-        expect(tab.tabIndex).toBe(-1);
-        expect(tab.className).toContain("bg-surface-soft");
-        expect(tab.className).toContain("text-ink");
-        expect(panel?.hidden).toBe(true);
-      }
-    }
-  });
-
-  it("selects the first non-empty category in priority order (closures -> alerts -> warnings -> roadworks -> holidays -> weather -> webcams, defaulting to closures when empty)", () => {
-    const cases: Array<{
-      readonly name: string;
-      readonly plan: TripPlanResponse;
-      readonly expectedTabLabel: string;
-    }> = [
-      {
-        name: "alerts over warnings/roadworks when closures empty",
-        plan: createSampleTripResponse({
-          autobahn: {
-            roadsQueried: ["A3"],
-            closures: [],
-            warnings: [createRoadEvent("warning")],
-            roadworks: [createRoadEvent("roadwork")],
-            webcams: [createWebcamItem()],
-            parking: [],
-            evStations: [],
-            degradedSources: [],
-          },
-          intelligence: {
-            alerts: [createOfficialAlert()],
-            holidayAdvisories: [createHolidayAdvisory()],
-            weatherAlongRoute: [createWeatherSegment()],
-            summary: { overallRisk: "high", reasons: ["alert_severe"] },
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Alerts",
-      },
-      {
-        name: "warnings when closures and alerts empty",
-        plan: createSampleTripResponse({
-          autobahn: {
-            roadsQueried: ["A3"],
-            closures: [],
-            warnings: [createRoadEvent("warning")],
-            roadworks: [createRoadEvent("roadwork")],
-            webcams: [],
-            parking: [],
-            evStations: [],
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Warnings",
-      },
-      {
-        name: "roadworks when closures, alerts, and warnings empty",
-        plan: createSampleTripResponse({
-          autobahn: {
-            roadsQueried: ["A3"],
-            closures: [],
-            warnings: [],
-            roadworks: [createRoadEvent("roadwork")],
-            webcams: [],
-            parking: [],
-            evStations: [],
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Roadworks",
-      },
-      {
-        name: "holidays when road events and alerts empty",
-        plan: createSampleTripResponse({
-          intelligence: {
-            alerts: [],
-            holidayAdvisories: [createHolidayAdvisory()],
-            weatherAlongRoute: [createWeatherSegment()],
-            summary: { overallRisk: "moderate", reasons: ["holiday_school_mid"] },
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Holidays",
-      },
-      {
-        name: "weather when only weather and webcams exist",
-        plan: createSampleTripResponse({
-          autobahn: {
-            roadsQueried: ["A3"],
-            closures: [],
-            warnings: [],
-            roadworks: [],
-            webcams: [createWebcamItem()],
-            parking: [],
-            evStations: [],
-            degradedSources: [],
-          },
-          intelligence: {
-            alerts: [],
-            holidayAdvisories: [],
-            weatherAlongRoute: [createWeatherSegment()],
-            summary: { overallRisk: "low", reasons: ["clear_conditions"] },
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Weather",
-      },
-      {
-        name: "webcams when only webcams exist",
-        plan: createSampleTripResponse({
-          autobahn: {
-            roadsQueried: ["A3"],
-            closures: [],
-            warnings: [],
-            roadworks: [],
-            webcams: [createWebcamItem()],
-            parking: [],
-            evStations: [],
-            degradedSources: [],
-          },
-        }),
-        expectedTabLabel: "Webcams",
-      },
-      {
-        name: "closures fallback when all categories are empty",
-        plan: createSampleTripResponse(),
-        expectedTabLabel: "Closures",
-      },
-    ];
-
-    for (const testCase of cases) {
-      harness.render(<AppShell initialRequestState={{ status: "ready", plan: testCase.plan }} />);
-      const tabs = getTimelineTabs(harness.container);
-      const selected = tabs.filter((tab) => tab.getAttribute("aria-selected") === "true");
-      expect(selected, testCase.name).toHaveLength(1);
-      expect(selected[0]?.textContent, testCase.name).toContain(testCase.expectedTabLabel);
-      harness.unmount();
-    }
-  });
-
-  it("supports pointer selection and full WAI-ARIA keyboard navigation (ArrowRight, ArrowLeft wrap-around, Home, End, modifier-key pass-through)", () => {
-    const plan = createSampleTripResponse();
-    harness.render(<AppShell initialRequestState={{ status: "ready", plan }} />);
-
-    const tabs = getTimelineTabs(harness.container);
-    expect(tabs).toHaveLength(7);
-
-    // Starts on Closures (index 0)
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    expect(tabs[0]?.tabIndex).toBe(0);
-
-    // Modifier-key combos pass through without changing tab or calling preventDefault
-    for (const mod of [
-      { key: "ArrowRight", altKey: true },
-      { key: "ArrowLeft", ctrlKey: true },
-      { key: "Home", metaKey: true },
-      { key: "End", altKey: true },
-    ]) {
-      const modEvent = new KeyboardEvent("keydown", { ...mod, bubbles: true, cancelable: true });
-      act(() => {
-        tabs[0]?.focus();
-        tabs[0]?.dispatchEvent(modEvent);
-      });
-      expect(modEvent.defaultPrevented).toBe(false);
-      expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    }
-
-    // ArrowLeft from index 0 wraps around to index 6 (Webcams)
-    act(() => {
-      tabs[0]?.focus();
-      tabs[0]?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(tabs[6]?.getAttribute("aria-selected")).toBe("true");
-    expect(tabs[6]?.tabIndex).toBe(0);
-    expect(tabs[0]?.tabIndex).toBe(-1);
-    expect(document.activeElement).toBe(tabs[6]);
-
-    // ArrowRight from index 6 wraps around to index 0 (Closures)
-    act(() => {
-      tabs[6]?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs[0]);
-
-    // ArrowRight advances sequentially to Warnings (index 1)
-    act(() => {
-      tabs[0]?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs[1]);
-
-    // End jumps to Webcams (index 6)
-    act(() => {
-      tabs[1]?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(tabs[6]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs[6]);
-
-    // Home jumps to Closures (index 0)
-    act(() => {
-      tabs[6]?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs[0]);
-
-    // Pointer click selects Weather (index 5)
-    act(() => {
-      tabs[5]?.click();
-    });
-    expect(tabs[5]?.getAttribute("aria-selected")).toBe("true");
-    expect(tabs[5]?.tabIndex).toBe(0);
-    expect(tabs[0]?.tabIndex).toBe(-1);
-  });
-
-  it("preserves the user's selected tab across EN <-> DE switches and resets to smart default only when a different plan loads", async () => {
-    const planA = createSampleTripResponse({
-      autobahn: {
-        roadsQueried: ["A3"],
-        closures: [createRoadEvent("closure")],
-        warnings: [],
-        roadworks: [],
-        webcams: [],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-      intelligence: {
-        alerts: [],
-        holidayAdvisories: [createHolidayAdvisory()],
-        weatherAlongRoute: [createWeatherSegment()],
-        summary: { overallRisk: "high", reasons: ["closures_active"] },
-        degradedSources: [],
-      },
-    });
-    const planB = createSampleTripResponse({
-      autobahn: {
-        roadsQueried: ["A9"],
-        closures: [],
-        warnings: [],
-        roadworks: [createRoadEvent("roadwork", { id: "rw-a9", roadId: "A9" })],
-        webcams: [],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-    });
-
-    const renderTripPanel = (controller: AppShellController) => (
-      <button
-        type="button"
-        data-testid="load-plan-b"
-        onClick={() => {
-          void controller.runPlanRequest("trip", () => Promise.resolve(planB));
-        }}
-      >
-        Load plan B
-      </button>
-    );
-
-    const probe = createMapProbe();
-    harness.render(
-      <AppShell
-        initialRequestState={{ status: "ready", plan: planA }}
-        renderTripPanel={renderTripPanel}
-        renderMap={probe.renderMap}
-      />,
-    );
-
-    // Default tab for planA is Closures (index 0)
-    const enTabs = getTimelineTabs(harness.container);
-    expect(enTabs[0]?.getAttribute("aria-selected")).toBe("true");
-
-    // User switches to Weather tab (index 5)
-    act(() => {
-      enTabs[5]?.click();
-    });
-    expect(enTabs[5]?.getAttribute("aria-selected")).toBe("true");
-
-    // Switch EN -> DE: selected tab stays Weather ("Wetter")
-    act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
-        ?.click();
-    });
-
-    const deTabs = getTimelineTabs(harness.container, "Meldungen & Bedingungen auf der Route");
-    expect(deTabs).toHaveLength(7);
-    expect(deTabs[5]?.textContent).toContain("Wetter");
-    expect(deTabs[5]?.getAttribute("aria-selected")).toBe("true");
-
-    // Switch DE -> EN: selected tab still Weather
-    act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('button[aria-label="Sprache auf Englisch umstellen"]')
-        ?.click();
-    });
-    expect(getTimelineTabs(harness.container)[5]?.getAttribute("aria-selected")).toBe("true");
-
-    // Loading a different plan (planB) resets active tab to planB's smart default (Roadworks, index 2)
-    await act(async () => {
-      harness.container.querySelector<HTMLButtonElement>('[data-testid="load-plan-b"]')?.click();
-      await Promise.resolve();
-    });
-
-    const planBTabs = getTimelineTabs(harness.container);
-    expect(planBTabs[2]?.textContent).toContain("Roadworks");
-    expect(planBTabs[2]?.getAttribute("aria-selected")).toBe("true");
-    expect(planBTabs[5]?.getAttribute("aria-selected")).toBe("false");
-  });
-});
-
-describe("Route Events Timeline — Road Events, Official Alerts, and Holidays Cards (#81)", () => {
-  const harness = createComponentTestHarness();
-
-  beforeEach(() => {
-    harness.setup();
-  });
-
-  afterEach(() => {
-    harness.teardown();
-  });
-
-  it("renders Closures, Warnings, and Roadworks cards with semantic badges, blocked indicator, extent, formatted/fallback startTimestamp, tabular distance, description lines, and bidirectional map-focus sync", () => {
-    const probe = createMapProbe();
+  it("renders Closures, Warnings, and Roadworks cards with semantic badges, blocked indicator, bounding-box extent overflow guards, non-ISO German date fallback, tabular distance, description lines, and bidirectional map-focus sync", () => {
+    const probe = createMapFocusProbe("timeline-map-probe");
     const plan = createSampleTripResponse({
       autobahn: {
         roadsQueried: ["A3", "A7"],
@@ -547,20 +40,20 @@ describe("Route Events Timeline — Road Events, Official Alerts, and Holidays C
             title: "A3 Aschaffenburg Full Closure",
             subtitle: "Direction Würzburg",
             isBlocked: true,
-            extent: "3.2 km",
+            extent: "9.1400,49.9680,9.1650,49.9800",
             startTimestamp: "2026-04-15T20:00:00.000+0200",
             distanceToRouteKm: 0.4,
             description: ["Detour via U14", "   ", "Reopens 05:00"],
             point: { lat: 49.972, lon: 9.152 },
           }),
           createRoadEvent("closure", {
-            id: "cl-unparseable",
+            id: "cl-german-date",
             roadId: "A7",
             title: "A7 Ramp Restriction",
             subtitle: undefined,
             isBlocked: false,
             extent: undefined,
-            startTimestamp: "Approx. tonight",
+            startTimestamp: "10.04.2026 07:00",
             distanceToRouteKm: undefined,
             description: [],
             point: { lat: 49.8, lon: 10.1 },
@@ -621,23 +114,32 @@ describe("Route Events Timeline — Road Events, Official Alerts, and Holidays C
     expect(cl1.textContent).toContain("Direction Würzburg");
     expect(cl1.querySelector('[data-blocked-badge="true"]')?.textContent?.trim()).toBe("Blocked");
     expect(cl1.textContent).toContain("Extent");
-    expect(cl1.textContent).toContain("3.2 km");
+    expect(cl1.textContent).toContain("9.1400,49.9680,9.1650,49.9800");
     expect(cl1.textContent).toContain("Start");
     expect(cl1.textContent).toContain("20:00");
     expect(cl1.textContent).toContain("0.4 km from route");
+    expect(cl1.textContent).toContain("Detour via U14");
+    expect(cl1.textContent).toContain("Reopens 05:00");
+    expect(cl1.querySelectorAll("ul li")).toHaveLength(2);
+
+    // Unbroken Autobahn bounding-box extent span carries flex-child overflow protection
+    const extentSpan = Array.from(cl1.querySelectorAll<HTMLElement>("span")).find((el) =>
+      el.textContent?.includes("9.1400,49.9680,9.1650,49.9800"),
+    );
+    expect(extentSpan?.className).toContain("min-w-0");
+    expect(extentSpan?.className).toContain("max-w-full");
+    expect(extentSpan?.className).toContain("[overflow-wrap:anywhere]");
     expect(
       Array.from(cl1.querySelectorAll(".tabular-nums")).some((el) =>
         el.textContent?.includes("0.4 km from route"),
       ),
     ).toBe(true);
-    expect(cl1.textContent).toContain("Detour via U14");
-    expect(cl1.textContent).toContain("Reopens 05:00");
-    expect(cl1.querySelectorAll("ul li")).toHaveLength(2);
 
-    // Card 2: unparseable startTimestamp falls back gracefully, isBlocked=false omits blocked badge, undefined distance omitted
+    // Card 2: German DD.MM.YYYY HH:mm falls back verbatim (never flipped to Oct 4), isBlocked=false omits blocked badge, undefined distance omitted
     const cl2 = closureCards[1]!;
     expect(cl2.querySelector('[data-blocked-badge="true"]')).toBeNull();
-    expect(cl2.textContent).toContain("Approx. tonight");
+    expect(cl2.textContent).toContain("10.04.2026 07:00");
+    expect(cl2.textContent).not.toContain("Oct");
     expect(cl2.textContent).not.toContain("from route");
 
     // Click-to-focus map synchronization on closure
@@ -808,7 +310,7 @@ describe("Route Events Timeline — Road Events, Official Alerts, and Holidays C
     expect(alertCards[1]?.textContent).toContain("DWD Weather");
     expect(alertCards[1]?.textContent).toContain("Hesse");
 
-    // Moderate (NINA Flood Portal, warning orange, graceful fallback on invalid expiry)
+    // Moderate (NINA Flood Portal, warning orange, graceful fallback on invalid expiry with overflow guard)
     const moderateBadge = alertCards[2]?.querySelector<HTMLElement>(
       '[data-severity-badge="moderate"]',
     );
@@ -818,6 +320,12 @@ describe("Route Events Timeline — Road Events, Official Alerts, and Holidays C
     expect(alertCards[2]?.textContent).toContain("NINA Flood Portal");
     expect(alertCards[2]?.textContent).toContain("North Rhine-Westphalia");
     expect(alertCards[2]?.textContent).toContain("invalid-date-fallback");
+    const fallbackExpirySpan = Array.from(
+      alertCards[2]?.querySelectorAll<HTMLElement>("span") ?? [],
+    ).find((el) => el.textContent?.includes("invalid-date-fallback"));
+    expect(fallbackExpirySpan?.className).toContain("min-w-0");
+    expect(fallbackExpirySpan?.className).toContain("max-w-full");
+    expect(fallbackExpirySpan?.className).toContain("[overflow-wrap:anywhere]");
 
     // Minor (NINA Police, monochrome soft)
     const minorBadge = alertCards[3]?.querySelector<HTMLElement>('[data-severity-badge="minor"]');
@@ -939,22 +447,9 @@ describe("Route Events Timeline — Road Events, Official Alerts, and Holidays C
     expect(deHolidayCards[1]?.textContent).toContain("Brückentag / langes Wochenende");
     expect(deHolidayCards[2]?.textContent).toContain("Gesetzlicher Feiertag");
   });
-});
 
-describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty States (#81)", () => {
-  const harness = createComponentTestHarness();
-
-  beforeEach(() => {
-    harness.setup();
-  });
-
-  afterEach(() => {
-    harness.teardown();
-    document.body.style.overflow = "";
-  });
-
-  it("renders ETA-Aligned Weather segment cards with tabular metrics, null-safe fallbacks, unrecognized condition fallback, semantic hazard pills, and weather_segment map-focus sync", () => {
-    const probe = createMapProbe();
+  it("renders ETA-Aligned Weather segment cards with tabular metrics, null-safe fallbacks including visibilityM=null, unrecognized condition overflow guard, semantic hazard pills, and weather_segment map-focus sync", () => {
+    const probe = createMapFocusProbe("timeline-map-probe");
     const plan = createSampleTripResponse({
       intelligence: {
         alerts: [],
@@ -979,7 +474,18 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
             precipitationMm: null,
             windSpeedKmh: null,
             visibilityM: 12400,
-            condition: "unusual_squall",
+            condition: "unusual_squall_phenomenon_without_spaces",
+            hazards: [],
+          }),
+          createWeatherSegment({
+            waypointIndex: 2,
+            point: { lat: 50.6, lon: 8.5 },
+            etaIso: "2026-11-15T18:45:00Z", // 19:45 Europe/Berlin
+            temperatureC: null,
+            precipitationMm: null,
+            windSpeedKmh: null,
+            visibilityM: null,
+            condition: "   ",
             hazards: [],
           }),
         ],
@@ -996,7 +502,7 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
     const weatherCards = Array.from(
       harness.container.querySelectorAll<HTMLElement>('[data-timeline-card="weather_segment"]'),
     );
-    expect(weatherCards).toHaveLength(2);
+    expect(weatherCards).toHaveLength(3);
 
     // Segment 1: localized condition, tabular ETA and measurements, ice_risk red vs other hazards orange
     const seg1 = weatherCards[0]!;
@@ -1029,13 +535,25 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
       expect(pill?.className).toContain("text-status-warning-text");
     }
 
-    // Segment 2: unrecognized condition safely falls back, null metrics render "--", km visibility formats cleanly
+    // Segment 2: unrecognized condition safely falls back with flex overflow guards, km visibility formats cleanly
     const seg2 = weatherCards[1]!;
     expect(seg2.textContent).toContain("18:15");
-    expect(seg2.textContent).toContain("unusual_squall");
+    expect(seg2.textContent).toContain("unusual_squall_phenomenon_without_spaces");
     expect(seg2.textContent).toContain("12.4 km");
-    expect(seg2.textContent).toContain("--");
     expect(seg2.querySelectorAll("[data-hazard-pill]")).toHaveLength(0);
+    const conditionSpan = Array.from(seg2.querySelectorAll<HTMLElement>("span")).find((el) =>
+      el.textContent?.includes("unusual_squall_phenomenon_without_spaces"),
+    );
+    expect(conditionSpan?.className).toContain("min-w-0");
+    expect(conditionSpan?.className).toContain("max-w-full");
+    expect(conditionSpan?.className).toContain("[overflow-wrap:anywhere]");
+
+    // Segment 3: all 4 null metrics (including visibilityM: null) and blank condition degrade to "--"
+    const seg3 = weatherCards[2]!;
+    const seg3Values = Array.from(seg3.querySelectorAll<HTMLElement>("dd")).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(seg3Values).toEqual(["--", "--", "--", "--"]);
 
     // Click-to-focus map synchronization emits kind: "weather_segment"
     const focusBtn = seg1.querySelector<HTMLButtonElement>(
@@ -1070,8 +588,8 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
     expect(seg2.textContent).toContain("12,4 km");
   });
 
-  it("renders Live Webcams cards with webcam-blue road tag, map-focus sync, and >=44px preview button that opens the shell-level Webcam Preview Modal and restores focus on close", () => {
-    const probe = createMapProbe();
+  it("renders Live Webcams cards with webcam-blue road tag, whitespace-title fallback, map-focus sync, and >=44px preview button that opens the shell-level Webcam Preview Modal and restores focus on close", () => {
+    const probe = createMapFocusProbe("timeline-map-probe");
     const webcam1 = createWebcamItem({
       id: "cam-a3-1",
       roadId: "A3",
@@ -1084,7 +602,7 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
     const webcam2 = createWebcamItem({
       id: "cam-a9-2",
       roadId: "A9",
-      title: "A9 Allershausen",
+      title: "   ",
       subtitle: undefined,
       distanceToRouteKm: undefined,
       point: { lat: 48.43, lon: 11.59 },
@@ -1123,9 +641,14 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
     expect(camCard1.textContent).toContain("Richtung Würzburg");
     expect(camCard1.textContent).toContain("0.3 km from route");
 
-    // Card 2 omits optional subtitle & distance
+    // Card 2: whitespace-only title falls back to localized dialogLabel, optional subtitle & distance omitted
     const camCard2 = webcamCards[1]!;
-    expect(camCard2.textContent).toContain("A9 Allershausen");
+    expect(camCard2.querySelector("h3")?.textContent?.trim()).toBe("Live Autobahn webcam preview");
+    expect(
+      camCard2.querySelector<HTMLButtonElement>(
+        'button[aria-label="Preview webcam: Live Autobahn webcam preview"]',
+      ),
+    ).not.toBeNull();
     expect(camCard2.textContent).not.toContain("from route");
 
     // Map-focus sync emits kind: "webcam"
@@ -1178,63 +701,5 @@ describe("Route Events Timeline — Weather, Webcams Modal Launch, and Empty Sta
     });
     expect(harness.container.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(previewBtn);
-  });
-
-  it("renders tailored localized empty states for all 7 timeline categories in both EN and DE", () => {
-    const emptyPlan = createSampleTripResponse();
-    harness.render(<AppShell initialRequestState={{ status: "ready", plan: emptyPlan }} />);
-
-    const expectedEnEmpty = [
-      "No active closures on this route.",
-      "No active traffic warnings on this route.",
-      "No active roadworks reported on this route.",
-      "No active official alerts for your route.",
-      "No public or school holiday advisories affect crossed states.",
-      "No weather forecast segments available.",
-      "No live webcams found on this route.",
-    ];
-
-    const enTabs = getTimelineTabs(harness.container);
-    expect(enTabs).toHaveLength(7);
-
-    for (let i = 0; i < enTabs.length; i += 1) {
-      act(() => {
-        enTabs[i]?.click();
-      });
-      const panelId = enTabs[i]?.getAttribute("aria-controls");
-      const panel = harness.container.querySelector<HTMLElement>(`#${CSS.escape(panelId!)}`);
-      expect(panel?.hidden).toBe(false);
-      expect(panel?.textContent).toContain(expectedEnEmpty[i]);
-    }
-
-    // Switch to DE -> currently selected tab (Webcams, index 6) stays active and all 7 DE empty states render
-    act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
-        ?.click();
-    });
-
-    const expectedDeEmpty = [
-      "Keine aktiven Sperrungen auf dieser Route.",
-      "Keine aktiven Verkehrswarnungen auf dieser Route.",
-      "Keine aktiven Baustellen auf dieser Route gemeldet.",
-      "Keine aktiven amtlichen Warnungen für deine Route.",
-      "Keine Feiertage oder Schulferien in den durchfahrenen Bundesländern.",
-      "Keine Wetterabschnitte verfügbar.",
-      "Keine Live-Webcams auf dieser Route gefunden.",
-    ];
-
-    const deTabs = getTimelineTabs(harness.container, "Meldungen & Bedingungen auf der Route");
-    expect(deTabs[6]?.getAttribute("aria-selected")).toBe("true");
-
-    for (let i = 0; i < deTabs.length; i += 1) {
-      act(() => {
-        deTabs[i]?.click();
-      });
-      const panelId = deTabs[i]?.getAttribute("aria-controls");
-      const panel = harness.container.querySelector<HTMLElement>(`#${CSS.escape(panelId!)}`);
-      expect(panel?.hidden).toBe(false);
-      expect(panel?.textContent).toContain(expectedDeEmpty[i]);
-    }
   });
 });

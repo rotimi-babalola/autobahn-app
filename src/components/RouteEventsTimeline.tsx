@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useId, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "@/i18n/provider";
 import type { AutobahnFeedResult, AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { TripIntelligenceResult } from "@/modules/trip-intelligence/types";
+import type { TripPlanResponse } from "@/types/trip-plan";
 import type { MapFocusTarget } from "./app-shell-types";
 import {
   AlertCard,
@@ -12,10 +13,14 @@ import {
   TimelineEmptyState,
   WeatherSegmentCard,
   WebcamCard,
+  type RoadEventCategory,
 } from "./RouteTimelineCards";
+import { getNextTabIndex } from "./tablist-navigation";
 
 export type TimelineCategory =
   "closures" | "warnings" | "roadworks" | "alerts" | "holidays" | "weather" | "webcams";
+
+export type RouteEventsTimelinePlan = Pick<TripPlanResponse, "autobahn" | "intelligence">;
 
 const TIMELINE_CATEGORY_ORDER: readonly TimelineCategory[] = [
   "closures",
@@ -37,13 +42,38 @@ const DEFAULT_TAB_PRIORITY: readonly TimelineCategory[] = [
   "webcams",
 ];
 
+type RoadEventTabCategory = "closures" | "warnings" | "roadworks";
+
+interface RoadEventTabConfig {
+  readonly kind: RoadEventCategory;
+  readonly getItems: (feed: AutobahnFeedResult) => readonly AutobahnItem[];
+  readonly emptyKey:
+    "timeline.emptyClosures" | "timeline.emptyWarnings" | "timeline.emptyRoadworks";
+}
+
+const ROAD_EVENT_TAB_CONFIG: Readonly<Record<RoadEventTabCategory, RoadEventTabConfig>> = {
+  closures: {
+    kind: "closure",
+    getItems: (feed) => feed.closures,
+    emptyKey: "timeline.emptyClosures",
+  },
+  warnings: {
+    kind: "warning",
+    getItems: (feed) => feed.warnings,
+    emptyKey: "timeline.emptyWarnings",
+  },
+  roadworks: {
+    kind: "roadwork",
+    getItems: (feed) => feed.roadworks,
+    emptyKey: "timeline.emptyRoadworks",
+  },
+};
+
 export interface RouteEventsTimelineProps {
-  readonly autobahn: AutobahnFeedResult;
-  readonly intelligence: TripIntelligenceResult;
+  readonly plan: RouteEventsTimelinePlan;
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
   readonly onOpenWebcam: (webcam: AutobahnItem) => void;
-  readonly resetKey?: unknown;
 }
 
 function getCategoryCounts(
@@ -72,45 +102,55 @@ function getDefaultTimelineTab(
   return "closures";
 }
 
+function renderTimelineList<T>(
+  items: readonly T[],
+  emptyMessage: string,
+  getKey: (item: T, index: number) => string,
+  renderItem: (item: T) => ReactNode,
+): ReactNode {
+  if (items.length === 0) {
+    return <TimelineEmptyState message={emptyMessage} />;
+  }
+  return (
+    <ul className="flex min-w-0 flex-col gap-3">
+      {items.map((item, index) => (
+        <li key={getKey(item, index)} className="min-w-0">
+          {renderItem(item)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface TabSelectionState {
-  readonly resetKey: unknown;
-  readonly autobahn: AutobahnFeedResult;
-  readonly intelligence: TripIntelligenceResult;
+  readonly plan: RouteEventsTimelinePlan;
   readonly activeTab: TimelineCategory;
 }
 
 export const RouteEventsTimeline = memo(function RouteEventsTimeline({
-  autobahn,
-  intelligence,
+  plan,
   focusedItem,
   onFocusItem,
   onOpenWebcam,
-  resetKey,
 }: RouteEventsTimelineProps) {
   const { format, t } = useI18n();
   const baseId = useId();
   const tabRefs = useRef<Partial<Record<TimelineCategory, HTMLButtonElement | null>>>({});
 
+  const { autobahn, intelligence } = plan;
   const counts = getCategoryCounts(autobahn, intelligence);
   const defaultTab = getDefaultTimelineTab(counts);
 
   const [selection, setSelection] = useState<TabSelectionState>(() => ({
-    resetKey,
-    autobahn,
-    intelligence,
+    plan,
     activeTab: defaultTab,
   }));
 
-  const hasPlanChanged =
-    resetKey !== undefined || selection.resetKey !== undefined
-      ? selection.resetKey !== resetKey
-      : selection.autobahn !== autobahn || selection.intelligence !== intelligence;
+  const hasPlanChanged = selection.plan !== plan;
 
   if (hasPlanChanged) {
     setSelection({
-      resetKey,
-      autobahn,
-      intelligence,
+      plan,
       activeTab: defaultTab,
     });
   }
@@ -131,7 +171,12 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     webcams: t("timeline.webcamsTab"),
   };
 
-  const activateByIndex = (nextIndex: number) => {
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    const nextIndex = getNextTabIndex(event, currentIndex, TIMELINE_CATEGORY_ORDER.length);
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
     const nextCategory = TIMELINE_CATEGORY_ORDER[nextIndex];
     if (!nextCategory) {
       return;
@@ -140,159 +185,70 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     tabRefs.current[nextCategory]?.focus();
   };
 
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-
-    switch (event.key) {
-      case "ArrowRight":
-        event.preventDefault();
-        activateByIndex((currentIndex + 1) % TIMELINE_CATEGORY_ORDER.length);
-        break;
-      case "ArrowLeft":
-        event.preventDefault();
-        activateByIndex(
-          (currentIndex - 1 + TIMELINE_CATEGORY_ORDER.length) % TIMELINE_CATEGORY_ORDER.length,
-        );
-        break;
-      case "Home":
-        event.preventDefault();
-        activateByIndex(0);
-        break;
-      case "End":
-        event.preventDefault();
-        activateByIndex(TIMELINE_CATEGORY_ORDER.length - 1);
-        break;
-      default:
-        break;
-    }
-  };
-
-  const renderPanelContent = (category: TimelineCategory) => {
+  const renderPanelContent = (category: TimelineCategory): ReactNode => {
     switch (category) {
       case "closures":
-        if (autobahn.closures.length === 0) {
-          return <TimelineEmptyState message={t("timeline.emptyClosures")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {autobahn.closures.map((item) => (
-              <li key={item.id} className="min-w-0">
-                <RoadEventCard
-                  item={item}
-                  categoryKind="closure"
-                  isFocused={focusedItem?.kind === "closure" && focusedItem.id === item.id}
-                  onFocusItem={onFocusItem}
-                />
-              </li>
-            ))}
-          </ul>
-        );
       case "warnings":
-        if (autobahn.warnings.length === 0) {
-          return <TimelineEmptyState message={t("timeline.emptyWarnings")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {autobahn.warnings.map((item) => (
-              <li key={item.id} className="min-w-0">
-                <RoadEventCard
-                  item={item}
-                  categoryKind="warning"
-                  isFocused={focusedItem?.kind === "warning" && focusedItem.id === item.id}
-                  onFocusItem={onFocusItem}
-                />
-              </li>
-            ))}
-          </ul>
+      case "roadworks": {
+        const config = ROAD_EVENT_TAB_CONFIG[category];
+        return renderTimelineList(
+          config.getItems(autobahn),
+          t(config.emptyKey),
+          (item) => item.id,
+          (item) => (
+            <RoadEventCard
+              item={item}
+              categoryKind={config.kind}
+              isFocused={focusedItem?.kind === config.kind && focusedItem.id === item.id}
+              onFocusItem={onFocusItem}
+            />
+          ),
         );
-      case "roadworks":
-        if (autobahn.roadworks.length === 0) {
-          return <TimelineEmptyState message={t("timeline.emptyRoadworks")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {autobahn.roadworks.map((item) => (
-              <li key={item.id} className="min-w-0">
-                <RoadEventCard
-                  item={item}
-                  categoryKind="roadwork"
-                  isFocused={focusedItem?.kind === "roadwork" && focusedItem.id === item.id}
-                  onFocusItem={onFocusItem}
-                />
-              </li>
-            ))}
-          </ul>
-        );
+      }
       case "alerts":
-        if (intelligence.alerts.length === 0) {
-          return <TimelineEmptyState message={t("alerts.empty")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {intelligence.alerts.map((alert) => (
-              <li key={alert.id} className="min-w-0">
-                <AlertCard alert={alert} />
-              </li>
-            ))}
-          </ul>
+        return renderTimelineList(
+          intelligence.alerts,
+          t("alerts.empty"),
+          (alert) => alert.id,
+          (alert) => <AlertCard alert={alert} />,
         );
       case "holidays":
-        if (intelligence.holidayAdvisories.length === 0) {
-          return <TimelineEmptyState message={t("holidays.empty")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {intelligence.holidayAdvisories.map((advisory, index) => (
-              <li
-                key={`${advisory.state}-${advisory.kind}-${advisory.name}-${advisory.startDate}-${advisory.endDate}-${index}`}
-                className="min-w-0"
-              >
-                <HolidayCard advisory={advisory} />
-              </li>
-            ))}
-          </ul>
+        return renderTimelineList(
+          intelligence.holidayAdvisories,
+          t("holidays.empty"),
+          (advisory, index) =>
+            `${advisory.state}-${advisory.kind}-${advisory.name}-${advisory.startDate}-${advisory.endDate}-${index}`,
+          (advisory) => <HolidayCard advisory={advisory} />,
         );
       case "weather":
-        if (intelligence.weatherAlongRoute.length === 0) {
-          return <TimelineEmptyState message={t("weather.empty")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {intelligence.weatherAlongRoute.map((segment) => {
-              const focusId = String(segment.waypointIndex);
-              return (
-                <li key={`${segment.waypointIndex}-${segment.etaIso}`} className="min-w-0">
-                  <WeatherSegmentCard
-                    segment={segment}
-                    isFocused={
-                      focusedItem?.kind === "weather_segment" && focusedItem.id === focusId
-                    }
-                    onFocusItem={onFocusItem}
-                  />
-                </li>
-              );
-            })}
-          </ul>
+        return renderTimelineList(
+          intelligence.weatherAlongRoute,
+          t("weather.empty"),
+          (segment) => `${segment.waypointIndex}-${segment.etaIso}`,
+          (segment) => {
+            const focusId = String(segment.waypointIndex);
+            return (
+              <WeatherSegmentCard
+                segment={segment}
+                isFocused={focusedItem?.kind === "weather_segment" && focusedItem.id === focusId}
+                onFocusItem={onFocusItem}
+              />
+            );
+          },
         );
       case "webcams":
-        if (autobahn.webcams.length === 0) {
-          return <TimelineEmptyState message={t("timeline.emptyWebcams")} />;
-        }
-        return (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {autobahn.webcams.map((item) => (
-              <li key={item.id} className="min-w-0">
-                <WebcamCard
-                  item={item}
-                  isFocused={focusedItem?.kind === "webcam" && focusedItem.id === item.id}
-                  onFocusItem={onFocusItem}
-                  onOpenWebcam={onOpenWebcam}
-                />
-              </li>
-            ))}
-          </ul>
+        return renderTimelineList(
+          autobahn.webcams,
+          t("timeline.emptyWebcams"),
+          (item) => item.id,
+          (item) => (
+            <WebcamCard
+              item={item}
+              isFocused={focusedItem?.kind === "webcam" && focusedItem.id === item.id}
+              onFocusItem={onFocusItem}
+              onOpenWebcam={onOpenWebcam}
+            />
+          ),
         );
     }
   };

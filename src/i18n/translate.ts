@@ -109,3 +109,15 @@ export function translateDegradedSource(locale: Locale, sourceKey: string): stri
 
   return sourceKey;
 }
+
+export function translateWeatherCondition(locale: Locale, condition: string): string {
+  const trimmed = condition.trim();
+  if (trimmed.length === 0) {
+    return "--";
+  }
+  return lookupOwn(dictionaries[locale].weather.conditions, trimmed.toLowerCase()) ?? trimmed;
+}
+
+export function translateWeatherHazard(locale: Locale, hazard: string): string {
+  return lookupOwn(dictionaries[locale].weather.hazards, hazard) ?? hazard;
+}

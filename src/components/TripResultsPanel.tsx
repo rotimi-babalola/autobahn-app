@@ -34,12 +34,10 @@ export const TripResultsPanel = memo(function TripResultsPanel({
         onFocusItem={onFocusItem}
       />
       <RouteEventsTimeline
-        autobahn={plan.autobahn}
-        intelligence={plan.intelligence}
+        plan={plan}
         focusedItem={focusedItem}
         onFocusItem={onFocusItem}
         onOpenWebcam={onOpenWebcam}
-        resetKey={plan}
       />
     </section>
   );
