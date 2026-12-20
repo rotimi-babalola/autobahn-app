@@ -6,14 +6,16 @@ import {
 } from "@/lib/bundesland";
 import { formatRoundedCoord, isValidGeoPoint } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
+import { isWithinGermanyOuterBounds, resolveBundeslandByCoordinates } from "./bundesland-lookup";
 import { classifyPhotonCountry, PhotonFeatureCollectionSchema } from "./photon";
 import { GEOCODE_USER_AGENT } from "./shared";
 import type { BundeslandCode, GeoPoint } from "./types";
 
-export { resolveBundeslandCode, resolveCityStateCode };
+export { resolveBundeslandByCoordinates, resolveBundeslandCode, resolveCityStateCode };
 
 const PHOTON_REVERSE_URL = "https://photon.komoot.io/reverse";
 const PHOTON_REVERSE_CACHE_TTL_SECONDS = 3600;
+const PHOTON_REVERSE_FALLBACK_TIMEOUT_MS = 2500;
 const OPENPLZ_LOCALITIES_URL = "https://openplzapi.org/de/Localities";
 const OPENPLZ_CACHE_TTL_SECONDS = 86_400;
 const GERMAN_POSTCODE_REGEX = /^\d{5}$/;
@@ -87,11 +89,21 @@ export async function resolveBundeslandForPoint(
     return undefined;
   }
 
-  const budgetMs = options?.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-  if (!Number.isFinite(budgetMs) || budgetMs <= 0) {
+  const offlineMatch = resolveBundeslandByCoordinates(point);
+  if (offlineMatch !== undefined) {
+    return offlineMatch;
+  }
+
+  if (!isWithinGermanyOuterBounds(point)) {
     return undefined;
   }
 
+  const requestedBudgetMs = options?.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  if (!Number.isFinite(requestedBudgetMs) || requestedBudgetMs <= 0) {
+    return undefined;
+  }
+
+  const budgetMs = Math.min(requestedBudgetMs, PHOTON_REVERSE_FALLBACK_TIMEOUT_MS);
   const deadlineMs = Date.now() + budgetMs;
   const params = new URLSearchParams({
     lat: String(point.lat),

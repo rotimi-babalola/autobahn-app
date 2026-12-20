@@ -7,3 +7,4 @@ package-lock.json
 CAPABILITY-MAP.md
 DESIGN.md
 SPEC-*.md
+src/modules/route-engine/data/*.json

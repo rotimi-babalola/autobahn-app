@@ -1,7 +1,7 @@
 import { mapWithConcurrency } from "@/lib/async";
 import { haversineDistanceKm, roundToOneDecimal } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
-import { resolveBundeslandForPoint } from "./bundesland";
+import { resolveBundeslandByCoordinates, resolveBundeslandForPoint } from "./bundesland";
 import type { ParsedDeparture } from "./shared";
 import type { BundeslandCode, GeoPoint, RouteWaypoint } from "./types";
 
@@ -169,7 +169,10 @@ export function sampleRouteWaypoints(
   return waypoints;
 }
 
-export async function resolveWaypointStates(waypoints: readonly RouteWaypoint[]): Promise<{
+export async function resolveWaypointStates(
+  waypoints: readonly RouteWaypoint[],
+  geometryPoints?: readonly GeoPoint[],
+): Promise<{
   readonly enrichedWaypoints: RouteWaypoint[];
   readonly statesCrossed: BundeslandCode[];
 }> {
@@ -179,15 +182,23 @@ export async function resolveWaypointStates(waypoints: readonly RouteWaypoint[])
     WAYPOINT_STATE_CONCURRENCY,
     (waypoint) => {
       const remainingMs = deadlineMs - Date.now();
-      if (remainingMs <= 0) {
-        return Promise.resolve(undefined);
-      }
       return resolveBundeslandForPoint(waypoint.point, { timeoutMs: remainingMs });
     },
   );
 
   const statesCrossed: BundeslandCode[] = [];
   const seenStates = new Set<BundeslandCode>();
+
+  if (geometryPoints !== undefined && geometryPoints.length > 0) {
+    for (const point of geometryPoints) {
+      const state = resolveBundeslandByCoordinates(point);
+      if (state !== undefined && !seenStates.has(state)) {
+        seenStates.add(state);
+        statesCrossed.push(state);
+      }
+    }
+  }
+
   const enrichedWaypoints = waypoints.map((waypoint, index) => {
     const state = resolvedStates[index];
     if (state === undefined) {

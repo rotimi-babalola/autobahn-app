@@ -139,7 +139,7 @@ export async function buildTripRoute(
   const geometry = simplifyPolyline(fullPoints, GEOMETRY_SIMPLIFY_TOLERANCE_KM);
   const autobahnIds = extractRouteAutobahnIds(route);
   const rawWaypoints = sampleRouteWaypoints(route, fullPoints, departure);
-  const { enrichedWaypoints, statesCrossed } = await resolveWaypointStates(rawWaypoints);
+  const { enrichedWaypoints, statesCrossed } = await resolveWaypointStates(rawWaypoints, geometry);
 
   return {
     mode: "trip",
