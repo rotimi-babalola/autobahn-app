@@ -97,10 +97,7 @@ function sameText(a: string | undefined, b: string | undefined): boolean {
   return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 }
 
-function isForeignCountry(
-  countryCode: string | undefined,
-  country: string | undefined,
-): boolean {
+function isForeignCountry(countryCode: string | undefined, country: string | undefined): boolean {
   if (countryCode !== undefined) {
     return countryCode.toUpperCase() !== "DE";
   }
@@ -278,12 +275,7 @@ function toNominatimSuggestion(
     return undefined;
   }
 
-  const state = resolveBundeslandCode(
-    address?.["ISO3166-2-lvl4"],
-    address?.state,
-    city,
-    item.name,
-  );
+  const state = resolveBundeslandCode(address?.["ISO3166-2-lvl4"], address?.state, city, item.name);
 
   const suggestion: PlaceSuggestion = { label, point };
   if (city !== undefined) {
