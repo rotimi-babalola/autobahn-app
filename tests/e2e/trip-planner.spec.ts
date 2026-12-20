@@ -1,53 +1,6 @@
-import type { Locator } from "@playwright/test";
 import { OPENFREEMAP_POSITRON_STYLE_URL } from "@/components/map-geometry";
 import { expect, test } from "./fixtures";
-
-interface ViewportRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-async function selectAutocompletePlace(
-  panel: Locator,
-  fieldLabel: "Origin" | "Destination",
-  query: string,
-  optionLabel: string,
-): Promise<void> {
-  const input = panel.getByRole("combobox", { name: fieldLabel });
-  await input.click();
-  await input.fill(query);
-
-  const listbox = panel.getByRole("listbox", { name: fieldLabel });
-  await expect(listbox).toBeVisible();
-  await listbox.getByRole("option", { name: optionLabel }).click();
-  await expect(input).toHaveValue(optionLabel);
-}
-
-async function expectWithinViewport(
-  locator: Locator,
-  viewport: { readonly width: number; readonly height: number },
-  label: string,
-): Promise<ViewportRect> {
-  const box = await locator.boundingBox();
-  expect(box, `${label} should have a visible bounding box`).not.toBeNull();
-  if (box === null) {
-    throw new Error(`${label} did not produce a bounding box.`);
-  }
-  expect(box.width, `${label} width should be positive`).toBeGreaterThan(0);
-  expect(box.height, `${label} height should be positive`).toBeGreaterThan(0);
-  expect(box.x, `${label} left edge should not clip off-screen`).toBeGreaterThanOrEqual(0);
-  expect(box.y, `${label} top edge should not clip off-screen`).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width, `${label} right edge should stay within viewport`).toBeLessThanOrEqual(
-    viewport.width + 1,
-  );
-  expect(
-    box.y + box.height,
-    `${label} bottom edge should stay within viewport`,
-  ).toBeLessThanOrEqual(viewport.height + 1);
-  return box;
-}
+import { expectWithinViewport, selectAutocompletePlace } from "./helpers";
 
 test.describe("Core A->B Trip Planner E2E", () => {
   test("renders interactive shell within 1.5s and initializes real MapLibre canvas offline", async ({
