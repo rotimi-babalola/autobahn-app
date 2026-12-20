@@ -133,10 +133,18 @@ export const AutobahnMap = memo(function AutobahnMap({
     setLastResolvedPlan(activePlan);
   }
 
+  const preparedPlan = useMemo(() => prepareMapPlan(activePlan), [activePlan]);
+  const syncedPlan = activePlan === null ? null : preparedPlan;
+
+  const resolvedSelection = useMemo(
+    () => resolveMapSelection(activePlan, focusedItem),
+    [activePlan, focusedItem],
+  );
+
   if (focusedItem !== lastHandledFocus) {
     setLastHandledFocus(focusedItem);
-    if (focusedItem !== null) {
-      const requiredLayer = getMapLayerForFocusKind(focusedItem.kind);
+    if (resolvedSelection !== null) {
+      const requiredLayer = getMapLayerForFocusKind(resolvedSelection.kind);
       if (!layerVisibility[requiredLayer]) {
         setLayerVisibility((prev) =>
           prev[requiredLayer] ? prev : { ...prev, [requiredLayer]: true },
@@ -145,21 +153,34 @@ export const AutobahnMap = memo(function AutobahnMap({
     }
   }
 
-  const preparedPlan = useMemo(() => prepareMapPlan(activePlan), [activePlan]);
-  const syncedPlan = activePlan === null ? null : preparedPlan;
+  const canonicalFocusTarget = useMemo<MapFocusTarget | null>(
+    () =>
+      resolvedSelection === null
+        ? null
+        : {
+            kind: resolvedSelection.kind,
+            id: resolvedSelection.id,
+            point: resolvedSelection.point,
+          },
+    [resolvedSelection],
+  );
 
   const focusSyncPayload = useMemo<MapFocusSyncPayload>(
     () => ({
-      target: focusedItem,
-      selectedSegment: buildSelectedRouteSegment(activePlan, focusedItem),
-      focusedMarker: buildFocusedMarkerFeatureCollection(focusedItem),
-      panToTarget: focusedItem !== null,
+      target: canonicalFocusTarget,
+      selectedSegment: buildSelectedRouteSegment(
+        activePlan,
+        canonicalFocusTarget,
+        preparedPlan.routePolyline,
+      ),
+      focusedMarker: buildFocusedMarkerFeatureCollection(canonicalFocusTarget),
     }),
-    [activePlan, focusedItem],
+    [activePlan, canonicalFocusTarget, preparedPlan.routePolyline],
   );
 
   const latestSyncedPlanRef = useRef<PreparedMapPlan | null>(syncedPlan);
   const latestVisibilityRef = useRef<MapLayerVisibility>(layerVisibility);
+  const latestFocusedItemRef = useRef<MapFocusTarget | null>(focusedItem);
   const latestFocusPayloadRef = useRef<MapFocusSyncPayload>(focusSyncPayload);
   const onFocusItemRef = useRef(onFocusItem);
   const [fallbackReason, setFallbackReason] = useState<MapFallbackReason | null>(null);
@@ -167,6 +188,10 @@ export const AutobahnMap = memo(function AutobahnMap({
   useEffect(() => {
     onFocusItemRef.current = onFocusItem;
   }, [onFocusItem]);
+
+  useEffect(() => {
+    latestFocusedItemRef.current = focusedItem;
+  }, [focusedItem]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -191,7 +216,7 @@ export const AutobahnMap = memo(function AutobahnMap({
         onFocusItemRef.current(target);
       },
       onEmptyMapClick: () => {
-        if (latestFocusPayloadRef.current.target !== null) {
+        if (latestFocusedItemRef.current !== null || latestFocusPayloadRef.current.target !== null) {
           onFocusItemRef.current(null);
         }
       },
@@ -238,28 +263,24 @@ export const AutobahnMap = memo(function AutobahnMap({
     engineRef.current?.syncFocus(focusSyncPayload);
   }, [focusSyncPayload]);
 
-  const handleToggleLayer = useCallback(
-    (layer: MapLayerKey) => {
-      const nextVisible = !layerVisibility[layer];
-      setLayerVisibility((prev) => ({
-        ...prev,
-        [layer]: !prev[layer],
-      }));
-      if (
-        !nextVisible &&
-        focusedItem !== null &&
-        getMapLayerForFocusKind(focusedItem.kind) === layer
-      ) {
-        onFocusItem(null);
-      }
-    },
-    [layerVisibility, focusedItem, onFocusItem],
-  );
-
-  const resolvedSelection = useMemo(
-    () => resolveMapSelection(activePlan, focusedItem),
-    [activePlan, focusedItem],
-  );
+  const handleToggleLayer = useCallback((layer: MapLayerKey) => {
+    const nextVisible = !latestVisibilityRef.current[layer];
+    latestVisibilityRef.current = {
+      ...latestVisibilityRef.current,
+      [layer]: nextVisible,
+    };
+    setLayerVisibility((prev) =>
+      prev[layer] === nextVisible ? prev : { ...prev, [layer]: nextVisible },
+    );
+    const currentFocus = latestFocusedItemRef.current;
+    if (
+      !nextVisible &&
+      currentFocus !== null &&
+      getMapLayerForFocusKind(currentFocus.kind) === layer
+    ) {
+      onFocusItemRef.current(null);
+    }
+  }, []);
 
   const handleClosePopup = useCallback(() => {
     onFocusItem(null);

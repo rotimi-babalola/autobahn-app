@@ -68,6 +68,10 @@ const FOCUS_KIND_TO_LAYER: Readonly<Record<MapFocusKind, MapLayerKey>> = {
   weather_segment: "weather",
 };
 
+export function isMapFocusKind(value: unknown): value is MapFocusKind {
+  return typeof value === "string" && Object.hasOwn(FOCUS_KIND_TO_LAYER, value);
+}
+
 export function getMapLayerForFocusKind(kind: MapFocusKind): MapLayerKey {
   return FOCUS_KIND_TO_LAYER[kind];
 }

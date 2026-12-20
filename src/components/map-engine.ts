@@ -1,7 +1,7 @@
 "use client";
 
 import type { GeoJSONSource, MapEventType, Map as MapLibreMap, PointLike } from "maplibre-gl";
-import type { MapFocusKind, MapFocusTarget } from "./app-shell-types";
+import type { MapFocusTarget } from "./app-shell-types";
 import {
   FOCUSED_MARKER_SOURCE_ID,
   FOCUS_MARKER_MIN_ZOOM,
@@ -31,6 +31,7 @@ import {
 import {
   createEmptyFeatureCollection,
   DEFAULT_MAP_LAYER_VISIBILITY,
+  isMapFocusKind,
   MAP_LAYER_KEYS,
   MAP_LAYER_SOURCE_IDS,
   toLngLat,
@@ -49,7 +50,6 @@ export interface MapFocusSyncPayload {
     SelectedRouteSegmentProperties
   >;
   readonly focusedMarker: PointFeatureCollection<FocusedMarkerProperties>;
-  readonly panToTarget: boolean;
 }
 
 export interface AutobahnMapEngine {
@@ -206,20 +206,6 @@ function configureMapLibreWorker(maplibre: typeof import("maplibre-gl")): void {
     maplibre.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
   }
 }
-
-const VALID_FOCUS_KINDS = new Set<string>([
-  "fuel_stop",
-  "ev_stop",
-  "closure",
-  "warning",
-  "roadwork",
-  "weather_segment",
-]);
-
-function isMapFocusKind(value: unknown): value is MapFocusKind {
-  return typeof value === "string" && VALID_FOCUS_KINDS.has(value);
-}
-
 type TopmostInteractiveHit =
   | {
       readonly role: "cluster";
@@ -472,7 +458,7 @@ export async function createMapEngine({
     getGeoJsonSource(map, FOCUSED_MARKER_SOURCE_ID)?.setData(focus.focusedMarker);
     hadActiveFocus = focus.target !== null;
 
-    if (focus.target !== null && focus.panToTarget) {
+    if (focus.target !== null) {
       const center = toLngLat(focus.target.point);
       if (center) {
         cameraActionId += 1;

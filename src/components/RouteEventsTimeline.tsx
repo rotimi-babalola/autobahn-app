@@ -165,15 +165,9 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
   const hasFocusChanged = selection.focusedItem !== focusedItem;
 
   let activeTab = selection.activeTab;
-  if (hasPlanChanged) {
-    activeTab = getTimelineTabForFocus(focusedItem) ?? defaultTab;
-    setSelection({
-      plan,
-      focusedItem,
-      activeTab,
-    });
-  } else if (hasFocusChanged) {
-    activeTab = getTimelineTabForFocus(focusedItem) ?? selection.activeTab;
+  if (hasPlanChanged || hasFocusChanged) {
+    activeTab =
+      getTimelineTabForFocus(focusedItem) ?? (hasPlanChanged ? defaultTab : selection.activeTab);
     setSelection({
       plan,
       focusedItem,

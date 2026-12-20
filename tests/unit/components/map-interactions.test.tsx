@@ -5,10 +5,16 @@ import { AppShell } from "@/components/AppShell";
 import {
   FOCUSED_MARKER_RING_LAYER_ID,
   FOCUSED_MARKER_SOURCE_ID,
+  FOCUS_MARKER_MIN_ZOOM,
   ROUTE_SELECTED_LAYER_ID,
   ROUTE_SELECTED_SOURCE_ID,
 } from "@/components/map-geometry";
-import { getMapLayerMapLibreIds, MAP_LAYER_IDS } from "@/components/map-markers";
+import {
+  getMapLayerMapLibreIds,
+  MAP_CLUSTER_CONFIG,
+  MAP_LAYER_IDS,
+  MAP_LAYER_SOURCE_IDS,
+} from "@/components/map-markers";
 import { createMapLibreMockState } from "./maplibre-mock";
 import {
   createMapLibreModuleMock,
@@ -16,7 +22,11 @@ import {
   flushAsyncImports,
   stubMatchMedia,
 } from "./map-test-helpers";
-import { createComponentTestHarness, createSampleCorridorResponse } from "./test-helpers";
+import {
+  createComponentTestHarness,
+  createSampleCorridorResponse,
+  getButtonByText,
+} from "./test-helpers";
 import { getTimelineTabs } from "./timeline-test-fixtures";
 
 const maplibreMockState = vi.hoisted(() => ({
@@ -131,13 +141,15 @@ describe("Interactive map popups, selected route segment, and bidirectional side
     expect(focusedMarkerData.features).toHaveLength(1);
     expect(focusedMarkerData.features[0]?.geometry.coordinates).toEqual([10.47, 49.77]);
 
-    // Pans with duration: 0 because prefers-reduced-motion is active
+    // Pans with duration: 0 because prefers-reduced-motion is active, and zooms above cluster ceiling
     expect(map.easeTo).toHaveBeenCalledWith(
       expect.objectContaining({
         center: [10.47, 49.77],
+        zoom: FOCUS_MARKER_MIN_ZOOM,
         duration: 0,
       }),
     );
+    expect(FOCUS_MARKER_MIN_ZOOM).toBeGreaterThan(MAP_CLUSTER_CONFIG.maxZoom);
 
     // Sidebar fuel stop card is highlighted
     const fuelCard = harness.container.querySelector(
@@ -233,11 +245,11 @@ describe("Interactive map popups, selected route segment, and bidirectional side
 
     // Content verification
     expect(popup?.textContent).toContain("Aral Autohof");
-    expect(popup?.querySelector('[data-popup-brand="true"]')?.textContent).toBe("ARAL");
+    expect(popup?.querySelector('[data-stop-brand="true"]')?.textContent).toBe("ARAL");
     expect(popup?.textContent).toContain("Industriestr. 1, 96160 Geiselwind");
     expect(popup?.textContent).toContain("Open");
     expect(popup?.textContent).toContain("1.719 €/L");
-    expect(popup?.querySelector('[data-popup-savings="true"]')?.textContent).toContain(
+    expect(popup?.querySelector('[data-savings-badge="true"]')?.textContent).toContain(
       "-12 ct/L vs avg",
     );
     expect(popup?.textContent).toContain("0.9 km off route");
@@ -283,8 +295,8 @@ describe("Interactive map popups, selected route segment, and bidirectional side
       '[role="dialog"][data-map-popup="fuel_stop"]',
     );
     expect(dupPopup).not.toBeNull();
-    expect(dupPopup?.querySelector('[data-popup-brand="true"]')).toBeNull();
-    expect(dupPopup?.querySelector('[data-popup-savings="true"]')).toBeNull();
+    expect(dupPopup?.querySelector('[data-stop-brand="true"]')).toBeNull();
+    expect(dupPopup?.querySelector('[data-savings-badge="true"]')).toBeNull();
     expect(dupPopup?.textContent).toContain("Closed");
 
     act(() => {
@@ -342,9 +354,7 @@ describe("Interactive map popups, selected route segment, and bidirectional side
     expect(popup?.textContent).toContain("350 kW");
     expect(popup?.textContent).not.toContain("off route");
 
-    const descItems = Array.from(
-      popup?.querySelectorAll('[data-popup-ev-description="true"] li') ?? [],
-    );
+    const descItems = Array.from(popup?.querySelectorAll('[data-ev-description="true"] li') ?? []);
     expect(descItems.map((el) => el.textContent)).toEqual(["Line 1", "Line 2", "Line 3"]);
 
     const links = Array.from(popup?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
@@ -868,5 +878,236 @@ describe("Interactive map popups, selected route segment, and bidirectional side
     expect(
       harness.container.querySelector("aside[data-mobile-view]")?.getAttribute("data-mobile-view"),
     ).toBe("map");
+  });
+
+  it("uses canonical resolved coordinates (preventing vector-tile quantization drift) and ignores unresolvable marker clicks", async () => {
+    const mockState = getMapLibreMockState();
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
+    );
+    await flushAsyncImports();
+
+    const map = mockState.instances[0]!;
+    act(() => {
+      map.emit("style.load");
+    });
+
+    // Simulate a low-zoom vector-tile quantized feature coordinate noticeably offset from canonical [10.47, 49.77]
+    map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockMarkerFeature(MAP_LAYER_IDS.stops.points, "fuel_stop", "fuel-1", [10.41, 49.71]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 150, y: 120 } });
+    });
+
+    // Focused marker ring and camera pan MUST use the canonical stop coordinate [10.47, 49.77], not quantized [10.41, 49.71]
+    const focusedMarkerData = map.sources.get(FOCUSED_MARKER_SOURCE_ID)
+      ?.data as GeoJSON.FeatureCollection<GeoJSON.Point>;
+    expect(focusedMarkerData.features).toHaveLength(1);
+    expect(focusedMarkerData.features[0]?.geometry.coordinates).toEqual([10.47, 49.77]);
+    expect(map.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        center: [10.47, 49.77],
+        zoom: FOCUS_MARKER_MIN_ZOOM,
+      }),
+    );
+
+    // Clicking an unresolvable marker ID must clear popup & map highlights without panning
+    map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockMarkerFeature(
+        MAP_LAYER_IDS.stops.points,
+        "fuel_stop",
+        "stale-unknown-id",
+        [10.0, 50.0],
+      ),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 160, y: 120 } });
+    });
+
+    expect(harness.container.querySelector("[data-map-popup]")).toBeNull();
+    expect(
+      (map.sources.get(ROUTE_SELECTED_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(0);
+    expect(
+      (map.sources.get(FOCUSED_MARKER_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(0);
+    expect(map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it("honors top-down hit priority across overlapping icon markers and cluster counts", async () => {
+    const mockState = getMapLibreMockState();
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
+    );
+    await flushAsyncImports();
+
+    const map = mockState.instances[0]!;
+    act(() => {
+      map.emit("style.load");
+    });
+
+    // Overlapping stops point and closures icon (returned out of priority order) -> closures icon wins
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockMarkerFeature(MAP_LAYER_IDS.stops.points, "fuel_stop", "fuel-1", [10.47, 49.77]),
+      createMockMarkerFeature(MAP_LAYER_IDS.closures.icons, "closure", "cl-1", [8.57, 50.05]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 100, y: 100 } });
+    });
+    expect(harness.container.querySelector('[data-map-popup="closure"]')).not.toBeNull();
+
+    // Overlapping stops clusterCount and lower-priority weather icon -> stops cluster expands without switching popup to weather
+    const stopsSource = map.sources.get(MAP_LAYER_SOURCE_IDS.stops)!;
+    stopsSource.getClusterExpansionZoom.mockResolvedValueOnce(11);
+    map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockMarkerFeature(
+        MAP_LAYER_IDS.weather.icons,
+        "weather_segment",
+        "1",
+        [11.0767, 49.4521],
+      ),
+      {
+        type: "Feature" as const,
+        layer: { id: MAP_LAYER_IDS.stops.clusterCount },
+        geometry: { type: "Point" as const, coordinates: [10.2, 49.6] },
+        properties: { cluster_id: 77, point_count: 4 },
+      },
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 105, y: 105 } });
+    });
+    await flushAsyncImports();
+
+    expect(stopsSource.getClusterExpansionZoom).toHaveBeenCalledWith(77);
+    expect(map.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        center: [10.2, 49.6],
+        zoom: 11,
+      }),
+    );
+    expect(harness.container.querySelector('[data-map-popup="weather_segment"]')).toBeNull();
+  });
+
+  it("replays queued focus once style.load finishes and clears popup & highlights on plan reset or error", async () => {
+    const mockState = getMapLibreMockState();
+    const initialPlan = createRichTripPlan("e10");
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: initialPlan }} />);
+    await flushAsyncImports();
+
+    const map = mockState.instances[0]!;
+    expect(map.styleLoaded).toBe(false);
+
+    // Trigger focus from sidebar BEFORE style.load completes
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Show on map: Aral Autohof"]')
+        ?.click();
+    });
+    expect(harness.container.querySelector('[data-map-popup="fuel_stop"]')).not.toBeNull();
+    expect(map.easeTo).not.toHaveBeenCalled();
+
+    // Emitting style.load replays the queued focus highlight and pan
+    act(() => {
+      map.emit("style.load");
+    });
+
+    expect(
+      (map.sources.get(ROUTE_SELECTED_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(1);
+    expect(
+      (map.sources.get(FOCUSED_MARKER_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(1);
+    expect(map.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        center: [10.47, 49.77],
+        zoom: FOCUS_MARKER_MIN_ZOOM,
+      }),
+    );
+
+    // Transitioning to a new plan via preset clears open popup and map highlight layers
+    const nextPlan = createRichTripPlan("ev");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => nextPlan,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: { code: "UPSTREAM_FAILED", message: "Server error" } }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    act(() => {
+      getButtonByText(harness.container, "München → Hamburg")!.click();
+    });
+    await flushAsyncImports();
+
+    expect(harness.container.querySelector("[data-map-popup]")).toBeNull();
+    expect(
+      (map.sources.get(ROUTE_SELECTED_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(0);
+    expect(
+      (map.sources.get(FOCUSED_MARKER_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(0);
+
+    // Focus an EV stop on the new plan, then transition to an error state -> clears popup and highlights
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockMarkerFeature(MAP_LAYER_IDS.stops.points, "ev_stop", "ev-1", [10.48, 49.78]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 140, y: 140 } });
+    });
+    expect(harness.container.querySelector('[data-map-popup="ev_stop"]')).not.toBeNull();
+
+    act(() => {
+      getButtonByText(harness.container, "Berlin → München")!.click();
+    });
+    await flushAsyncImports();
+
+    expect(harness.container.querySelector("[data-map-popup]")).toBeNull();
+    expect(
+      (map.sources.get(ROUTE_SELECTED_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(0);
+    expect(
+      (map.sources.get(FOCUSED_MARKER_SOURCE_ID)?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(0);
+  });
+
+  it("renders Trip Mode ev_stop popup with positive off-route distance and route progress", async () => {
+    const mockState = getMapLibreMockState();
+    const evTripPlan = createRichTripPlan("ev");
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: evTripPlan }} />);
+    await flushAsyncImports();
+
+    const map = mockState.instances[0]!;
+    act(() => {
+      map.emit("style.load");
+    });
+
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockMarkerFeature(MAP_LAYER_IDS.stops.points, "ev_stop", "ev-1", [10.48, 49.78]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 140, y: 140 } });
+    });
+
+    const popup = harness.container.querySelector<HTMLElement>(
+      '[role="dialog"][data-map-popup="ev_stop"]',
+    );
+    expect(popup).not.toBeNull();
+    expect(popup?.querySelector('[data-ev-road-badge="A3"]')?.textContent).toBe("A3");
+    expect(popup?.textContent).toContain("Ionity Geiselwind");
+    expect(popup?.textContent).toContain("350 kW");
+    expect(popup?.textContent).toContain("0.2 km off route");
+    expect(popup?.textContent).toContain("At 212 km");
   });
 });

@@ -19,7 +19,7 @@ interface SemanticBadgeStyle {
   readonly dot: string;
 }
 
-export const BADGE_TONES = {
+const BADGE_TONES = {
   closure: {
     badge: "bg-status-closure-bg text-status-closure-text",
     dot: "bg-status-closure",
@@ -42,7 +42,7 @@ export const BADGE_TONES = {
   },
 } as const satisfies Record<string, SemanticBadgeStyle>;
 
-export const ROAD_EVENT_BADGE_STYLES: Readonly<Record<RoadEventCategory, SemanticBadgeStyle>> = {
+const ROAD_EVENT_BADGE_STYLES: Readonly<Record<RoadEventCategory, SemanticBadgeStyle>> = {
   closure: BADGE_TONES.closure,
   warning: BADGE_TONES.warning,
   roadwork: BADGE_TONES.roadwork,
@@ -64,18 +64,15 @@ const CONGESTION_RISK_STYLES: Readonly<Record<RiskLevel, SemanticBadgeStyle>> = 
 const FOCUS_BUTTON_BASE_CLASS =
   "inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors";
 
-export function getValidDistanceKm(value: number | undefined): number | null {
+function getValidDistanceKm(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-export function formatFiniteMetric(
-  value: number | null,
-  formatter: (num: number) => string,
-): string {
+function formatFiniteMetric(value: number | null, formatter: (num: number) => string): string {
   return value !== null && Number.isFinite(value) ? formatter(value) : "--";
 }
 
-export function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
+function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
   const result: string[] = [];
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
@@ -86,7 +83,7 @@ export function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
   return result;
 }
 
-export function getUniqueHazards(hazards: readonly WeatherHazard[]): WeatherHazard[] {
+function getUniqueHazards(hazards: readonly WeatherHazard[]): WeatherHazard[] {
   const unique: WeatherHazard[] = [];
   const seen = new Set<WeatherHazard>();
   for (const hazard of hazards) {
@@ -100,7 +97,7 @@ export function getUniqueHazards(hazards: readonly WeatherHazard[]): WeatherHaza
 
 type BadgeDataAttrs = Readonly<Record<`data-${string}`, string>>;
 
-export function StatusBadge({
+function StatusBadge({
   style,
   children,
   dataAttrs,
@@ -120,13 +117,7 @@ export function StatusBadge({
   );
 }
 
-export function MetadataField({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: string;
-}) {
+function MetadataField({ label, value }: { readonly label: string; readonly value: string }) {
   return (
     <span className="min-w-0 max-w-full tabular-nums break-words [overflow-wrap:anywhere]">
       <span className="font-medium text-ink">{label}: </span>
@@ -188,13 +179,7 @@ function TimelineCardFrame({
   );
 }
 
-export function WeatherMetricTile({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: string;
-}) {
+function WeatherMetricTile({ label, value }: { readonly label: string; readonly value: string }) {
   return (
     <div className="min-w-0 rounded-input bg-surface-subtle px-3 py-2">
       <dt className="text-[11px] leading-4 text-ink-body">{label}</dt>
@@ -211,16 +196,12 @@ export function TimelineEmptyState({ message }: { readonly message: string }) {
   );
 }
 
-export const RoadEventCard = memo(function RoadEventCard({
+export function RoadEventDetails({
   item,
   categoryKind,
-  isFocused,
-  onFocusItem,
 }: {
   readonly item: AutobahnItem;
   readonly categoryKind: RoadEventCategory;
-  readonly isFocused: boolean;
-  readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }) {
   const { format, t } = useI18n();
   const badgeLabel =
@@ -238,16 +219,7 @@ export const RoadEventCard = memo(function RoadEventCard({
   const descriptionLines = getTrimmedNonEmptyLines(item.description);
 
   return (
-    <TimelineCardFrame
-      cardKind={categoryKind}
-      cardId={item.id}
-      focusAction={{
-        target: { kind: categoryKind, id: item.id, point: item.point },
-        isFocused,
-        ariaLabel: t("timeline.focusItemLabel", { title: item.title }),
-        onFocusItem,
-      }}
-    >
+    <>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <StatusBadge
           style={ROAD_EVENT_BADGE_STYLES[categoryKind]}
@@ -302,6 +274,35 @@ export const RoadEventCard = memo(function RoadEventCard({
           ))}
         </ul>
       ) : null}
+    </>
+  );
+}
+
+export const RoadEventCard = memo(function RoadEventCard({
+  item,
+  categoryKind,
+  isFocused,
+  onFocusItem,
+}: {
+  readonly item: AutobahnItem;
+  readonly categoryKind: RoadEventCategory;
+  readonly isFocused: boolean;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <TimelineCardFrame
+      cardKind={categoryKind}
+      cardId={item.id}
+      focusAction={{
+        target: { kind: categoryKind, id: item.id, point: item.point },
+        isFocused,
+        ariaLabel: t("timeline.focusItemLabel", { title: item.title }),
+        onFocusItem,
+      }}
+    >
+      <RoadEventDetails item={item} categoryKind={categoryKind} />
     </TimelineCardFrame>
   );
 });
@@ -389,39 +390,32 @@ export const HolidayCard = memo(function HolidayCard({
   );
 });
 
-export const WeatherSegmentCard = memo(function WeatherSegmentCard({
+export function WeatherSegmentDetails({
   segment,
-  isFocused,
-  onFocusItem,
+  headingAs = "span",
 }: {
   readonly segment: WeatherSegment;
-  readonly isFocused: boolean;
-  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+  readonly headingAs?: "span" | "h3";
 }) {
   const { locale, format, t } = useI18n();
-  const focusId = String(segment.waypointIndex);
   const formattedEta = format.etaTime(segment.etaIso);
   const conditionLabel = translateWeatherCondition(locale, segment.condition);
   const hazards = getUniqueHazards(segment.hazards);
+  const ConditionTag = headingAs;
 
   return (
-    <TimelineCardFrame
-      cardKind="weather_segment"
-      cardId={focusId}
-      focusAction={{
-        target: { kind: "weather_segment", id: focusId, point: segment.point },
-        isFocused,
-        ariaLabel: t("timeline.focusWeatherLabel", { eta: formattedEta }),
-        onFocusItem,
-      }}
-    >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <>
+      <div
+        className={`flex min-w-0 flex-wrap items-center gap-2 ${
+          headingAs === "span" ? "justify-between" : ""
+        }`}
+      >
         <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
           {t("weather.etaLabel")} {formattedEta}
         </span>
-        <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-bold text-ink">
+        <ConditionTag className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-bold text-ink">
           {conditionLabel}
-        </span>
+        </ConditionTag>
       </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-2">
@@ -456,6 +450,35 @@ export const WeatherSegmentCard = memo(function WeatherSegmentCard({
           ))}
         </div>
       ) : null}
+    </>
+  );
+}
+
+export const WeatherSegmentCard = memo(function WeatherSegmentCard({
+  segment,
+  isFocused,
+  onFocusItem,
+}: {
+  readonly segment: WeatherSegment;
+  readonly isFocused: boolean;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+}) {
+  const { format, t } = useI18n();
+  const focusId = String(segment.waypointIndex);
+  const formattedEta = format.etaTime(segment.etaIso);
+
+  return (
+    <TimelineCardFrame
+      cardKind="weather_segment"
+      cardId={focusId}
+      focusAction={{
+        target: { kind: "weather_segment", id: focusId, point: segment.point },
+        isFocused,
+        ariaLabel: t("timeline.focusWeatherLabel", { eta: formattedEta }),
+        onFocusItem,
+      }}
+    >
+      <WeatherSegmentDetails segment={segment} />
     </TimelineCardFrame>
   );
 });

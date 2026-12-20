@@ -1,4 +1,4 @@
-import { haversineDistanceKm, isValidGeoPoint, preparePolyline, type GeoPoint } from "@/lib/geo";
+import { isValidGeoPoint, preparePolyline, type GeoPoint, type PreparedPolyline } from "@/lib/geo";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import type { MapFocusKind, MapFocusTarget } from "./app-shell-types";
 import {
@@ -6,6 +6,7 @@ import {
   createEmptyFeatureCollection,
   createEmptyMapMarkerCollections,
   EMPTY_MAP_LAYER_COUNTS,
+  MAP_CLUSTER_CONFIG,
   MAP_LAYER_KEYS,
   toLngLat,
   type LngLatTuple,
@@ -26,7 +27,8 @@ export const GERMANY_OVERVIEW_CAMERA = {
 } as const;
 
 export const SINGLE_POINT_FOCUS_ZOOM = 11;
-export const FOCUS_MARKER_MIN_ZOOM = 12;
+// Strictly above MAP_CLUSTER_CONFIG.maxZoom so focusing a marker guarantees it unclusters inside its focus ring.
+export const FOCUS_MARKER_MIN_ZOOM = MAP_CLUSTER_CONFIG.maxZoom + 1;
 export const ROUTE_FIT_MAX_ZOOM = 13;
 
 // Matches Tailwind's `lg` breakpoint (1024px) where AppShell switches from the mobile bottom sheet
@@ -88,6 +90,7 @@ export interface RouteEndpointProperties {
 
 export interface PreparedMapPlan {
   readonly route: GeoJSON.FeatureCollection<GeoJSON.LineString>;
+  readonly routePolyline: PreparedPolyline | null;
   readonly endpoints: PointFeatureCollection<RouteEndpointProperties>;
   readonly markers: MapMarkerFeatureCollections;
   readonly layerCounts: MapLayerCounts;
@@ -153,12 +156,14 @@ class BoundsAccumulator {
 
 function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
   const bounds = new BoundsAccumulator();
+  const validPoints: GeoPoint[] = [];
   const coordinates: LngLatTuple[] = [];
   const builtMarkers = buildMapMarkerCollections(plan);
 
   for (const point of plan.route.geometry) {
     const tuple = bounds.addGeoPoint(point);
     if (tuple) {
+      validPoints.push(point);
       coordinates.push(tuple);
     }
   }
@@ -213,6 +218,7 @@ function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
 
   return {
     route,
+    routePolyline: validPoints.length >= 2 ? preparePolyline(validPoints) : null,
     endpoints: {
       type: "FeatureCollection",
       features: endpointFeatures,
@@ -235,6 +241,7 @@ function prepareCorridorPlan(plan: TripPlanResponse): PreparedMapPlan {
 
   return {
     route: createEmptyFeatureCollection<GeoJSON.LineString>(),
+    routePolyline: null,
     endpoints: createEmptyFeatureCollection<PointGeometry, RouteEndpointProperties>(),
     markers: builtMarkers.collections,
     layerCounts: builtMarkers.counts,
@@ -246,6 +253,7 @@ export function prepareMapPlan(plan: TripPlanResponse | null): PreparedMapPlan {
   if (plan === null) {
     return {
       route: createEmptyFeatureCollection<GeoJSON.LineString>(),
+      routePolyline: null,
       endpoints: createEmptyFeatureCollection<PointGeometry, RouteEndpointProperties>(),
       markers: createEmptyMapMarkerCollections(),
       layerCounts: EMPTY_MAP_LAYER_COUNTS,
@@ -271,77 +279,7 @@ const SELECTED_SEGMENT_MAX_HALF_WINDOW_KM = 18;
 const SELECTED_SEGMENT_ROUTE_FRACTION = 0.04;
 const SELECTED_SEGMENT_MAX_FRACTION = 0.25;
 const SLICE_EPSILON_KM = 1e-6;
-
-function interpolatePolylineAtKm(
-  points: readonly GeoPoint[],
-  cumKm: readonly number[],
-  targetKm: number,
-): LngLatTuple {
-  if (targetKm <= SLICE_EPSILON_KM) {
-    return [points[0]!.lon, points[0]!.lat];
-  }
-  const lastIndex = points.length - 1;
-  if (targetKm >= cumKm[lastIndex]! - SLICE_EPSILON_KM) {
-    return [points[lastIndex]!.lon, points[lastIndex]!.lat];
-  }
-
-  for (let i = 1; i < points.length; i += 1) {
-    const segStartKm = cumKm[i - 1]!;
-    const segEndKm = cumKm[i]!;
-    if (targetKm <= segEndKm) {
-      const span = segEndKm - segStartKm;
-      const ratio = span > 0 ? (targetKm - segStartKm) / span : 1;
-      const a = points[i - 1]!;
-      const b = points[i]!;
-      if (ratio <= 1e-12) {
-        return [a.lon, a.lat];
-      }
-      if (ratio >= 1 - 1e-12) {
-        return [b.lon, b.lat];
-      }
-      return [a.lon + (b.lon - a.lon) * ratio, a.lat + (b.lat - a.lat) * ratio];
-    }
-  }
-
-  return [points[lastIndex]!.lon, points[lastIndex]!.lat];
-}
-
-function appendUniqueCoord(coords: LngLatTuple[], next: LngLatTuple): void {
-  const prev = coords.at(-1);
-  if (prev && prev[0] === next[0] && prev[1] === next[1]) {
-    return;
-  }
-  coords.push(next);
-}
-
-function slicePolylineByKm(
-  points: readonly GeoPoint[],
-  cumKm: readonly number[],
-  rawStartKm: number,
-  rawEndKm: number,
-): LngLatTuple[] {
-  const totalKm = cumKm.at(-1) ?? 0;
-  const startKm = Math.max(0, Math.min(totalKm, rawStartKm));
-  const endKm = Math.max(startKm, Math.min(totalKm, rawEndKm));
-
-  if (endKm - startKm <= SLICE_EPSILON_KM) {
-    return [];
-  }
-
-  const coords: LngLatTuple[] = [];
-  appendUniqueCoord(coords, interpolatePolylineAtKm(points, cumKm, startKm));
-
-  for (let i = 0; i < points.length; i += 1) {
-    const km = cumKm[i]!;
-    if (km > startKm + SLICE_EPSILON_KM && km < endKm - SLICE_EPSILON_KM) {
-      const point = points[i]!;
-      appendUniqueCoord(coords, [point.lon, point.lat]);
-    }
-  }
-
-  appendUniqueCoord(coords, interpolatePolylineAtKm(points, cumKm, endKm));
-  return coords.length >= 2 ? coords : [];
-}
+const NON_NEGATIVE_INTEGER_PATTERN = /^\d+$/;
 
 function resolveBoundedSliceRange(centerKm: number, totalKm: number): readonly [number, number] {
   const halfWindowKm = Math.min(
@@ -355,7 +293,7 @@ function resolveBoundedSliceRange(centerKm: number, totalKm: number): readonly [
 function resolveWaypointProgressKm(
   plan: TripPlanResponse,
   index: number,
-  preparedPolyline: ReturnType<typeof preparePolyline>,
+  preparedPolyline: PreparedPolyline,
   totalKm: number,
 ): number | null {
   const waypoint = plan.route.waypoints[index];
@@ -374,7 +312,7 @@ function resolveWaypointProgressKm(
 function resolveWeatherSliceRange(
   plan: TripPlanResponse,
   focusedItem: Extract<MapFocusTarget, { readonly kind: "weather_segment" }>,
-  preparedPolyline: ReturnType<typeof preparePolyline>,
+  preparedPolyline: PreparedPolyline,
   totalKm: number,
 ): readonly [number, number] | null {
   const weatherList = plan.intelligence.weatherAlongRoute;
@@ -382,7 +320,14 @@ function resolveWeatherSliceRange(
     (segment) => String(segment.waypointIndex) === focusedItem.id,
   );
   const matchedSegment = matchedIndex >= 0 ? weatherList[matchedIndex] : undefined;
-  const waypointIndex = matchedSegment?.waypointIndex ?? Number(focusedItem.id);
+  const parsedIdIndex = NON_NEGATIVE_INTEGER_PATTERN.test(focusedItem.id)
+    ? Number(focusedItem.id)
+    : null;
+  const waypointIndex = matchedSegment?.waypointIndex ?? parsedIdIndex;
+
+  if (waypointIndex === null) {
+    return null;
+  }
 
   let prevKm: number | null = null;
   let currKm: number | null = null;
@@ -428,30 +373,32 @@ function resolveWeatherSliceRange(
   return resolveBoundedSliceRange(currKm, totalKm);
 }
 
+function resolveRoutePolyline(
+  plan: TripPlanResponse,
+  cachedPolyline: PreparedPolyline | null | undefined,
+): PreparedPolyline | null {
+  if (cachedPolyline !== undefined) {
+    return cachedPolyline;
+  }
+  const validPoints = plan.route.geometry.filter((point) => isValidGeoPoint(point));
+  return validPoints.length >= 2 ? preparePolyline(validPoints) : null;
+}
+
 export function buildSelectedRouteSegment(
   plan: TripPlanResponse | null,
   focusedItem: MapFocusTarget | null,
+  cachedRoutePolyline?: PreparedPolyline | null,
 ): GeoJSON.FeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties> {
   if (plan === null || focusedItem === null || plan.route.mode !== "trip") {
     return createEmptyFeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties>();
   }
 
-  const validPoints = plan.route.geometry.filter((point) => isValidGeoPoint(point));
-  if (validPoints.length < 2) {
+  const preparedPolyline = resolveRoutePolyline(plan, cachedRoutePolyline);
+  if (preparedPolyline === null || preparedPolyline.totalLengthKm <= SLICE_EPSILON_KM) {
     return createEmptyFeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties>();
   }
 
-  const cumKm: number[] = [0];
-  for (let i = 1; i < validPoints.length; i += 1) {
-    cumKm.push(cumKm[i - 1]! + haversineDistanceKm(validPoints[i - 1]!, validPoints[i]!));
-  }
-
-  const totalKm = cumKm.at(-1) ?? 0;
-  if (totalKm <= SLICE_EPSILON_KM) {
-    return createEmptyFeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties>();
-  }
-
-  const preparedPolyline = preparePolyline(validPoints);
+  const totalKm = preparedPolyline.totalLengthKm;
   let sliceRange: readonly [number, number] | null;
 
   if (focusedItem.kind === "weather_segment") {
@@ -468,8 +415,8 @@ export function buildSelectedRouteSegment(
     return createEmptyFeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties>();
   }
 
-  const coordinates = slicePolylineByKm(validPoints, cumKm, sliceRange[0], sliceRange[1]);
-  if (coordinates.length < 2) {
+  const slicedPoints = preparedPolyline.sliceByKm(sliceRange[0], sliceRange[1]);
+  if (slicedPoints.length < 2) {
     return createEmptyFeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties>();
   }
 
@@ -484,7 +431,7 @@ export function buildSelectedRouteSegment(
         },
         geometry: {
           type: "LineString",
-          coordinates,
+          coordinates: slicedPoints.map((point): LngLatTuple => [point.lon, point.lat]),
         },
       },
     ],

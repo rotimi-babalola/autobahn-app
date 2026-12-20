@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildFocusedMarkerFeatureCollection,
   buildSelectedRouteSegment,
+  FOCUS_MARKER_MIN_ZOOM,
   GERMANY_OVERVIEW_CAMERA,
   prepareMapPlan,
   SINGLE_POINT_FOCUS_ZOOM,
@@ -14,6 +15,8 @@ import {
 import {
   buildMapMarkerCollections,
   getMapLayerForFocusKind,
+  isMapFocusKind,
+  MAP_CLUSTER_CONFIG,
   MAP_LAYER_KEYS,
 } from "@/components/map-markers";
 import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
@@ -686,13 +689,122 @@ describe("map-markers pure GeoJSON FeatureCollection builders (#90)", () => {
 });
 
 describe("selected route sub-segment and focused marker projections (#91)", () => {
-  it("maps every MapFocusKind to its canonical MapLayerKey", () => {
+  it("maps every MapFocusKind to its canonical MapLayerKey and validates focus kinds without prototype leakage", () => {
     expect(getMapLayerForFocusKind("closure")).toBe("closures");
     expect(getMapLayerForFocusKind("warning")).toBe("warnings");
     expect(getMapLayerForFocusKind("roadwork")).toBe("roadworks");
     expect(getMapLayerForFocusKind("fuel_stop")).toBe("stops");
     expect(getMapLayerForFocusKind("ev_stop")).toBe("stops");
     expect(getMapLayerForFocusKind("weather_segment")).toBe("weather");
+
+    for (const kind of [
+      "closure",
+      "warning",
+      "roadwork",
+      "fuel_stop",
+      "ev_stop",
+      "weather_segment",
+    ]) {
+      expect(isMapFocusKind(kind)).toBe(true);
+    }
+    expect(isMapFocusKind("parking")).toBe(false);
+    expect(isMapFocusKind("toString")).toBe(false);
+    expect(isMapFocusKind("__proto__")).toBe(false);
+    expect(isMapFocusKind("")).toBe(false);
+    expect(isMapFocusKind(null)).toBe(false);
+    expect(isMapFocusKind(42)).toBe(false);
+  });
+
+  it("keeps FOCUS_MARKER_MIN_ZOOM strictly above MAP_CLUSTER_CONFIG.maxZoom so focused markers always uncluster", () => {
+    expect(FOCUS_MARKER_MIN_ZOOM).toBeGreaterThan(MAP_CLUSTER_CONFIG.maxZoom);
+    expect(FOCUS_MARKER_MIN_ZOOM).toBe(MAP_CLUSTER_CONFIG.maxZoom + 1);
+  });
+
+  it("caches routePolyline once on PreparedMapPlan for Trip Mode and reuses it identically in buildSelectedRouteSegment", () => {
+    const tripPlan = createSampleTripResponse({
+      route: {
+        mode: "trip",
+        departureIso: "2026-11-15T14:30:00Z",
+        distanceKm: 412,
+        durationMinutes: 250,
+        geometry: [
+          { lat: 48.1351, lon: 11.582 },
+          { lat: 49.4521, lon: 11.0767 },
+          { lat: 50.1109, lon: 8.6821 },
+        ],
+        autobahnIds: ["A9", "A3"],
+        waypoints: [],
+        statesCrossed: ["BY", "HE"],
+      },
+    });
+
+    const preparedTrip = prepareMapPlan(tripPlan);
+    expect(preparedTrip.routePolyline).not.toBeNull();
+    expect(preparedTrip.routePolyline!.totalLengthKm).toBeGreaterThan(0);
+
+    const target = {
+      kind: "fuel_stop" as const,
+      id: "fuel-1",
+      point: { lat: 49.4521, lon: 11.0767 },
+    };
+    expect(buildSelectedRouteSegment(tripPlan, target, preparedTrip.routePolyline)).toEqual(
+      buildSelectedRouteSegment(tripPlan, target),
+    );
+
+    expect(prepareMapPlan(createSampleCorridorResponse()).routePolyline).toBeNull();
+    expect(prepareMapPlan(null).routePolyline).toBeNull();
+  });
+
+  it("does not silently coerce empty or whitespace weather_segment IDs to waypoint 0", () => {
+    const tripPlan = createSampleTripResponse({
+      route: {
+        mode: "trip",
+        departureIso: "2026-11-15T14:30:00Z",
+        distanceKm: 300,
+        durationMinutes: 180,
+        geometry: [
+          { lat: 48.0, lon: 11.0 },
+          { lat: 49.0, lon: 10.0 },
+          { lat: 50.0, lon: 9.0 },
+        ],
+        autobahnIds: ["A9", "A3"],
+        waypoints: [
+          {
+            point: { lat: 48.0, lon: 11.0 },
+            distanceFromStartKm: 0,
+            etaIso: "2026-11-15T14:30:00Z",
+          },
+          {
+            point: { lat: 49.0, lon: 10.0 },
+            distanceFromStartKm: 133,
+            etaIso: "2026-11-15T16:00:00Z",
+          },
+        ],
+        statesCrossed: ["BY", "HE"],
+      },
+    });
+
+    expect(
+      buildSelectedRouteSegment(tripPlan, {
+        kind: "weather_segment",
+        id: "",
+        point: { lat: 48.0, lon: 11.0 },
+      }).features,
+    ).toHaveLength(0);
+    expect(
+      buildSelectedRouteSegment(tripPlan, {
+        kind: "weather_segment",
+        id: "   ",
+        point: { lat: 48.0, lon: 11.0 },
+      }).features,
+    ).toHaveLength(0);
+    expect(
+      buildSelectedRouteSegment(tripPlan, {
+        kind: "weather_segment",
+        id: "invalid",
+        point: { lat: 48.0, lon: 11.0 },
+      }).features,
+    ).toHaveLength(0);
   });
 
   it("builds a bounded Trip Mode polyline slice around a projected stop or road event and returns empty in Corridor Mode or when unfocused", () => {
