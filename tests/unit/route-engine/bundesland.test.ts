@@ -14,6 +14,7 @@ import {
   type RouteWaypoint,
 } from "@/modules/route-engine/types";
 import {
+  resolveBundeslandByCoordinates,
   resolveBundeslandByPostcode,
   resolveBundeslandCode,
   resolveBundeslandForPoint,
@@ -293,6 +294,14 @@ describe("resolveBundeslandByPostcode", () => {
 });
 
 describe("resolveBundeslandForPoint", () => {
+  // Border-edge coordinate inside Germany's outer bounding box but just outside simplified polygons,
+  // used to verify Photon /reverse + OpenPLZ fallback behavior without hitting interior polygons.
+  const borderEdgePoint = { lat: 47.8095, lon: 13.051 };
+  const borderEdgePointNearby = { lat: 47.8102, lon: 13.054 };
+  const borderEdgePointB = { lat: 48.5734, lon: 7.7521 };
+  const borderEdgePointC = { lat: 48.5834, lon: 7.7521 };
+  const borderEdgePointD = { lat: 47.5596, lon: 7.5886 };
+
   beforeEach(() => {
     clearHttpCache();
   });
@@ -303,14 +312,52 @@ describe("resolveBundeslandForPoint", () => {
     vi.unstubAllGlobals();
   });
 
-  it("queries Photon /reverse and caches nearby coordinates by ~2-decimal rounded grid", async () => {
+  it("resolves all 16 German federal states (including Berlin, Hamburg, Bremen, Bremerhaven, and Berlin-Munich A9 waypoints) offline with zero network calls", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const germanSamples: ReadonlyArray<readonly [string, GeoPoint, BundeslandCode]> = [
+      ["Berlin", { lat: 52.52, lon: 13.405 }, "BE"],
+      ["Potsdam", { lat: 52.3906, lon: 13.0645 }, "BB"],
+      ["Munich", { lat: 48.1371, lon: 11.5754 }, "BY"],
+      ["Hamburg", { lat: 53.5511, lon: 9.9937 }, "HH"],
+      ["Bremen", { lat: 53.0793, lon: 8.8017 }, "HB"],
+      ["Bremerhaven", { lat: 53.5396, lon: 8.5809 }, "HB"],
+      ["Stuttgart", { lat: 48.7758, lon: 9.1829 }, "BW"],
+      ["Frankfurt", { lat: 50.1109, lon: 8.6821 }, "HE"],
+      ["Schwerin", { lat: 53.6355, lon: 11.4012 }, "MV"],
+      ["Hannover", { lat: 52.3759, lon: 9.732 }, "NI"],
+      ["Cologne", { lat: 50.9375, lon: 6.9603 }, "NW"],
+      ["Mainz", { lat: 49.9929, lon: 8.2473 }, "RP"],
+      ["Saarbrücken", { lat: 49.2402, lon: 6.9969 }, "SL"],
+      ["Dresden", { lat: 51.0504, lon: 13.7373 }, "SN"],
+      ["Magdeburg", { lat: 52.1205, lon: 11.6276 }, "ST"],
+      ["Kiel", { lat: 54.3233, lon: 10.1228 }, "SH"],
+      ["Erfurt", { lat: 50.9848, lon: 11.0299 }, "TH"],
+      ["A9 Dessau", { lat: 51.83, lon: 12.24 }, "ST"],
+      ["A9 Hermsdorfer Kreuz", { lat: 50.89, lon: 11.86 }, "TH"],
+      ["A9 Nuremberg", { lat: 49.45, lon: 11.2 }, "BY"],
+    ];
+
+    for (const [label, point, expected] of germanSamples) {
+      expect(resolveBundeslandByCoordinates(point), `sync failed for ${label}`).toBe(expected);
+      expect(await resolveBundeslandForPoint(point), `async failed for ${label}`).toBe(expected);
+    }
+
+    // Far-foreign coordinates short-circuit without network calls
+    expect(await resolveBundeslandForPoint({ lat: 40.7128, lon: -74.006 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint({ lat: 48.8566, lon: 2.3522 })).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Photon /reverse for border-edge coordinates outside simplified polygons and caches nearby coordinates by ~2-decimal rounded grid", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse(reverseBayernFixture));
     vi.stubGlobal("fetch", fetchMock);
 
-    const first = await resolveBundeslandForPoint({ lat: 48.1371, lon: 11.5754 });
-    const nearby = await resolveBundeslandForPoint({ lat: 48.1389, lon: 11.5762 });
+    const first = await resolveBundeslandForPoint(borderEdgePoint);
+    const nearby = await resolveBundeslandForPoint(borderEdgePointNearby);
 
     expect(first).toBe("BY");
     expect(nearby).toBe("BY");
@@ -318,8 +365,8 @@ describe("resolveBundeslandForPoint", () => {
 
     const requestedUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
     expect(requestedUrl.origin + requestedUrl.pathname).toBe("https://photon.komoot.io/reverse");
-    expect(requestedUrl.searchParams.get("lat")).toBe("48.1371");
-    expect(requestedUrl.searchParams.get("lon")).toBe("11.5754");
+    expect(requestedUrl.searchParams.get("lat")).toBe(String(borderEdgePoint.lat));
+    expect(requestedUrl.searchParams.get("lon")).toBe(String(borderEdgePoint.lon));
     expect(requestedUrl.searchParams.get("lang")).toBe("de");
   });
 
@@ -345,8 +392,8 @@ describe("resolveBundeslandForPoint", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    const state = await resolveBundeslandForPoint({ lat: 52.517, lon: 13.3889 });
-    const stateFromName = await resolveBundeslandForPoint({ lat: 52.53, lon: 13.4 });
+    const state = await resolveBundeslandForPoint(borderEdgePoint);
+    const stateFromName = await resolveBundeslandForPoint(borderEdgePointB);
 
     expect(state).toBe("BE");
     expect(stateFromName).toBe("BE");
@@ -360,7 +407,7 @@ describe("resolveBundeslandForPoint", () => {
       .mockResolvedValueOnce(jsonResponse(openPlz60311Fixture));
     vi.stubGlobal("fetch", fetchMock);
 
-    const state = await resolveBundeslandForPoint({ lat: 50.1109, lon: 8.6821 });
+    const state = await resolveBundeslandForPoint(borderEdgePoint);
 
     expect(state).toBe("HE");
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -431,14 +478,14 @@ describe("resolveBundeslandForPoint", () => {
     expect(await resolveBundeslandForPoint({ lat: 48.1, lon: -190 })).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    expect(await resolveBundeslandForPoint({ lat: 47.8095, lon: 13.055 })).toBeUndefined();
-    expect(await resolveBundeslandForPoint({ lat: 48.5734, lon: 7.7521 })).toBeUndefined();
-    expect(await resolveBundeslandForPoint({ lat: 48.5834, lon: 7.7521 })).toBeUndefined();
-    expect(await resolveBundeslandForPoint({ lat: 50.1109, lon: 8.6821 })).toBe("HE");
+    expect(await resolveBundeslandForPoint(borderEdgePoint)).toBeUndefined();
+    expect(await resolveBundeslandForPoint(borderEdgePointB)).toBeUndefined();
+    expect(await resolveBundeslandForPoint(borderEdgePointC)).toBeUndefined();
+    expect(await resolveBundeslandForPoint(borderEdgePointD)).toBe("HE");
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  it("degrades safely to undefined on empty responses, HTTP errors, schema violations, and 8s timeouts without caching failures", async () => {
+  it("degrades safely to undefined on empty responses, HTTP errors, schema violations, and capped fallback timeouts without caching failures", async () => {
     vi.useFakeTimers();
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -449,17 +496,17 @@ describe("resolveBundeslandForPoint", () => {
       .mockResolvedValueOnce(jsonResponse(reverseBayernFixture));
     vi.stubGlobal("fetch", fetchMock);
 
-    expect(await resolveBundeslandForPoint({ lat: 54.0, lon: 10.0 })).toBeUndefined();
-    expect(await resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 })).toBeUndefined();
-    expect(await resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 })).toBeUndefined();
+    expect(await resolveBundeslandForPoint(borderEdgePointB)).toBeUndefined();
+    expect(await resolveBundeslandForPoint(borderEdgePoint)).toBeUndefined();
+    expect(await resolveBundeslandForPoint(borderEdgePoint)).toBeUndefined();
 
-    const pending = resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 });
-    await vi.advanceTimersByTimeAsync(8_000);
+    const pending = resolveBundeslandForPoint(borderEdgePoint);
+    await vi.advanceTimersByTimeAsync(2_500);
     expect(await pending).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
 
     // Failures were not cached, so recovery succeeds on retry
-    expect(await resolveBundeslandForPoint({ lat: 48.14, lon: 11.58 })).toBe("BY");
+    expect(await resolveBundeslandForPoint(borderEdgePoint)).toBe("BY");
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });

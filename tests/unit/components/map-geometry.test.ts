@@ -273,6 +273,57 @@ describe("map-geometry pure projections (#89)", () => {
     });
   });
 
+  it("renders Corridor Mode Autobahn LineString segments without trip endpoints and frames corridor bounds even when there are no active markers", () => {
+    const corridorWithSegments = createSampleCorridorResponse({
+      route: {
+        mode: "corridor",
+        departureIso: "2026-11-15T14:30:00Z",
+        distanceKm: 580.6,
+        durationMinutes: 0,
+        geometry: [
+          { lat: 50.8, lon: 6.1 },
+          { lat: 50.9, lon: 7.0 },
+          { lat: 50.9, lon: 9.8 },
+          { lat: 51.1, lon: 14.9 },
+        ],
+        geometrySegments: [
+          [
+            { lat: 50.8, lon: 6.1 },
+            { lat: 50.9, lon: 7.0 },
+          ],
+          [
+            { lat: 50.9, lon: 9.8 },
+            { lat: 51.1, lon: 14.9 },
+          ],
+        ],
+        autobahnIds: ["A4"],
+        waypoints: [],
+        statesCrossed: ["NW", "HE", "TH", "SN"],
+      },
+      autobahn: createEmptyAutobahnFeed({ roadsQueried: ["A4"] }),
+    });
+
+    const prepared = prepareMapPlan(corridorWithSegments);
+
+    expect(prepared.route.features).toHaveLength(2);
+    expect(prepared.route.features[0]?.geometry.coordinates).toEqual([
+      [6.1, 50.8],
+      [7.0, 50.9],
+    ]);
+    expect(prepared.route.features[1]?.geometry.coordinates).toEqual([
+      [9.8, 50.9],
+      [14.9, 51.1],
+    ]);
+    expect(prepared.endpoints.features).toHaveLength(0);
+    expect(prepared.camera).toEqual({
+      kind: "bounds",
+      bounds: [
+        [6.1, 50.8],
+        [14.9, 51.1],
+      ],
+    });
+  });
+
   it("generates a crisp monochrome destination square sprite with a white outer halo and black inner fill", () => {
     const square = createDestinationSquareImage();
 

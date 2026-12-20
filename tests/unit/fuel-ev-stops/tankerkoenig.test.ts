@@ -126,6 +126,20 @@ describe("fuel-ev-stops — Tankerkönig adapter", () => {
       degradedSources: [],
     });
 
+    const populatedCorridorResult = await findRouteStops(
+      createCorridorRoute({
+        distanceKm: 118,
+        geometry: createA3TripRoute().geometry,
+        waypoints: createA3TripRoute().waypoints,
+      }),
+      createAutobahnFeed(),
+      "e10",
+    );
+    expect(requestedUrls).toHaveLength(1);
+    expect(populatedCorridorResult.fuelStops.length).toBeGreaterThan(0);
+    requestedUrls.length = 0;
+    clearHttpCache();
+
     const emptyTripResult = await findRouteStops(
       createA3TripRoute({ geometry: [], waypoints: [] }),
       createAutobahnFeed(),

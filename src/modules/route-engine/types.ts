@@ -30,6 +30,7 @@ export interface RouteContext {
   distanceKm: number;
   durationMinutes: number;
   geometry: GeoPoint[];
+  geometrySegments?: GeoPoint[][];
   autobahnIds: string[];
   waypoints: RouteWaypoint[];
   statesCrossed: BundeslandCode[];
