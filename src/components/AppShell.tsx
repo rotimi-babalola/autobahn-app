@@ -456,18 +456,20 @@ export function AppShell({
           }`}
         >
           <div className="flex shrink-0 flex-col items-center lg:hidden">
-            <button
-              type="button"
-              aria-expanded={isSheetExpanded}
-              aria-controls={sheetBodyId}
-              aria-label={isSheetExpanded ? t("app.collapseSheet") : t("app.expandSheet")}
-              onClick={() => setMobileView(isSheetExpanded ? "map" : "list")}
-              className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-t-card"
-            >
-              <span aria-hidden="true" className="block h-1 w-10 rounded-pill bg-surface-pressed" />
-            </button>
+            <div className="flex w-full px-2 pt-1">
+              <button
+                type="button"
+                aria-expanded={isSheetExpanded}
+                aria-controls={sheetBodyId}
+                aria-label={isSheetExpanded ? t("app.collapseSheet") : t("app.expandSheet")}
+                onClick={() => setMobileView(isSheetExpanded ? "map" : "list")}
+                className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-card-sm"
+              >
+                <span aria-hidden="true" className="block h-1 w-10 rounded-pill bg-ink-hairline" />
+              </button>
+            </div>
 
-            <div className="flex w-full items-center justify-center px-4 pb-3">
+            <div className="flex w-full items-center justify-center px-4 pb-2">
               <SegmentedPillGroup
                 ariaLabel={t("app.mobileViewSwitcherLabel")}
                 value={mobileView}
@@ -486,7 +488,7 @@ export function AppShell({
             id={sheetBodyId}
             className={`${
               isSheetExpanded ? "flex" : "hidden"
-            } min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-1 lg:flex lg:p-5`}
+            } min-h-0 flex-1 scroll-py-2 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-2 lg:flex lg:p-5`}
           >
             <PlanningControlsSection
               initialMode={initialMode}

@@ -84,7 +84,7 @@ export const ModeSwitcher = memo(function ModeSwitcher({
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={`inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-pill-tab px-3 py-2 text-center text-sm font-medium transition-colors ${
               isSelected
-                ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
+                ? "bg-uber-black text-canvas hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
                 : "bg-transparent text-ink hover:bg-surface-pressed"
             }`}
           >

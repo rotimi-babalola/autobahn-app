@@ -30,7 +30,7 @@ const BADGE_TONES = {
   },
   roadwork: {
     badge: "bg-status-roadwork-bg text-status-roadwork-text",
-    dot: "bg-status-roadwork",
+    dot: "bg-status-roadwork-text",
   },
   go: {
     badge: "bg-status-go-bg text-status-go-text",
@@ -62,7 +62,7 @@ const CONGESTION_RISK_STYLES: Readonly<Record<RiskLevel, SemanticBadgeStyle>> = 
 };
 
 const FOCUS_BUTTON_BASE_CLASS =
-  "inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors";
+  "inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors";
 
 function getValidDistanceKm(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
@@ -167,7 +167,7 @@ function TimelineCardFrame({
             onClick={() => focusAction.onFocusItem(focusAction.target)}
             className={`${FOCUS_BUTTON_BASE_CLASS} ${
               focusAction.isFocused
-                ? "bg-uber-black text-canvas"
+                ? "bg-uber-black text-canvas focus-visible:ring-2 focus-visible:ring-canvas"
                 : "bg-surface-soft text-ink hover:bg-surface-pressed"
             }`}
           >

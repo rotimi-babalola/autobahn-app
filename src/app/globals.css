@@ -68,6 +68,19 @@
   }
 }
 
+/* Replace MapLibre's default blue focus glow with the Uber 2px solid #000000 focus-visible outline. */
+[data-map-canvas="true"] .maplibregl-ctrl-attrib-button:focus,
+[data-map-canvas="true"] .maplibregl-ctrl-group button:focus {
+  box-shadow: none;
+}
+
+[data-map-canvas="true"] .maplibregl-ctrl-attrib-button:focus-visible,
+[data-map-canvas="true"] .maplibregl-ctrl-group button:focus-visible {
+  outline: 2px solid var(--color-uber-black);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
 /* Keep MapLibre NavigationControl and OpenFreeMap/OSM AttributionControl clear of the
    collapsed mobile bottom sheet below the lg (1024px) desktop sidebar breakpoint.
    Unlayered intentionally so it overrides unlayered maplibre-gl.css bottom: 0 rules. */
@@ -75,5 +88,10 @@
   [data-map-canvas="true"] .maplibregl-ctrl-bottom-left,
   [data-map-canvas="true"] .maplibregl-ctrl-bottom-right {
     bottom: 116px;
+  }
+
+  [data-map-canvas="true"] .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
   }
 }

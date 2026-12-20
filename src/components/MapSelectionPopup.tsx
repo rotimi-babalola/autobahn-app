@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { translateWeatherCondition } from "@/i18n";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { GeoPoint } from "@/lib/geo";
@@ -139,17 +139,91 @@ function getAccessibleSelectionTitle(
   }
 }
 
+function tryFocusElement(element: HTMLElement | null): boolean {
+  if (
+    element === null ||
+    !element.isConnected ||
+    element === document.body ||
+    element === document.documentElement ||
+    element.closest("[hidden]") !== null ||
+    element.hasAttribute("disabled") ||
+    element.getAttribute("aria-disabled") === "true"
+  ) {
+    return false;
+  }
+
+  if (typeof element.checkVisibility === "function" && !element.checkVisibility()) {
+    return false;
+  }
+
+  element.focus();
+  return document.activeElement === element;
+}
+
 export interface MapSelectionPopupProps {
   readonly selection: ResolvedMapSelection | null;
   readonly onClose: () => void;
+  readonly getFallbackFocusElement?: () => HTMLElement | null;
 }
 
 export const MapSelectionPopup = memo(function MapSelectionPopup({
   selection,
   onClose,
+  getFallbackFocusElement,
 }: MapSelectionPopupProps) {
   const { locale, format, t } = useI18n();
   const isOpen = selection !== null;
+  const selectionKey = selection !== null ? `${selection.kind}:${selection.id}` : null;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const restoreFocusOnCloseRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const getFallbackFocusElementRef = useRef(getFallbackFocusElement);
+
+  useEffect(() => {
+    getFallbackFocusElementRef.current = getFallbackFocusElement;
+  }, [getFallbackFocusElement]);
+
+  const dismissAndRestoreFocus = useCallback(() => {
+    restoreFocusOnCloseRef.current = true;
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (selectionKey !== null) {
+      if (!wasOpenRef.current) {
+        const activeElement = document.activeElement;
+        previousFocusRef.current =
+          activeElement instanceof HTMLElement &&
+          activeElement !== document.body &&
+          activeElement !== document.documentElement &&
+          !dialogRef.current?.contains(activeElement)
+            ? activeElement
+            : null;
+        wasOpenRef.current = true;
+      }
+      dialogRef.current?.focus();
+      return;
+    }
+
+    if (!wasOpenRef.current) {
+      return;
+    }
+
+    wasOpenRef.current = false;
+    const shouldRestoreFocus =
+      restoreFocusOnCloseRef.current ||
+      document.activeElement === document.body ||
+      document.activeElement === null;
+    restoreFocusOnCloseRef.current = false;
+
+    const targetToRestore = previousFocusRef.current;
+    previousFocusRef.current = null;
+
+    if (shouldRestoreFocus && !tryFocusElement(targetToRestore)) {
+      tryFocusElement(getFallbackFocusElementRef.current?.() ?? null);
+    }
+  }, [selectionKey]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -161,7 +235,7 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
         return;
       }
       if (event.key === "Escape" && !event.defaultPrevented) {
-        onClose();
+        dismissAndRestoreFocus();
       }
     };
 
@@ -169,7 +243,7 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, dismissAndRestoreFocus]);
 
   if (selection === null) {
     return null;
@@ -178,14 +252,16 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
   const accessibleTitle = getAccessibleSelectionTitle(selection, locale, format, t);
 
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-[124px] z-20 flex justify-center sm:inset-x-4 lg:bottom-4 lg:justify-start">
+    <div className="pointer-events-none absolute inset-x-3 bottom-[128px] z-30 flex justify-center sm:inset-x-4 lg:bottom-4 lg:justify-start">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="false"
         aria-label={t("map.popupLabel", { title: accessibleTitle })}
         data-map-popup={selection.kind}
         data-map-popup-id={selection.id}
-        className="pointer-events-auto relative max-h-[calc(100dvh-16rem)] w-full max-w-md min-w-0 overflow-y-auto rounded-card border border-surface-pressed bg-canvas p-4 shadow-card lg:max-h-[calc(100%-6rem)]"
+        className="pointer-events-auto relative max-h-[calc(100dvh-19rem)] w-full max-w-md min-w-0 scroll-py-2 overflow-y-auto rounded-card border border-surface-pressed bg-canvas p-4 shadow-card lg:max-h-[calc(100%-6.5rem)]"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -232,7 +308,7 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
           <button
             type="button"
             aria-label={t("map.popupClose")}
-            onClick={onClose}
+            onClick={dismissAndRestoreFocus}
             className="-mr-1 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill text-ink-body transition-colors hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
           >
             <svg

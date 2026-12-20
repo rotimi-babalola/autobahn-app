@@ -192,7 +192,7 @@ export function PlaceAutocomplete({
         {label}
       </label>
 
-      <div className="flex min-h-[44px] w-full items-center rounded-input bg-surface-subtle focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
+      <div className="relative flex min-h-[44px] w-full items-center">
         <input
           ref={inputRef}
           id={id}
@@ -210,7 +210,9 @@ export function PlaceAutocomplete({
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          className="min-h-[44px] w-full min-w-0 bg-transparent px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-body focus:outline-none"
+          className={`min-h-[44px] w-full min-w-0 rounded-input bg-surface-subtle py-2.5 pl-3.5 text-sm text-ink placeholder:text-ink-body ${
+            value.length > 0 ? "pr-12" : "pr-3.5"
+          }`}
         />
 
         {value.length > 0 ? (
@@ -218,7 +220,7 @@ export function PlaceAutocomplete({
             type="button"
             aria-label={t("tripForm.clearInput")}
             onClick={handleClearClick}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-input text-ink-body transition-colors hover:text-ink"
+            className="absolute right-0 top-1/2 inline-flex min-h-[44px] min-w-[44px] -translate-y-1/2 shrink-0 cursor-pointer items-center justify-center rounded-input text-ink-body transition-colors hover:text-ink"
           >
             <svg
               aria-hidden="true"

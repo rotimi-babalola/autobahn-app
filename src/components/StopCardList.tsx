@@ -12,7 +12,7 @@ import { DemoPriceBadge } from "./DemoPriceBadge";
 export const MAX_EV_DESCRIPTION_LINES = 3;
 
 const NAV_LINK_CLASS =
-  "inline-flex min-h-[44px] items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft";
+  "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft";
 
 export interface StopCardListProps {
   readonly stops: FuelEvStopsResult;
@@ -333,9 +333,9 @@ function StopCardFrame({
           aria-pressed={isFocused}
           aria-label={t("stops.focusStopLabel", { name: stopName })}
           onClick={() => onFocusItem({ kind, id, point })}
-          className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors ${
+          className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors ${
             isFocused
-              ? "bg-uber-black text-canvas"
+              ? "bg-uber-black text-canvas focus-visible:ring-2 focus-visible:ring-canvas"
               : "bg-surface-soft text-ink hover:bg-surface-pressed"
           }`}
         >

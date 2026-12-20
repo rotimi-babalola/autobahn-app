@@ -311,7 +311,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
         <button
           type="submit"
           aria-busy={isTripSubmitting}
-          className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-pill bg-uber-black px-5 py-3 text-base font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
+          className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-pill bg-uber-black px-5 py-3 text-base font-medium text-canvas transition-colors hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
         >
           {isTripSubmitting ? t("tripForm.submitting") : t("tripForm.submit")}
         </button>
@@ -325,7 +325,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
               key={preset.id}
               type="button"
               onClick={() => handlePresetClick(preset)}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"
             >
               {dictionary.tripForm.presets[preset.id]}
             </button>

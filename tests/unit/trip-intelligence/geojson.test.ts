@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeRingCentroid,
+  hasUsableGeoJsonGeometry,
   matchesRouteSpatially,
   parseNinaWarningGeoJsonResponse,
   prepareRouteSpatialIndex,
@@ -204,5 +205,148 @@ describe("trip-intelligence GeoJSON parsing and spatial matching", () => {
     expect(routeIndex).toBeDefined();
     expect(routeIndex!.checkPoints).toEqual([{ lat: 50.0, lon: 9.0 }]);
     expect(routeIndex!.distanceTo({ lat: 50.0, lon: 9.0 })).toBe(0);
+    expect(prepareRouteSpatialIndex([{ lat: Number.NaN, lon: 9.0 }])).toBeUndefined();
+  });
+
+  it("matches Point and MultiPoint warnings within proximity and extracts Bundesland codes from geocode schemes and nested state fields", () => {
+    const routeIndex = prepareRouteSpatialIndex([
+      { lat: 50.05, lon: 8.57 },
+      { lat: 49.76, lon: 9.95 },
+    ]);
+    expect(routeIndex).toBeDefined();
+
+    const emptyGeo = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [],
+    });
+    expect(hasUsableGeoJsonGeometry(emptyGeo)).toBe(false);
+    expect(matchesRouteSpatially(emptyGeo, routeIndex!)).toBe(false);
+
+    const pointGeo = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {
+            description: "Sturmwarnung entlang der A3",
+            geocode: [
+              { valueName: "ARS", value: "064120000000" },
+              { valueName: "AGS", value: "09663000" },
+              { valueName: "WARNCELLID", value: "808111000" },
+              { valueName: "POSTCODE", value: "09999" },
+              "05111000",
+              "DE-RP-001",
+            ],
+            area: [{ region: "Thüringen" }, { areaDesc: "DE-SN-999" }],
+          },
+          geometry: {
+            type: "Point",
+            coordinates: [8.6, 50.04],
+          },
+        },
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "MultiPoint",
+            coordinates: [
+              [13.4, 52.52],
+              [9.94, 49.77],
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(hasUsableGeoJsonGeometry(pointGeo)).toBe(true);
+    expect(pointGeo.description).toBe("Sturmwarnung entlang der A3");
+    expect(pointGeo.states).toEqual(
+      expect.arrayContaining(["HE", "BY", "BW", "NW", "RP", "TH", "SN"]),
+    );
+    expect(matchesRouteSpatially(pointGeo, routeIndex!)).toBe(true);
+
+    const farPointGeo = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Point",
+            coordinates: [13.405, 52.52],
+          },
+        },
+      ],
+    });
+    expect(matchesRouteSpatially(farPointGeo, routeIndex!)).toBe(false);
+  });
+
+  it("handles dense route polylines (> 120 vertices) and dense warning polygons with coarse-to-exact proximity pruning", () => {
+    const denseRoute = Array.from({ length: 140 }, (_, index) => ({
+      lat: 48.1 + (index / 139) * 3.0,
+      lon: 9.0 + (index / 139) * 1.0,
+    }));
+    const routeIndex = prepareRouteSpatialIndex(denseRoute);
+    expect(routeIndex).toBeDefined();
+
+    const nearPoint = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Point",
+            coordinates: [9.5, 49.6],
+          },
+        },
+      ],
+    });
+    expect(matchesRouteSpatially(nearPoint, routeIndex!)).toBe(true);
+
+    // Dense 100-vertex ring whose expanded bbox overlaps the route while staying > 25 km away
+    // exercises coarse-to-exact line pruning inside proximity checks
+    const nearBboxRing = Array.from({ length: 100 }, (_, i) => {
+      const angle = (i / 100) * Math.PI * 2;
+      return [10.6 + Math.cos(angle) * 0.25, 48.2 + Math.sin(angle) * 0.25];
+    });
+    const nearBboxDensePolygon = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Polygon",
+            coordinates: [nearBboxRing],
+          },
+        },
+      ],
+    });
+    expect(matchesRouteSpatially(nearBboxDensePolygon, routeIndex!, 10)).toBe(false);
+
+    // Collinear touching line segment matches and empty ring centroid returns undefined
+    const collinearRoute = prepareRouteSpatialIndex([
+      { lat: 50.0, lon: 8.0 },
+      { lat: 50.0, lon: 9.0 },
+    ]);
+    const collinearLine = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [9.0, 50.0],
+              [10.0, 50.0],
+            ],
+          },
+        },
+      ],
+    });
+    expect(matchesRouteSpatially(collinearLine, collinearRoute!, 1)).toBe(true);
+    expect(computeRingCentroid([])).toBeUndefined();
   });
 });
