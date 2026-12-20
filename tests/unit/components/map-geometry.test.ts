@@ -5,6 +5,12 @@ import {
   prepareMapPlan,
   SINGLE_POINT_FOCUS_ZOOM,
 } from "@/components/map-geometry";
+import {
+  buildMapMarkerCollections,
+  createMarkerIconImages,
+  MAP_ICON_IDS,
+  MAP_LAYER_KEYS,
+} from "@/components/map-markers";
 import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
 import { createSampleCorridorResponse, createSampleTripResponse } from "./test-helpers";
 
@@ -289,5 +295,387 @@ describe("map-geometry pure projections (#89)", () => {
       square.data[centerIdx + 2],
       square.data[centerIdx + 3],
     ]).toEqual([0, 0, 0, 255]);
+  });
+});
+
+function extractOpaquePixelHexes(image: {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}): Set<string> {
+  const colors = new Set<string>();
+  for (let i = 0; i < image.data.length; i += 4) {
+    if (image.data[i + 3] === 255) {
+      const hex = `#${image.data[i]!.toString(16).padStart(2, "0")}${image.data[i + 1]!.toString(16).padStart(2, "0")}${image.data[i + 2]!.toString(16).padStart(2, "0")}`;
+      colors.add(hex);
+    }
+  }
+  return colors;
+}
+
+describe("map-markers pure GeoJSON FeatureCollection builders (#90)", () => {
+  it("returns empty FeatureCollections and zero counts across all five MapLayerKey layers when plan is null", () => {
+    const built = buildMapMarkerCollections(null);
+
+    expect(MAP_LAYER_KEYS).toEqual(["closures", "warnings", "roadworks", "stops", "weather"]);
+    for (const key of MAP_LAYER_KEYS) {
+      expect(built.collections[key].type).toBe("FeatureCollection");
+      expect(built.collections[key].features).toHaveLength(0);
+      expect(built.counts[key]).toBe(0);
+    }
+
+    const prepared = prepareMapPlan(null);
+    expect(prepared.layerCounts).toEqual({
+      closures: 0,
+      warnings: 0,
+      roadworks: 0,
+      stops: 0,
+      weather: 0,
+    });
+  });
+
+  it("builds valid GeoJSON Point features across all five layers, drops invalid coordinates, and classifies weather hazard tones", () => {
+    const plan = createSampleTripResponse({
+      autobahn: {
+        roadsQueried: ["A3"],
+        closures: [
+          {
+            id: "cl-valid",
+            roadId: "A3",
+            kind: "closure",
+            title: "A3 full closure",
+            description: [],
+            point: { lat: 50.05, lon: 8.57 },
+            isBlocked: true,
+          },
+          {
+            id: "cl-invalid",
+            roadId: "A3",
+            kind: "closure",
+            title: "Corrupt closure",
+            description: [],
+            point: { lat: Number.NaN, lon: 8.6 },
+            isBlocked: true,
+          },
+        ],
+        warnings: [
+          {
+            id: "wa-valid",
+            roadId: "A3",
+            kind: "warning",
+            title: "Slow traffic",
+            description: [],
+            point: { lat: 49.9, lon: 9.2 },
+            isBlocked: false,
+          },
+          {
+            id: "wa-invalid",
+            roadId: "A3",
+            kind: "warning",
+            title: "Out-of-range warning",
+            description: [],
+            point: { lat: 91, lon: 9.2 },
+            isBlocked: false,
+          },
+        ],
+        roadworks: [
+          {
+            id: "rw-valid",
+            roadId: "A3",
+            kind: "roadwork",
+            title: "Bridge work",
+            description: [],
+            point: { lat: 49.8, lon: 9.8 },
+            isBlocked: false,
+          },
+        ],
+        parking: [
+          {
+            id: "pk-ignored",
+            roadId: "A3",
+            kind: "parking",
+            title: "Parking",
+            description: [],
+            point: { lat: 49.7, lon: 9.9 },
+            isBlocked: false,
+          },
+        ],
+        evStations: [],
+        degradedSources: [],
+      },
+      stops: {
+        vehicleType: "e10",
+        isDemoPrices: false,
+        fuelStops: [
+          {
+            id: "fuel-1",
+            name: "Aral Frankfurt",
+            brand: "ARAL",
+            street: "Mainzer Landstr.",
+            place: "Frankfurt",
+            postCode: "60326",
+            point: { lat: 50.1, lon: 8.62 },
+            priceEur: 1.729,
+            fuelType: "e10",
+            isOpen: true,
+            distanceFromRouteKm: 1.2,
+            routeProgressKm: 40,
+          },
+          {
+            id: "fuel-invalid",
+            name: "Bad Fuel",
+            brand: "TEST",
+            street: "",
+            place: "",
+            postCode: "",
+            point: { lat: 50.1, lon: 185 },
+            priceEur: 1.65,
+            fuelType: "e10",
+            isOpen: true,
+            distanceFromRouteKm: 1.0,
+            routeProgressKm: 45,
+          },
+        ],
+        evStops: [
+          {
+            id: "ev-unused-for-e10",
+            roadId: "A3",
+            title: "Ionity A3",
+            description: [],
+            point: { lat: 49.85, lon: 9.5 },
+            maxPowerKw: 350,
+            distanceFromRouteKm: 0.2,
+            routeProgressKm: 100,
+          },
+        ],
+        degradedSources: [],
+      },
+      intelligence: {
+        weatherAlongRoute: [
+          {
+            waypointIndex: 0,
+            point: { lat: 50.11, lon: 8.68 },
+            etaIso: "2026-11-15T14:30:00Z",
+            temperatureC: 8,
+            precipitationMm: 0,
+            windSpeedKmh: 15,
+            visibilityM: 10000,
+            condition: "clear",
+            icon: "clear",
+            hazards: [],
+          },
+          {
+            waypointIndex: 1,
+            point: { lat: 49.95, lon: 9.15 },
+            etaIso: "2026-11-15T15:30:00Z",
+            temperatureC: 5,
+            precipitationMm: 9.2,
+            windSpeedKmh: 55,
+            visibilityM: 2000,
+            condition: "rain",
+            icon: "rain",
+            hazards: ["heavy_rain", "strong_wind"],
+          },
+          {
+            waypointIndex: 2,
+            point: { lat: 49.77, lon: 9.94 },
+            etaIso: "2026-11-15T16:30:00Z",
+            temperatureC: -1,
+            precipitationMm: 3,
+            windSpeedKmh: 45,
+            visibilityM: 800,
+            condition: "snow",
+            icon: "snow",
+            hazards: ["heavy_rain", "ice_risk"],
+          },
+          {
+            waypointIndex: 3,
+            point: { lat: Number.POSITIVE_INFINITY, lon: 10.1 },
+            etaIso: "2026-11-15T17:30:00Z",
+            temperatureC: 2,
+            precipitationMm: 0,
+            windSpeedKmh: 10,
+            visibilityM: 10000,
+            condition: "cloudy",
+            icon: "cloudy",
+            hazards: [],
+          },
+        ],
+        alerts: [],
+        holidayAdvisories: [],
+        summary: { overallRisk: "high", reasons: ["closures_active"] },
+        degradedSources: [],
+      },
+    });
+
+    const prepared = prepareMapPlan(plan);
+
+    expect(prepared.layerCounts).toEqual({
+      closures: 1,
+      warnings: 1,
+      roadworks: 1,
+      stops: 1,
+      weather: 3,
+    });
+
+    expect(prepared.markers.closures.features).toEqual([
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [8.57, 50.05] },
+        properties: {
+          id: "cl-valid",
+          layer: "closures",
+          kind: "closure",
+          roadId: "A3",
+          title: "A3 full closure",
+          isBlocked: true,
+        },
+      },
+    ]);
+
+    expect(prepared.markers.warnings.features[0]).toEqual({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [9.2, 49.9] },
+      properties: {
+        id: "wa-valid",
+        layer: "warnings",
+        kind: "warning",
+        roadId: "A3",
+        title: "Slow traffic",
+        isBlocked: false,
+      },
+    });
+
+    expect(prepared.markers.roadworks.features[0]).toEqual({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [9.8, 49.8] },
+      properties: {
+        id: "rw-valid",
+        layer: "roadworks",
+        kind: "roadwork",
+        roadId: "A3",
+        title: "Bridge work",
+        isBlocked: false,
+      },
+    });
+
+    expect(prepared.markers.stops.features).toEqual([
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [8.62, 50.1] },
+        properties: {
+          id: "fuel-1",
+          layer: "stops",
+          kind: "fuel_stop",
+          title: "Aral Frankfurt",
+          brand: "ARAL",
+          priceEur: 1.729,
+          isOpen: true,
+        },
+      },
+    ]);
+
+    expect(
+      prepared.markers.weather.features.map((f) => ({
+        id: f.properties.id,
+        coords: f.geometry.coordinates,
+        hazardTone: f.properties.hazardTone,
+      })),
+    ).toEqual([
+      { id: "0", coords: [8.68, 50.11], hazardTone: "none" },
+      { id: "1", coords: [9.15, 49.95], hazardTone: "hazard" },
+      { id: "2", coords: [9.94, 49.77], hazardTone: "ice" },
+    ]);
+  });
+
+  it("selects evStops when vehicleType is 'ev' and fuelStops for combustion vehicles ('e10', 'e5', 'diesel')", () => {
+    const sharedStops = {
+      isDemoPrices: false,
+      fuelStops: [
+        {
+          id: "fuel-a",
+          name: "Shell A3",
+          brand: "Shell",
+          street: "",
+          place: "Köln",
+          postCode: "50667",
+          point: { lat: 50.93, lon: 6.96 },
+          priceEur: 1.699,
+          fuelType: "diesel" as const,
+          isOpen: true,
+          distanceFromRouteKm: 0.8,
+          routeProgressKm: 15,
+        },
+      ],
+      evStops: [
+        {
+          id: "ev-a",
+          roadId: "A3",
+          title: "Fastned Raststätte",
+          description: ["300 kW HPC"],
+          point: { lat: 50.5, lon: 7.4 },
+          maxPowerKw: 300,
+          distanceFromRouteKm: 0.1,
+          routeProgressKm: 60,
+        },
+        {
+          id: "ev-invalid",
+          roadId: "A3",
+          title: "Invalid EV",
+          description: [],
+          point: { lat: -95, lon: 7.4 },
+          distanceFromRouteKm: 0.1,
+          routeProgressKm: 70,
+        },
+      ],
+      degradedSources: [],
+    };
+
+    const evPlan = createSampleTripResponse({
+      stops: { ...sharedStops, vehicleType: "ev" },
+    });
+    const evBuilt = buildMapMarkerCollections(evPlan);
+    expect(evBuilt.counts.stops).toBe(1);
+    expect(evBuilt.collections.stops.features).toEqual([
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [7.4, 50.5] },
+        properties: {
+          id: "ev-a",
+          layer: "stops",
+          kind: "ev_stop",
+          roadId: "A3",
+          title: "Fastned Raststätte",
+          maxPowerKw: 300,
+        },
+      },
+    ]);
+
+    for (const fuelVehicle of ["e10", "e5", "diesel"] as const) {
+      const fuelPlan = createSampleTripResponse({
+        stops: { ...sharedStops, vehicleType: fuelVehicle },
+      });
+      const fuelBuilt = buildMapMarkerCollections(fuelPlan);
+      expect(fuelBuilt.counts.stops).toBe(1);
+      expect(fuelBuilt.collections.stops.features[0]?.properties.kind).toBe("fuel_stop");
+      expect(fuelBuilt.collections.stops.features[0]?.properties.id).toBe("fuel-a");
+    }
+  });
+
+  it("generates semantic marker icon RGBA sprites with WCAG AA contrast ink colors", () => {
+    const icons = createMarkerIconImages();
+
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.closure])).toEqual(new Set(["#ffffff"]));
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.warning])).toEqual(new Set(["#ffffff"]));
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.roadwork])).toEqual(new Set(["#000000"]));
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.fuelStop])).toEqual(new Set(["#ffffff"]));
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.evStop])).toEqual(new Set(["#ffffff"]));
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.weatherNormal])).toEqual(
+      new Set(["#000000"]),
+    );
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.weatherHazard])).toEqual(
+      new Set(["#e05a00"]),
+    );
+    expect(extractOpaquePixelHexes(icons[MAP_ICON_IDS.weatherIce])).toEqual(new Set(["#e11900"]));
   });
 });

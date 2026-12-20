@@ -1,5 +1,13 @@
 import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import {
+  buildMapMarkerCollections,
+  createEmptyMapMarkerCollections,
+  EMPTY_MAP_LAYER_COUNTS,
+  MAP_LAYER_KEYS,
+  type MapLayerCounts,
+  type MapMarkerFeatureCollections,
+} from "./map-markers";
 
 export const OPENFREEMAP_POSITRON_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 
@@ -63,6 +71,8 @@ export interface RouteEndpointProperties {
 export interface PreparedMapPlan {
   readonly route: GeoJSON.FeatureCollection<GeoJSON.LineString>;
   readonly endpoints: GeoJSON.FeatureCollection<GeoJSON.Point, RouteEndpointProperties>;
+  readonly markers: MapMarkerFeatureCollections;
+  readonly layerCounts: MapLayerCounts;
   readonly camera: MapCameraTarget;
 }
 
@@ -98,18 +108,22 @@ class BoundsAccumulator {
   private maxLat = Number.NEGATIVE_INFINITY;
   private validCount = 0;
 
-  addGeoPoint(point: GeoPoint | null | undefined): LngLatTuple | null {
-    const tuple = toLngLat(point);
-    if (!tuple) {
-      return null;
-    }
-
+  addTuple(tuple: LngLatTuple): void {
     const [lon, lat] = tuple;
     this.validCount += 1;
     if (lon < this.minLon) this.minLon = lon;
     if (lon > this.maxLon) this.maxLon = lon;
     if (lat < this.minLat) this.minLat = lat;
     if (lat > this.maxLat) this.maxLat = lat;
+  }
+
+  addGeoPoint(point: GeoPoint | null | undefined): LngLatTuple | null {
+    const tuple = toLngLat(point);
+    if (!tuple) {
+      return null;
+    }
+
+    this.addTuple(tuple);
     return tuple;
   }
 
@@ -139,6 +153,7 @@ class BoundsAccumulator {
 function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
   const bounds = new BoundsAccumulator();
   const coordinates: LngLatTuple[] = [];
+  const builtMarkers = buildMapMarkerCollections(plan);
 
   for (const point of plan.route.geometry) {
     const tuple = bounds.addGeoPoint(point);
@@ -201,35 +216,30 @@ function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
       type: "FeatureCollection",
       features: endpointFeatures,
     },
+    markers: builtMarkers.collections,
+    layerCounts: builtMarkers.counts,
     camera: bounds.toCameraTarget(),
   };
 }
 
 function prepareCorridorPlan(plan: TripPlanResponse): PreparedMapPlan {
   const bounds = new BoundsAccumulator();
+  const builtMarkers = buildMapMarkerCollections(plan);
 
-  for (const item of plan.autobahn.closures) {
-    bounds.addGeoPoint(item.point);
-  }
-  for (const item of plan.autobahn.warnings) {
-    bounds.addGeoPoint(item.point);
-  }
-  for (const item of plan.autobahn.roadworks) {
-    bounds.addGeoPoint(item.point);
-  }
-
-  const activeStops = plan.stops.vehicleType === "ev" ? plan.stops.evStops : plan.stops.fuelStops;
-  for (const stop of activeStops) {
-    bounds.addGeoPoint(stop.point);
-  }
-
-  for (const segment of plan.intelligence.weatherAlongRoute) {
-    bounds.addGeoPoint(segment.point);
+  for (const key of MAP_LAYER_KEYS) {
+    for (const feature of builtMarkers.collections[key].features) {
+      const [lon, lat] = feature.geometry.coordinates;
+      if (lon !== undefined && lat !== undefined) {
+        bounds.addTuple([lon, lat]);
+      }
+    }
   }
 
   return {
     route: createEmptyFeatureCollection<GeoJSON.LineString>(),
     endpoints: createEmptyFeatureCollection<GeoJSON.Point, RouteEndpointProperties>(),
+    markers: builtMarkers.collections,
+    layerCounts: builtMarkers.counts,
     camera: bounds.toCameraTarget(),
   };
 }
@@ -239,6 +249,8 @@ export function prepareMapPlan(plan: TripPlanResponse | null): PreparedMapPlan {
     return {
       route: createEmptyFeatureCollection<GeoJSON.LineString>(),
       endpoints: createEmptyFeatureCollection<GeoJSON.Point, RouteEndpointProperties>(),
+      markers: createEmptyMapMarkerCollections(),
+      layerCounts: EMPTY_MAP_LAYER_COUNTS,
       camera: createOverviewCameraTarget(),
     };
   }
