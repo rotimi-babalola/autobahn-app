@@ -2,36 +2,18 @@
 
 import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
-import type { GeoPoint } from "@/lib/geo";
-import type { AutobahnItem } from "@/modules/autobahn-feed/types";
+import type { AppShellSlotProps } from "./app-shell-types";
 import type { PlanRequestState } from "./usePlanRequest";
 
-export type MapFocusKind =
-  "fuel_stop" | "ev_stop" | "closure" | "warning" | "roadwork" | "webcam" | "weather_segment";
+export type FallbackResultsRequestState = Exclude<PlanRequestState, { readonly status: "ready" }>;
 
-export type MapFocusTarget = {
-  [K in MapFocusKind]: {
-    readonly kind: K;
-    readonly id: string;
-    readonly point: GeoPoint;
-  };
-}[MapFocusKind];
-
-export interface AppShellSlotProps {
-  readonly requestState: PlanRequestState;
-  readonly focusedItem: MapFocusTarget | null;
-  readonly onFocusItem: (target: MapFocusTarget | null) => void;
-  readonly onOpenWebcam: (webcam: AutobahnItem) => void;
-}
-
-export interface AppShellWebcamSlotProps {
-  readonly webcam: AutobahnItem | null;
-  readonly onClose: () => void;
+export interface FallbackResultsSurfaceProps {
+  readonly requestState: FallbackResultsRequestState;
 }
 
 export const FallbackResultsSurface = memo(function FallbackResultsSurface({
   requestState,
-}: Pick<AppShellSlotProps, "requestState">) {
+}: FallbackResultsSurfaceProps) {
   const { t } = useI18n();
 
   if (requestState.status === "loading") {
@@ -84,7 +66,7 @@ export const FallbackResultsSurface = memo(function FallbackResultsSurface({
 
 export const FallbackMapSurface = memo(function FallbackMapSurface({
   requestState,
-}: AppShellSlotProps) {
+}: Pick<AppShellSlotProps, "requestState">) {
   const { format, t } = useI18n();
 
   return (

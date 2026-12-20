@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppShell,
+  type AppShellController,
   type AppShellMapSlotProps,
   type AppShellResultsSlotProps,
   type AppShellWebcamSlotProps,
@@ -14,6 +15,7 @@ import type { TripPlanResponse } from "@/types/trip-plan";
 import {
   createComponentTestHarness,
   createDeferred,
+  createSampleCorridorResponse,
   createSampleTripResponse,
 } from "./test-helpers";
 
@@ -52,8 +54,151 @@ const SAMPLE_FOCUS_TARGET: MapFocusTarget = {
   point: { lat: 49.97, lon: 9.15 },
 };
 
+function createCoordinationProbe() {
+  const counts = { results: 0, map: 0, webcam: 0 };
+  const observed: {
+    resultsSlot: AppShellResultsSlotProps | null;
+    mapSlot: AppShellMapSlotProps | null;
+    webcamSlot: AppShellWebcamSlotProps | null;
+  } = {
+    resultsSlot: null,
+    mapSlot: null,
+    webcamSlot: null,
+  };
+  let pendingRequest = createDeferred<TripPlanResponse>();
+
+  const renderTripPanel = (controller: AppShellController) => (
+    <div>
+      <button
+        type="button"
+        data-testid="edit-draft"
+        onClick={() =>
+          controller.setTripDraft((prev) => ({
+            ...prev,
+            originText: `${prev.originText}x`,
+          }))
+        }
+      >
+        Type
+      </button>
+      <button
+        type="button"
+        data-testid="start-next-request"
+        onClick={() => {
+          pendingRequest = createDeferred<TripPlanResponse>();
+          void controller.runPlanRequest("trip", () => pendingRequest.promise);
+        }}
+      >
+        Start request
+      </button>
+      <button
+        type="button"
+        data-testid="cancel-active-request"
+        onClick={() => controller.cancelActiveRequest()}
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        data-testid="replay-same-plan"
+        onClick={() => {
+          const activePlan =
+            controller.requestState.status === "ready" ? controller.requestState.plan : null;
+          if (activePlan) {
+            void controller.runPlanRequest("trip", () => Promise.resolve(activePlan));
+          }
+        }}
+      >
+        Replay
+      </button>
+    </div>
+  );
+
+  const renderResults = (props: AppShellResultsSlotProps) => {
+    counts.results += 1;
+    observed.resultsSlot = props;
+    return (
+      <div data-testid="results-probe">
+        <output data-testid="results-focused">
+          {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
+        </output>
+        <button
+          type="button"
+          data-testid="focus-from-results"
+          onClick={() => props.onFocusItem(SAMPLE_FOCUS_TARGET)}
+        >
+          Focus stop
+        </button>
+        <button
+          type="button"
+          data-testid="open-webcam-from-results"
+          onClick={() => props.onOpenWebcam(SAMPLE_WEBCAM)}
+        >
+          Open webcam
+        </button>
+      </div>
+    );
+  };
+
+  const renderMap = (props: AppShellMapSlotProps) => {
+    counts.map += 1;
+    observed.mapSlot = props;
+    return (
+      <div data-testid="map-probe">
+        <output data-testid="map-focused">
+          {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
+        </output>
+        <button
+          type="button"
+          data-testid="clear-focus-from-map"
+          onClick={() => props.onFocusItem(null)}
+        >
+          Clear focus
+        </button>
+        <button
+          type="button"
+          data-testid="open-webcam-from-map"
+          onClick={() => props.onOpenWebcam(SAMPLE_WEBCAM)}
+        >
+          Open webcam from map
+        </button>
+      </div>
+    );
+  };
+
+  const renderWebcamModal = (props: AppShellWebcamSlotProps) => {
+    counts.webcam += 1;
+    observed.webcamSlot = props;
+    return (
+      <div data-testid="webcam-probe">
+        <output data-testid="active-webcam">{props.webcam?.id ?? "none"}</output>
+        <button type="button" data-testid="close-webcam" onClick={props.onClose}>
+          Close
+        </button>
+      </div>
+    );
+  };
+
+  return {
+    counts,
+    observed,
+    getPendingRequest: () => pendingRequest,
+    renderTripPanel,
+    renderResults,
+    renderMap,
+    renderWebcamModal,
+  };
+}
+
 describe("Trip Results & App Shell Coordination Seam (#78)", () => {
   const harness = createComponentTestHarness();
+
+  const clickTestId = (testId: string) => {
+    harness.container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)?.click();
+  };
+
+  const textOf = (testId: string) =>
+    harness.container.querySelector(`[data-testid="${testId}"]`)?.textContent;
 
   beforeEach(() => {
     harness.setup();
@@ -74,263 +219,125 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
         statesCrossed: ["HE", "NW"],
       },
     });
-
-    let resultsRenderCount = 0;
-    let mapRenderCount = 0;
-    const observed: {
-      resultsSlot: AppShellResultsSlotProps | null;
-      mapSlot: AppShellMapSlotProps | null;
-      webcamSlot: AppShellWebcamSlotProps | null;
-    } = {
-      resultsSlot: null,
-      mapSlot: null,
-      webcamSlot: null,
-    };
-    let pendingRequest = createDeferred<TripPlanResponse>();
-
-    const renderResults = (props: AppShellResultsSlotProps) => {
-      resultsRenderCount += 1;
-      observed.resultsSlot = props;
-      return (
-        <div data-testid="results-probe">
-          <output data-testid="results-focused">
-            {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
-          </output>
-          <button
-            type="button"
-            data-testid="focus-from-results"
-            onClick={() => props.onFocusItem(SAMPLE_FOCUS_TARGET)}
-          >
-            Focus stop
-          </button>
-          <button
-            type="button"
-            data-testid="open-webcam-from-results"
-            onClick={() => props.onOpenWebcam(SAMPLE_WEBCAM)}
-          >
-            Open webcam
-          </button>
-        </div>
-      );
-    };
-
-    const renderMap = (props: AppShellMapSlotProps) => {
-      mapRenderCount += 1;
-      observed.mapSlot = props;
-      return (
-        <div data-testid="map-probe">
-          <output data-testid="map-focused">
-            {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
-          </output>
-          <button
-            type="button"
-            data-testid="clear-focus-from-map"
-            onClick={() => props.onFocusItem(null)}
-          >
-            Clear focus
-          </button>
-          <button
-            type="button"
-            data-testid="open-webcam-from-map"
-            onClick={() => props.onOpenWebcam(SAMPLE_WEBCAM)}
-          >
-            Open webcam from map
-          </button>
-        </div>
-      );
-    };
-
-    const renderWebcamModal = (props: AppShellWebcamSlotProps) => {
-      observed.webcamSlot = props;
-      return (
-        <div data-testid="webcam-probe">
-          <output data-testid="active-webcam">{props.webcam?.id ?? "none"}</output>
-          <button type="button" data-testid="close-webcam" onClick={props.onClose}>
-            Close
-          </button>
-        </div>
-      );
-    };
+    const probe = createCoordinationProbe();
 
     harness.render(
       <AppShell
         initialRequestState={{ status: "ready", plan: planA }}
-        renderTripPanel={(controller) => (
-          <div>
-            <button
-              type="button"
-              data-testid="edit-draft"
-              onClick={() =>
-                controller.setTripDraft((prev) => ({
-                  ...prev,
-                  originText: `${prev.originText}x`,
-                }))
-              }
-            >
-              Type
-            </button>
-            <button
-              type="button"
-              data-testid="start-next-request"
-              onClick={() => {
-                pendingRequest = createDeferred<TripPlanResponse>();
-                void controller.runPlanRequest("trip", () => pendingRequest.promise);
-              }}
-            >
-              Start request
-            </button>
-          </div>
-        )}
-        renderResults={renderResults}
-        renderMap={renderMap}
-        renderWebcamModal={renderWebcamModal}
+        renderTripPanel={probe.renderTripPanel}
+        renderResults={probe.renderResults}
+        renderMap={probe.renderMap}
+        renderWebcamModal={probe.renderWebcamModal}
       />,
     );
 
-    expect(harness.container.querySelector('[data-testid="results-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "none",
-    );
-    expect(resultsRenderCount).toBe(1);
-    expect(mapRenderCount).toBe(1);
+    expect(textOf("results-focused")).toBe("none");
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
+    expect(probe.counts.results).toBe(1);
+    expect(probe.counts.map).toBe(1);
 
     // 1. Draft keystrokes must NOT re-render results or map slots
     act(() => {
-      const editBtn = harness.container.querySelector<HTMLButtonElement>(
-        '[data-testid="edit-draft"]',
-      );
-      editBtn?.click();
-      editBtn?.click();
+      clickTestId("edit-draft");
+      clickTestId("edit-draft");
     });
-    expect(resultsRenderCount).toBe(1);
-    expect(mapRenderCount).toBe(1);
+    expect(probe.counts.results).toBe(1);
+    expect(probe.counts.map).toBe(1);
 
-    // 2. Focusing an item syncs both results and map slots
+    // 2. Focusing an item syncs both results and map slots; repeat focus with same ref is a no-op
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="focus-from-results"]')
-        ?.click();
+      clickTestId("focus-from-results");
     });
-    expect(harness.container.querySelector('[data-testid="results-focused"]')?.textContent).toBe(
-      "fuel_stop:station-a3-1",
-    );
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "fuel_stop:station-a3-1",
-    );
-    expect(observed.resultsSlot?.focusedItem).toEqual(SAMPLE_FOCUS_TARGET);
-    expect(observed.mapSlot?.focusedItem).toEqual(SAMPLE_FOCUS_TARGET);
+    expect(textOf("results-focused")).toBe("fuel_stop:station-a3-1");
+    expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
+    expect(probe.observed.resultsSlot?.focusedItem).toEqual(SAMPLE_FOCUS_TARGET);
+    expect(probe.observed.mapSlot?.focusedItem).toEqual(SAMPLE_FOCUS_TARGET);
 
-    const rendersBeforeWebcam = { results: resultsRenderCount, map: mapRenderCount };
+    const rendersAfterFocus = { ...probe.counts };
+    act(() => {
+      clickTestId("focus-from-results");
+    });
+    expect(probe.counts).toEqual(rendersAfterFocus);
 
     // 3. Opening/closing a webcam updates shell-level activeWebcam without re-rendering results/map slots
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="open-webcam-from-map"]')
-        ?.click();
+      clickTestId("open-webcam-from-map");
     });
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "cam-a3-1",
-    );
-    expect(observed.webcamSlot?.webcam).toEqual(SAMPLE_WEBCAM);
-    expect(resultsRenderCount).toBe(rendersBeforeWebcam.results);
-    expect(mapRenderCount).toBe(rendersBeforeWebcam.map);
+    expect(textOf("active-webcam")).toBe("cam-a3-1");
+    expect(probe.observed.webcamSlot?.webcam).toEqual(SAMPLE_WEBCAM);
+    expect(probe.counts.results).toBe(rendersAfterFocus.results);
+    expect(probe.counts.map).toBe(rendersAfterFocus.map);
 
-    // 4. Leaving "ready" (loading -> error / new plan) automatically resets both focusedItem and activeWebcam to null
+    const rendersAfterWebcam = { ...probe.counts };
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="start-next-request"]')
-        ?.click();
+      clickTestId("open-webcam-from-map");
     });
-    expect(harness.container.querySelector('[data-testid="results-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "none",
-    );
+    expect(probe.counts).toEqual(rendersAfterWebcam);
 
-    // Even if the exact same planA reference resolves again after leaving "ready", stale focus/webcam stay cleared
+    // 4. Batched same-plan transition (planA -> loading -> planA in one tick) clears stale focus and webcam
     await act(async () => {
-      pendingRequest.resolve(planA);
-      await pendingRequest.promise;
+      clickTestId("replay-same-plan");
+      await Promise.resolve();
     });
-    expect(harness.container.querySelector('[data-testid="results-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "none",
-    );
+    expect(textOf("results-focused")).toBe("none");
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
 
-    // Re-focus and re-open webcam, then transition to a different plan object (planB)
+    // 5. Leaving "ready" (loading -> same planA later) automatically resets focus and webcam
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="focus-from-results"]')
-        ?.click();
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="open-webcam-from-results"]')
-        ?.click();
+      clickTestId("focus-from-results");
+      clickTestId("open-webcam-from-results");
     });
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "fuel_stop:station-a3-1",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "cam-a3-1",
-    );
+    expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
+    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="start-next-request"]')
-        ?.click();
+      clickTestId("start-next-request");
+    });
+    expect(textOf("results-focused")).toBe("none");
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
+
+    await act(async () => {
+      const pending = probe.getPendingRequest();
+      pending.resolve(planA);
+      await pending.promise;
+    });
+    expect(textOf("results-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
+
+    // 6. Re-focus and transition to a different plan object (planB)
+    act(() => {
+      clickTestId("focus-from-results");
+      clickTestId("open-webcam-from-results");
+    });
+    act(() => {
+      clickTestId("start-next-request");
     });
     await act(async () => {
-      pendingRequest.resolve(planB);
-      await pendingRequest.promise;
+      const pending = probe.getPendingRequest();
+      pending.resolve(planB);
+      await pending.promise;
     });
-    expect(harness.container.querySelector('[data-testid="results-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "none",
-    );
+    expect(textOf("results-focused")).toBe("none");
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
 
-    // Explicit clear from map and close from webcam slot work cleanly on planB
+    // 7. Explicit clear from map and close from webcam slot work cleanly on planB
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="focus-from-results"]')
-        ?.click();
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="open-webcam-from-results"]')
-        ?.click();
+      clickTestId("focus-from-results");
+      clickTestId("open-webcam-from-results");
     });
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "fuel_stop:station-a3-1",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "cam-a3-1",
-    );
+    expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
+    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="clear-focus-from-map"]')
-        ?.click();
-      harness.container.querySelector<HTMLButtonElement>('[data-testid="close-webcam"]')?.click();
+      clickTestId("clear-focus-from-map");
+      clickTestId("close-webcam");
     });
-    expect(harness.container.querySelector('[data-testid="map-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="active-webcam"]')?.textContent).toBe(
-      "none",
-    );
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
   });
 
   it("renders all 3 semantic risk states (low, moderate, high) in TripSummaryBanner with WCAG AA status tokens, bulleted risk reasons, and calm low-risk reassurance", () => {
@@ -465,95 +472,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(autobahnPills.map((el) => el.getAttribute("data-autobahn-pill"))).toEqual(["A9", "A7"]);
 
     // Corridor Mode omits 0 km / 0 min and renders inspected Autobahn pill + tabular event counts
-    const corridorPlan = createSampleTripResponse({
-      route: {
-        mode: "corridor",
-        departureIso: "2026-11-15T14:30:00Z",
-        distanceKm: 0,
-        durationMinutes: 0,
-        geometry: [],
-        autobahnIds: ["A3"],
-        waypoints: [],
-        statesCrossed: [],
-      },
-      autobahn: {
-        roadsQueried: ["A3"],
-        closures: [
-          {
-            id: "cl-1",
-            roadId: "A3",
-            kind: "closure",
-            title: "Overnight closure",
-            description: [],
-            point: { lat: 50.1, lon: 8.7 },
-            isBlocked: true,
-          },
-        ],
-        roadworks: [
-          {
-            id: "rw-1",
-            roadId: "A3",
-            kind: "roadwork",
-            title: "Bridge repair",
-            description: [],
-            point: { lat: 49.9, lon: 9.2 },
-            isBlocked: false,
-          },
-          {
-            id: "rw-2",
-            roadId: "A3",
-            kind: "roadwork",
-            title: "Resurfacing",
-            description: [],
-            point: { lat: 49.8, lon: 9.5 },
-            isBlocked: false,
-          },
-        ],
-        warnings: [
-          {
-            id: "wa-1",
-            roadId: "A3",
-            kind: "warning",
-            title: "Congestion",
-            description: [],
-            point: { lat: 49.85, lon: 9.4 },
-            isBlocked: false,
-          },
-          {
-            id: "wa-2",
-            roadId: "A3",
-            kind: "warning",
-            title: "Debris",
-            description: [],
-            point: { lat: 49.82, lon: 9.6 },
-            isBlocked: false,
-          },
-          {
-            id: "wa-3",
-            roadId: "A3",
-            kind: "warning",
-            title: "Stalled car",
-            description: [],
-            point: { lat: 49.81, lon: 9.7 },
-            isBlocked: false,
-          },
-        ],
-        webcams: [],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-      intelligence: {
-        weatherAlongRoute: [],
-        alerts: [],
-        holidayAdvisories: [],
-        summary: {
-          overallRisk: "high",
-          reasons: ["closures_active", "warnings_active"],
-        },
-        degradedSources: [],
-      },
-    });
+    const corridorPlan = createSampleCorridorResponse();
 
     harness.unmount();
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: corridorPlan }} />);
@@ -743,124 +662,61 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
 
   it("resets focusedItem and activeWebcam when a request errors or cancels back to idle", async () => {
     const planA = createSampleTripResponse();
-    let pendingRequest = createDeferred<TripPlanResponse>();
+    const probe = createCoordinationProbe();
 
     harness.render(
       <AppShell
         initialRequestState={{ status: "ready", plan: planA }}
-        renderTripPanel={(controller) => (
-          <div>
-            <button
-              type="button"
-              data-testid="run-failing-request"
-              onClick={() => {
-                pendingRequest = createDeferred<TripPlanResponse>();
-                void controller.runPlanRequest("trip", () => pendingRequest.promise);
-              }}
-            >
-              Run
-            </button>
-            <button
-              type="button"
-              data-testid="cancel-active-request"
-              onClick={() => controller.cancelActiveRequest()}
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-        renderMap={({ focusedItem, onFocusItem, onOpenWebcam }) => (
-          <div>
-            <output data-testid="probe-focused">{focusedItem?.id ?? "none"}</output>
-            <button
-              type="button"
-              data-testid="probe-focus"
-              onClick={() => onFocusItem(SAMPLE_FOCUS_TARGET)}
-            >
-              Focus
-            </button>
-            <button
-              type="button"
-              data-testid="probe-webcam"
-              onClick={() => onOpenWebcam(SAMPLE_WEBCAM)}
-            >
-              Webcam
-            </button>
-          </div>
-        )}
-        renderWebcamModal={({ webcam }) => (
-          <output data-testid="probe-webcam-id">{webcam?.id ?? "none"}</output>
-        )}
+        renderTripPanel={probe.renderTripPanel}
+        renderMap={probe.renderMap}
+        renderWebcamModal={probe.renderWebcamModal}
       />,
     );
 
     act(() => {
-      harness.container.querySelector<HTMLButtonElement>('[data-testid="probe-focus"]')?.click();
-      harness.container.querySelector<HTMLButtonElement>('[data-testid="probe-webcam"]')?.click();
+      probe.observed.mapSlot?.onFocusItem(SAMPLE_FOCUS_TARGET);
+      clickTestId("open-webcam-from-map");
     });
-    expect(harness.container.querySelector('[data-testid="probe-focused"]')?.textContent).toBe(
-      "station-a3-1",
-    );
-    expect(harness.container.querySelector('[data-testid="probe-webcam-id"]')?.textContent).toBe(
-      "cam-a3-1",
-    );
+    expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
+    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     // Trigger request that rejects into error state
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="run-failing-request"]')
-        ?.click();
+      clickTestId("start-next-request");
     });
     await act(async () => {
-      pendingRequest.reject(new Error("Upstream unavailable"));
+      probe.getPendingRequest().reject(new Error("Upstream unavailable"));
       await Promise.resolve();
     });
 
-    expect(harness.container.querySelector('[data-testid="probe-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="probe-webcam-id"]')?.textContent).toBe(
-      "none",
-    );
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
     expect(
       harness.container.querySelector('[aria-label="Trip results"] [role="alert"]')?.textContent,
     ).toContain("Unable to load live conditions");
 
     // Re-load planA, re-focus/re-open webcam, then start a request and cancel back to idle
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="run-failing-request"]')
-        ?.click();
+      clickTestId("start-next-request");
     });
     await act(async () => {
-      pendingRequest.resolve(planA);
-      await pendingRequest.promise;
+      const pending = probe.getPendingRequest();
+      pending.resolve(planA);
+      await pending.promise;
     });
     act(() => {
-      harness.container.querySelector<HTMLButtonElement>('[data-testid="probe-focus"]')?.click();
-      harness.container.querySelector<HTMLButtonElement>('[data-testid="probe-webcam"]')?.click();
+      probe.observed.mapSlot?.onFocusItem(SAMPLE_FOCUS_TARGET);
+      clickTestId("open-webcam-from-map");
     });
-    expect(harness.container.querySelector('[data-testid="probe-focused"]')?.textContent).toBe(
-      "station-a3-1",
-    );
-    expect(harness.container.querySelector('[data-testid="probe-webcam-id"]')?.textContent).toBe(
-      "cam-a3-1",
-    );
+    expect(textOf("map-focused")).toBe("fuel_stop:station-a3-1");
+    expect(textOf("active-webcam")).toBe("cam-a3-1");
 
     act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="run-failing-request"]')
-        ?.click();
-      harness.container
-        .querySelector<HTMLButtonElement>('[data-testid="cancel-active-request"]')
-        ?.click();
+      clickTestId("start-next-request");
+      clickTestId("cancel-active-request");
     });
-    expect(harness.container.querySelector('[data-testid="probe-focused"]')?.textContent).toBe(
-      "none",
-    );
-    expect(harness.container.querySelector('[data-testid="probe-webcam-id"]')?.textContent).toBe(
-      "none",
-    );
+    expect(textOf("map-focused")).toBe("none");
+    expect(textOf("active-webcam")).toBe("none");
     expect(harness.container.querySelector('[aria-label="Trip results"]')?.textContent).toContain(
       "Ready to plan",
     );

@@ -75,19 +75,27 @@ function getDegradedSourceLabels(locale: Locale, degradedSources: readonly strin
   return labels;
 }
 
+const METRIC_TILE_DD_CLASSES = {
+  metric: "font-display tabular-nums mt-1 text-base font-bold text-ink",
+  pills: "mt-1.5",
+  text: "mt-1 break-words text-sm font-medium text-ink",
+} as const;
+
+type MetricTileVariant = keyof typeof METRIC_TILE_DD_CLASSES;
+
 function MetricTile({
   label,
   children,
-  ddClassName = "mt-1",
+  variant = "metric",
 }: {
   readonly label: string;
   readonly children: ReactNode;
-  readonly ddClassName?: string;
+  readonly variant?: MetricTileVariant;
 }) {
   return (
     <div className="min-w-0 rounded-input bg-surface-subtle p-3">
       <dt className="text-xs text-ink-body">{label}</dt>
-      <dd className={ddClassName}>{children}</dd>
+      <dd className={METRIC_TILE_DD_CLASSES[variant]}>{children}</dd>
     </div>
   );
 }
@@ -165,49 +173,31 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
       <div className="min-w-0 p-5">
         {isCorridor ? (
           <dl className="grid grid-cols-2 gap-3">
-            <MetricTile label={t("corridorForm.roadLabel")} ddClassName="mt-1.5">
+            <MetricTile label={t("corridorForm.roadLabel")} variant="pills">
               <AutobahnPills autobahnIds={plan.route.autobahnIds} emptyLabel={t("app.none")} />
             </MetricTile>
-            <MetricTile
-              label={t("timeline.closuresTab")}
-              ddClassName="font-display tabular-nums mt-1 text-base font-bold text-ink"
-            >
+            <MetricTile label={t("timeline.closuresTab")}>
               {format.number(plan.autobahn.closures.length)}
             </MetricTile>
-            <MetricTile
-              label={t("timeline.roadworksTab")}
-              ddClassName="font-display tabular-nums mt-1 text-base font-bold text-ink"
-            >
+            <MetricTile label={t("timeline.roadworksTab")}>
               {format.number(plan.autobahn.roadworks.length)}
             </MetricTile>
-            <MetricTile
-              label={t("timeline.warningsTab")}
-              ddClassName="font-display tabular-nums mt-1 text-base font-bold text-ink"
-            >
+            <MetricTile label={t("timeline.warningsTab")}>
               {format.number(plan.autobahn.warnings.length)}
             </MetricTile>
           </dl>
         ) : (
           <dl className="grid grid-cols-2 gap-3">
-            <MetricTile
-              label={t("risk.distanceLabel")}
-              ddClassName="font-display tabular-nums mt-1 text-base font-bold text-ink"
-            >
+            <MetricTile label={t("risk.distanceLabel")}>
               {format.distanceKm(plan.route.distanceKm)}
             </MetricTile>
-            <MetricTile
-              label={t("risk.durationLabel")}
-              ddClassName="font-display tabular-nums mt-1 text-base font-bold text-ink"
-            >
+            <MetricTile label={t("risk.durationLabel")}>
               {format.durationMinutes(plan.route.durationMinutes)}
             </MetricTile>
-            <MetricTile label={t("risk.autobahnenLabel")} ddClassName="mt-1.5">
+            <MetricTile label={t("risk.autobahnenLabel")} variant="pills">
               <AutobahnPills autobahnIds={plan.route.autobahnIds} emptyLabel={t("app.none")} />
             </MetricTile>
-            <MetricTile
-              label={t("risk.statesCrossedLabel")}
-              ddClassName="mt-1 break-words text-sm font-medium text-ink"
-            >
+            <MetricTile label={t("risk.statesCrossedLabel")} variant="text">
               {statesSummary}
             </MetricTile>
           </dl>

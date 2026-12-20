@@ -27,14 +27,15 @@ import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
+import { FallbackMapSurface, FallbackResultsSurface } from "./AppShellFallbacks";
 import {
-  FallbackMapSurface,
-  FallbackResultsSurface,
+  type AppShellMapSlotProps,
+  type AppShellResultsSlotProps,
   type AppShellSlotProps,
   type AppShellWebcamSlotProps,
   type MapFocusKind,
   type MapFocusTarget,
-} from "./AppShellFallbacks";
+} from "./app-shell-types";
 import { CorridorPicker } from "./CorridorPicker";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
 import { SavedTripsBar } from "./SavedTripsBar";
@@ -49,6 +50,9 @@ import {
 } from "./usePlanRequest";
 
 export type {
+  AppShellMapSlotProps,
+  AppShellResultsSlotProps,
+  AppShellSlotProps,
   AppShellWebcamSlotProps,
   AutobahnCatalogState,
   MapFocusKind,
@@ -69,9 +73,6 @@ export interface TripDraftState {
 export interface CorridorDraftState {
   readonly roadId: string;
 }
-
-export type AppShellResultsSlotProps = AppShellSlotProps;
-export type AppShellMapSlotProps = AppShellSlotProps;
 
 export interface AppShellController {
   readonly mode: PlanningMode;
@@ -383,14 +384,7 @@ const MapSlotBoundary = memo(function MapSlotBoundary({
   if (renderMap) {
     return <>{renderMap({ requestState, focusedItem, onFocusItem, onOpenWebcam })}</>;
   }
-  return (
-    <FallbackMapSurface
-      requestState={requestState}
-      focusedItem={focusedItem}
-      onFocusItem={onFocusItem}
-      onOpenWebcam={onOpenWebcam}
-    />
-  );
+  return <FallbackMapSurface requestState={requestState} />;
 });
 
 interface WebcamModalSlotBoundaryProps extends AppShellWebcamSlotProps {
@@ -408,14 +402,64 @@ const WebcamModalSlotBoundary = memo(function WebcamModalSlotBoundary({
   return null;
 });
 
-interface ScopedFocusState {
-  readonly plan: TripPlanResponse;
-  readonly item: MapFocusTarget;
+type ReadyPlanRequestState = Extract<PlanRequestState, { readonly status: "ready" }>;
+
+interface PlanCoordinationState {
+  readonly readyState: ReadyPlanRequestState | null;
+  readonly focusedItem: MapFocusTarget | null;
+  readonly activeWebcam: AutobahnItem | null;
 }
 
-interface ScopedWebcamState {
-  readonly plan: TripPlanResponse;
-  readonly webcam: AutobahnItem;
+function usePlanCoordination(requestState: PlanRequestState) {
+  const readyState = requestState.status === "ready" ? requestState : null;
+  const [coordination, setCoordination] = useState<PlanCoordinationState>(() => ({
+    readyState,
+    focusedItem: null,
+    activeWebcam: null,
+  }));
+
+  if (coordination.readyState !== readyState) {
+    setCoordination({
+      readyState,
+      focusedItem: null,
+      activeWebcam: null,
+    });
+  }
+
+  const focusedItem = coordination.readyState === readyState ? coordination.focusedItem : null;
+  const activeWebcam = coordination.readyState === readyState ? coordination.activeWebcam : null;
+
+  const handleFocusItem = useCallback((target: MapFocusTarget | null) => {
+    setCoordination((prev) => {
+      if (prev.focusedItem === target || (target !== null && prev.readyState === null)) {
+        return prev;
+      }
+      return { ...prev, focusedItem: target };
+    });
+  }, []);
+
+  const handleOpenWebcam = useCallback((webcam: AutobahnItem) => {
+    setCoordination((prev) => {
+      if (prev.readyState === null || prev.activeWebcam === webcam) {
+        return prev;
+      }
+      return { ...prev, activeWebcam: webcam };
+    });
+  }, []);
+
+  const handleCloseWebcam = useCallback(() => {
+    setCoordination((prev) =>
+      prev.activeWebcam === null ? prev : { ...prev, activeWebcam: null },
+    );
+  }, []);
+
+  return {
+    focusedItem,
+    activeWebcam,
+    handleFocusItem,
+    handleOpenWebcam,
+    handleCloseWebcam,
+  };
 }
 
 export function AppShell({
@@ -438,47 +482,8 @@ export function AppShell({
     defaultErrorMessage: t("tripForm.errors.generic"),
   });
 
-  const currentPlan = requestState.status === "ready" ? requestState.plan : null;
-  const currentPlanRef = useRef<TripPlanResponse | null>(currentPlan);
-  currentPlanRef.current = currentPlan;
-
-  const [scopedFocus, setScopedFocus] = useState<ScopedFocusState | null>(null);
-  const [scopedWebcam, setScopedWebcam] = useState<ScopedWebcamState | null>(null);
-
-  const focusedItem =
-    currentPlan !== null && scopedFocus?.plan === currentPlan ? scopedFocus.item : null;
-  const activeWebcam =
-    currentPlan !== null && scopedWebcam?.plan === currentPlan ? scopedWebcam.webcam : null;
-
-  useEffect(() => {
-    setScopedFocus((current) =>
-      current !== null && current.plan === currentPlan ? current : null,
-    );
-    setScopedWebcam((current) =>
-      current !== null && current.plan === currentPlan ? current : null,
-    );
-  }, [currentPlan]);
-
-  const handleFocusItem = useCallback((target: MapFocusTarget | null) => {
-    const activePlan = currentPlanRef.current;
-    if (target === null || activePlan === null) {
-      setScopedFocus((current) => (current === null ? current : null));
-      return;
-    }
-    setScopedFocus({ plan: activePlan, item: target });
-  }, []);
-
-  const handleOpenWebcam = useCallback((webcam: AutobahnItem) => {
-    const activePlan = currentPlanRef.current;
-    if (activePlan === null) {
-      return;
-    }
-    setScopedWebcam({ plan: activePlan, webcam });
-  }, []);
-
-  const handleCloseWebcam = useCallback(() => {
-    setScopedWebcam((current) => (current === null ? current : null));
-  }, []);
+  const { focusedItem, activeWebcam, handleFocusItem, handleOpenWebcam, handleCloseWebcam } =
+    usePlanCoordination(requestState);
 
   const isSheetExpanded = mobileView === "list";
 

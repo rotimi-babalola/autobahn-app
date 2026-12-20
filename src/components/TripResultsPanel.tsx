@@ -4,7 +4,7 @@ import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
 import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
-import type { MapFocusTarget } from "./AppShellFallbacks";
+import type { MapFocusTarget } from "./app-shell-types";
 import { TripSummaryBanner } from "./TripSummaryBanner";
 
 export interface TripResultsPanelProps {
