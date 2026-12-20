@@ -2,16 +2,19 @@
 
 import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
+import type { AppShellSlotProps } from "./app-shell-types";
 import type { PlanRequestState } from "./usePlanRequest";
 
-export interface AppShellSlotProps {
-  readonly requestState: PlanRequestState;
+export type FallbackResultsRequestState = Exclude<PlanRequestState, { readonly status: "ready" }>;
+
+export interface FallbackResultsSurfaceProps {
+  readonly requestState: FallbackResultsRequestState;
 }
 
 export const FallbackResultsSurface = memo(function FallbackResultsSurface({
   requestState,
-}: AppShellSlotProps) {
-  const { dictionary, format, t } = useI18n();
+}: FallbackResultsSurfaceProps) {
+  const { t } = useI18n();
 
   if (requestState.status === "loading") {
     const submittingCopy =
@@ -50,91 +53,6 @@ export const FallbackResultsSurface = memo(function FallbackResultsSurface({
     );
   }
 
-  if (requestState.status === "ready") {
-    const { plan } = requestState;
-    const isCorridor = plan.route.mode === "corridor";
-    const heading = isCorridor ? t("app.corridorSummaryHeading") : t("app.resultsLoadedHeading");
-    const autobahnenSummary =
-      plan.route.autobahnIds.length > 0 ? plan.route.autobahnIds.join(", ") : t("app.none");
-    const statesSummary =
-      plan.route.statesCrossed.length > 0
-        ? plan.route.statesCrossed.map((code) => dictionary.states[code]).join(", ")
-        : t("app.none");
-
-    return (
-      <section
-        aria-label={t("app.resultsRegionLabel")}
-        className="rounded-card border border-surface-pressed bg-canvas p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-bold text-ink">{heading}</h2>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center rounded-pill bg-uber-black px-3 py-1 text-xs font-medium text-canvas">
-              {dictionary.risk.levels[plan.intelligence.summary.overallRisk]}
-            </span>
-            <span className="inline-flex items-center rounded-pill bg-surface-soft px-3 py-1 text-xs font-medium text-ink">
-              {dictionary.fuelTypes[plan.stops.vehicleType]}
-            </span>
-          </div>
-        </div>
-
-        {isCorridor ? (
-          <dl className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("corridorForm.roadLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {autobahnenSummary}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("timeline.closuresTab")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.number(plan.autobahn.closures.length)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("timeline.roadworksTab")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.number(plan.autobahn.roadworks.length)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("timeline.warningsTab")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.number(plan.autobahn.warnings.length)}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <dl className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.distanceLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.distanceKm(plan.route.distanceKm)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.durationLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.durationMinutes(plan.route.durationMinutes)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.autobahnenLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-sm font-medium text-ink">
-                {autobahnenSummary}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.statesCrossedLabel")}</dt>
-              <dd className="mt-1 text-sm font-medium text-ink">{statesSummary}</dd>
-            </div>
-          </dl>
-        )}
-      </section>
-    );
-  }
-
   return (
     <section
       aria-label={t("app.resultsRegionLabel")}
@@ -148,7 +66,7 @@ export const FallbackResultsSurface = memo(function FallbackResultsSurface({
 
 export const FallbackMapSurface = memo(function FallbackMapSurface({
   requestState,
-}: AppShellSlotProps) {
+}: Pick<AppShellSlotProps, "requestState">) {
   const { format, t } = useI18n();
 
   return (

@@ -80,6 +80,101 @@ export function createSampleTripResponse(
   };
 }
 
+export function createSampleCorridorResponse(
+  overrides: Partial<TripPlanResponse> = {},
+): TripPlanResponse {
+  return createSampleTripResponse({
+    route: {
+      mode: "corridor",
+      departureIso: "2026-11-15T14:30:00Z",
+      distanceKm: 0,
+      durationMinutes: 0,
+      geometry: [],
+      autobahnIds: ["A3"],
+      waypoints: [],
+      statesCrossed: [],
+    },
+    autobahn: {
+      roadsQueried: ["A3"],
+      closures: [
+        {
+          id: "cl-1",
+          roadId: "A3",
+          kind: "closure",
+          title: "Overnight closure",
+          description: [],
+          point: { lat: 50.1, lon: 8.7 },
+          isBlocked: true,
+        },
+      ],
+      roadworks: [
+        {
+          id: "rw-1",
+          roadId: "A3",
+          kind: "roadwork",
+          title: "Bridge repair",
+          description: [],
+          point: { lat: 49.9, lon: 9.2 },
+          isBlocked: false,
+        },
+        {
+          id: "rw-2",
+          roadId: "A3",
+          kind: "roadwork",
+          title: "Resurfacing",
+          description: [],
+          point: { lat: 49.8, lon: 9.5 },
+          isBlocked: false,
+        },
+      ],
+      warnings: [
+        {
+          id: "wa-1",
+          roadId: "A3",
+          kind: "warning",
+          title: "Congestion",
+          description: [],
+          point: { lat: 49.85, lon: 9.4 },
+          isBlocked: false,
+        },
+        {
+          id: "wa-2",
+          roadId: "A3",
+          kind: "warning",
+          title: "Debris",
+          description: [],
+          point: { lat: 49.82, lon: 9.6 },
+          isBlocked: false,
+        },
+        {
+          id: "wa-3",
+          roadId: "A3",
+          kind: "warning",
+          title: "Stalled car",
+          description: [],
+          point: { lat: 49.81, lon: 9.7 },
+          isBlocked: false,
+        },
+      ],
+      webcams: [],
+      parking: [],
+      evStations: [],
+      degradedSources: [],
+    },
+    intelligence: {
+      weatherAlongRoute: [],
+      alerts: [],
+      holidayAdvisories: [],
+      summary: {
+        overallRisk: "high",
+        reasons: ["closures_active", "warnings_active"],
+      },
+      degradedSources: [],
+    },
+    ...overrides,
+  });
+}
+
 export function createDeferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
