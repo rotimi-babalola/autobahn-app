@@ -48,6 +48,7 @@ import {
   type PlanRequestState,
   type RunPlanRequestOptions,
 } from "./usePlanRequest";
+import { WebcamModal } from "./WebcamModal";
 
 export type {
   AppShellMapSlotProps,
@@ -399,7 +400,7 @@ const WebcamModalSlotBoundary = memo(function WebcamModalSlotBoundary({
   if (renderWebcamModal) {
     return <>{renderWebcamModal({ webcam, onClose })}</>;
   }
-  return null;
+  return <WebcamModal webcam={webcam} onClose={onClose} />;
 });
 
 type ReadyPlanRequestState = Extract<PlanRequestState, { readonly status: "ready" }>;
