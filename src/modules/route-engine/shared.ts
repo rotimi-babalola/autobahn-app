@@ -1,12 +1,56 @@
 import { z } from "zod";
 import { RouteEngineError, type GeoPoint } from "./types";
 
-const IsoDateTimeWithOffsetSchema = z.string().datetime({ offset: true });
+export const GEOCODE_USER_AGENT =
+  "AutobahnCoPilot/1.0 (+https://github.com/rotimi-babalola/autobahn-app)";
 
-export const GeoJsonCoordinateSchema = z.tuple([
-  z.number().finite().min(-180).max(180),
-  z.number().finite().min(-90).max(90),
-]);
+const IsoDateTimeWithOffsetSchema = z.string().datetime({ offset: true });
+const GERMAN_COUNTRY_NAMES = new Set(["de", "deu", "deutschland", "germany"]);
+
+export const optionalTrimmedString = z
+  .string()
+  .nullish()
+  .transform((value) => {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  });
+
+export const LatitudeSchema = z.number().finite().min(-90).max(90);
+export const LongitudeSchema = z.number().finite().min(-180).max(180);
+
+function parseCoordinateInput(value: unknown): unknown {
+  if (typeof value === "number") {
+    return value;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? Number(trimmed) : Number.NaN;
+  }
+  return value;
+}
+
+export const CoercedLatitudeSchema = z.preprocess(parseCoordinateInput, LatitudeSchema);
+export const CoercedLongitudeSchema = z.preprocess(parseCoordinateInput, LongitudeSchema);
+
+export const GeoJsonCoordinateSchema = z.tuple([LongitudeSchema, LatitudeSchema]);
+
+export type GermanCountryMatch = "german" | "foreign" | "unknown";
+
+export function classifyGermanCountry(
+  countryCode: string | undefined,
+  country: string | undefined,
+): GermanCountryMatch {
+  if (countryCode !== undefined) {
+    return countryCode.toUpperCase() === "DE" ? "german" : "foreign";
+  }
+  if (country !== undefined) {
+    return GERMAN_COUNTRY_NAMES.has(country.toLowerCase()) ? "german" : "foreign";
+  }
+  return "unknown";
+}
 
 export interface ParsedDeparture {
   readonly epochMs: number;

@@ -159,21 +159,31 @@ describe("BFF API route handlers", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("returns 503 UPSTREAM_UNAVAILABLE on Photon HTTP 500 without leaking upstream URLs", async () => {
-      const fetchMock = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response("Internal Photon Error", { status: 500 }));
+    it("returns 503 UPSTREAM_UNAVAILABLE when Photon returns HTTP 500 and fallbacks are unavailable without leaking upstream URLs", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = getRequestUrl(input);
+        if (url.startsWith("https://photon.komoot.io/api/")) {
+          return new Response("Internal Photon Error", { status: 500 });
+        }
+        return new Response("Fallback unavailable", { status: 503 });
+      });
       vi.stubGlobal("fetch", fetchMock);
 
       const response = await getGeocode(
         new Request("http://localhost/api/geocode?q=Munich&lang=en"),
       );
-      await expectSanitized503(response, ["photon.komoot.io", "Internal Photon Error"]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await expectSanitized503(response, [
+        "photon.komoot.io",
+        "open-meteo.com",
+        "nominatim.openstreetmap.org",
+        "Internal Photon Error",
+      ]);
     });
 
-    it("returns 503 UPSTREAM_UNAVAILABLE on 8-second Photon timeout with zero leaked timers", async () => {
+    it("returns 503 UPSTREAM_UNAVAILABLE on 8-second timeout across hung geocoding providers with zero leaked timers", async () => {
       vi.useFakeTimers();
-      const fetchMock = vi.fn<typeof fetch>().mockImplementationOnce(createHangingFetch());
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation(createHangingFetch());
       vi.stubGlobal("fetch", fetchMock);
 
       const responsePromise = getGeocode(
@@ -184,7 +194,12 @@ describe("BFF API route handlers", () => {
       const response = await responsePromise;
 
       expect(vi.getTimerCount()).toBe(0);
-      await expectSanitized503(response, ["photon.komoot.io"]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await expectSanitized503(response, [
+        "photon.komoot.io",
+        "open-meteo.com",
+        "nominatim.openstreetmap.org",
+      ]);
     });
   });
 

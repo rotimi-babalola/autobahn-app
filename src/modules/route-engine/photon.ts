@@ -1,18 +1,10 @@
 import { z } from "zod";
-import { GeoJsonCoordinateSchema } from "./shared";
-
-const GERMAN_COUNTRY_NAMES = new Set(["de", "deu", "deutschland", "germany"]);
-
-const optionalTrimmedString = z
-  .string()
-  .nullish()
-  .transform((value) => {
-    if (value === undefined || value === null) {
-      return undefined;
-    }
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  });
+import {
+  classifyGermanCountry,
+  GeoJsonCoordinateSchema,
+  optionalTrimmedString,
+  type GermanCountryMatch,
+} from "./shared";
 
 export const PhotonFeatureSchema = z.object({
   type: z.literal("Feature"),
@@ -41,15 +33,8 @@ export const PhotonFeatureCollectionSchema = z.object({
 
 export type PhotonFeature = z.infer<typeof PhotonFeatureSchema>;
 
-export type PhotonCountryMatch = "german" | "foreign" | "unknown";
+export type PhotonCountryMatch = GermanCountryMatch;
 
 export function classifyPhotonCountry(feature: PhotonFeature): PhotonCountryMatch {
-  const { countrycode, country } = feature.properties;
-  if (countrycode !== undefined) {
-    return countrycode.toUpperCase() === "DE" ? "german" : "foreign";
-  }
-  if (country !== undefined) {
-    return GERMAN_COUNTRY_NAMES.has(country.toLowerCase()) ? "german" : "foreign";
-  }
-  return "unknown";
+  return classifyGermanCountry(feature.properties.countrycode, feature.properties.country);
 }
