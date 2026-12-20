@@ -2,16 +2,37 @@
 
 import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
+import type { GeoPoint } from "@/lib/geo";
+import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { PlanRequestState } from "./usePlanRequest";
+
+export type MapFocusKind =
+  "fuel_stop" | "ev_stop" | "closure" | "warning" | "roadwork" | "webcam" | "weather_segment";
+
+export type MapFocusTarget = {
+  [K in MapFocusKind]: {
+    readonly kind: K;
+    readonly id: string;
+    readonly point: GeoPoint;
+  };
+}[MapFocusKind];
 
 export interface AppShellSlotProps {
   readonly requestState: PlanRequestState;
+  readonly focusedItem: MapFocusTarget | null;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+  readonly onOpenWebcam: (webcam: AutobahnItem) => void;
+}
+
+export interface AppShellWebcamSlotProps {
+  readonly webcam: AutobahnItem | null;
+  readonly onClose: () => void;
 }
 
 export const FallbackResultsSurface = memo(function FallbackResultsSurface({
   requestState,
-}: AppShellSlotProps) {
-  const { dictionary, format, t } = useI18n();
+}: Pick<AppShellSlotProps, "requestState">) {
+  const { t } = useI18n();
 
   if (requestState.status === "loading") {
     const submittingCopy =
@@ -46,91 +67,6 @@ export const FallbackResultsSurface = memo(function FallbackResultsSurface({
           </h2>
           <p className="mt-1.5 text-sm leading-5 text-ink-body">{requestState.error}</p>
         </div>
-      </section>
-    );
-  }
-
-  if (requestState.status === "ready") {
-    const { plan } = requestState;
-    const isCorridor = plan.route.mode === "corridor";
-    const heading = isCorridor ? t("app.corridorSummaryHeading") : t("app.resultsLoadedHeading");
-    const autobahnenSummary =
-      plan.route.autobahnIds.length > 0 ? plan.route.autobahnIds.join(", ") : t("app.none");
-    const statesSummary =
-      plan.route.statesCrossed.length > 0
-        ? plan.route.statesCrossed.map((code) => dictionary.states[code]).join(", ")
-        : t("app.none");
-
-    return (
-      <section
-        aria-label={t("app.resultsRegionLabel")}
-        className="rounded-card border border-surface-pressed bg-canvas p-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-bold text-ink">{heading}</h2>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center rounded-pill bg-uber-black px-3 py-1 text-xs font-medium text-canvas">
-              {dictionary.risk.levels[plan.intelligence.summary.overallRisk]}
-            </span>
-            <span className="inline-flex items-center rounded-pill bg-surface-soft px-3 py-1 text-xs font-medium text-ink">
-              {dictionary.fuelTypes[plan.stops.vehicleType]}
-            </span>
-          </div>
-        </div>
-
-        {isCorridor ? (
-          <dl className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("corridorForm.roadLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {autobahnenSummary}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("timeline.closuresTab")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.number(plan.autobahn.closures.length)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("timeline.roadworksTab")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.number(plan.autobahn.roadworks.length)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("timeline.warningsTab")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.number(plan.autobahn.warnings.length)}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <dl className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.distanceLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.distanceKm(plan.route.distanceKm)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.durationLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-base font-bold text-ink">
-                {format.durationMinutes(plan.route.durationMinutes)}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.autobahnenLabel")}</dt>
-              <dd className="tabular-nums mt-1 text-sm font-medium text-ink">
-                {autobahnenSummary}
-              </dd>
-            </div>
-            <div className="rounded-input bg-surface-subtle p-3">
-              <dt className="text-xs text-ink-body">{t("risk.statesCrossedLabel")}</dt>
-              <dd className="mt-1 text-sm font-medium text-ink">{statesSummary}</dd>
-            </div>
-          </dl>
-        )}
       </section>
     );
   }

@@ -23,6 +23,7 @@ import {
   submitTripPlan,
   type CorridorPlanParams,
 } from "@/lib/trip-api";
+import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
@@ -30,12 +31,16 @@ import {
   FallbackMapSurface,
   FallbackResultsSurface,
   type AppShellSlotProps,
+  type AppShellWebcamSlotProps,
+  type MapFocusKind,
+  type MapFocusTarget,
 } from "./AppShellFallbacks";
 import { CorridorPicker } from "./CorridorPicker";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
 import { SavedTripsBar } from "./SavedTripsBar";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
 import { TripPlannerForm } from "./TripPlannerForm";
+import { TripResultsPanel } from "./TripResultsPanel";
 import { useAutobahnCatalog, type AutobahnCatalogState } from "./useAutobahnCatalog";
 import {
   usePlanRequest,
@@ -43,7 +48,15 @@ import {
   type RunPlanRequestOptions,
 } from "./usePlanRequest";
 
-export type { AutobahnCatalogState, PlanningMode, PlanRequestState, RunPlanRequestOptions };
+export type {
+  AppShellWebcamSlotProps,
+  AutobahnCatalogState,
+  MapFocusKind,
+  MapFocusTarget,
+  PlanningMode,
+  PlanRequestState,
+  RunPlanRequestOptions,
+};
 export type MobileView = "list" | "map";
 
 export interface TripDraftState {
@@ -96,6 +109,7 @@ export interface AppShellProps {
   readonly renderSavedTripsBar?: (controller: AppShellController) => ReactNode;
   readonly renderResults?: (props: AppShellResultsSlotProps) => ReactNode;
   readonly renderMap?: (props: AppShellMapSlotProps) => ReactNode;
+  readonly renderWebcamModal?: (props: AppShellWebcamSlotProps) => ReactNode;
   readonly initialMode?: PlanningMode;
   readonly initialVehicleType?: VehicleFuelType;
   readonly initialRequestState?: PlanRequestState;
@@ -328,35 +342,81 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   );
 });
 
-interface ResultsSlotBoundaryProps {
-  readonly requestState: PlanRequestState;
+interface ResultsSlotBoundaryProps extends AppShellResultsSlotProps {
   readonly renderResults?: (props: AppShellResultsSlotProps) => ReactNode;
 }
 
 const ResultsSlotBoundary = memo(function ResultsSlotBoundary({
   requestState,
+  focusedItem,
+  onFocusItem,
+  onOpenWebcam,
   renderResults,
 }: ResultsSlotBoundaryProps) {
   if (renderResults) {
-    return <>{renderResults({ requestState })}</>;
+    return <>{renderResults({ requestState, focusedItem, onFocusItem, onOpenWebcam })}</>;
+  }
+  if (requestState.status === "ready") {
+    return (
+      <TripResultsPanel
+        plan={requestState.plan}
+        focusedItem={focusedItem}
+        onFocusItem={onFocusItem}
+        onOpenWebcam={onOpenWebcam}
+      />
+    );
   }
   return <FallbackResultsSurface requestState={requestState} />;
 });
 
-interface MapSlotBoundaryProps {
-  readonly requestState: PlanRequestState;
+interface MapSlotBoundaryProps extends AppShellMapSlotProps {
   readonly renderMap?: (props: AppShellMapSlotProps) => ReactNode;
 }
 
 const MapSlotBoundary = memo(function MapSlotBoundary({
   requestState,
+  focusedItem,
+  onFocusItem,
+  onOpenWebcam,
   renderMap,
 }: MapSlotBoundaryProps) {
   if (renderMap) {
-    return <>{renderMap({ requestState })}</>;
+    return <>{renderMap({ requestState, focusedItem, onFocusItem, onOpenWebcam })}</>;
   }
-  return <FallbackMapSurface requestState={requestState} />;
+  return (
+    <FallbackMapSurface
+      requestState={requestState}
+      focusedItem={focusedItem}
+      onFocusItem={onFocusItem}
+      onOpenWebcam={onOpenWebcam}
+    />
+  );
 });
+
+interface WebcamModalSlotBoundaryProps extends AppShellWebcamSlotProps {
+  readonly renderWebcamModal?: (props: AppShellWebcamSlotProps) => ReactNode;
+}
+
+const WebcamModalSlotBoundary = memo(function WebcamModalSlotBoundary({
+  webcam,
+  onClose,
+  renderWebcamModal,
+}: WebcamModalSlotBoundaryProps) {
+  if (renderWebcamModal) {
+    return <>{renderWebcamModal({ webcam, onClose })}</>;
+  }
+  return null;
+});
+
+interface ScopedFocusState {
+  readonly plan: TripPlanResponse;
+  readonly item: MapFocusTarget;
+}
+
+interface ScopedWebcamState {
+  readonly plan: TripPlanResponse;
+  readonly webcam: AutobahnItem;
+}
 
 export function AppShell({
   renderTripPanel,
@@ -364,6 +424,7 @@ export function AppShell({
   renderSavedTripsBar,
   renderResults,
   renderMap,
+  renderWebcamModal,
   initialMode = "trip",
   initialVehicleType = "e10",
   initialRequestState,
@@ -376,6 +437,48 @@ export function AppShell({
     initialState: initialRequestState,
     defaultErrorMessage: t("tripForm.errors.generic"),
   });
+
+  const currentPlan = requestState.status === "ready" ? requestState.plan : null;
+  const currentPlanRef = useRef<TripPlanResponse | null>(currentPlan);
+  currentPlanRef.current = currentPlan;
+
+  const [scopedFocus, setScopedFocus] = useState<ScopedFocusState | null>(null);
+  const [scopedWebcam, setScopedWebcam] = useState<ScopedWebcamState | null>(null);
+
+  const focusedItem =
+    currentPlan !== null && scopedFocus?.plan === currentPlan ? scopedFocus.item : null;
+  const activeWebcam =
+    currentPlan !== null && scopedWebcam?.plan === currentPlan ? scopedWebcam.webcam : null;
+
+  useEffect(() => {
+    setScopedFocus((current) =>
+      current !== null && current.plan === currentPlan ? current : null,
+    );
+    setScopedWebcam((current) =>
+      current !== null && current.plan === currentPlan ? current : null,
+    );
+  }, [currentPlan]);
+
+  const handleFocusItem = useCallback((target: MapFocusTarget | null) => {
+    const activePlan = currentPlanRef.current;
+    if (target === null || activePlan === null) {
+      setScopedFocus((current) => (current === null ? current : null));
+      return;
+    }
+    setScopedFocus({ plan: activePlan, item: target });
+  }, []);
+
+  const handleOpenWebcam = useCallback((webcam: AutobahnItem) => {
+    const activePlan = currentPlanRef.current;
+    if (activePlan === null) {
+      return;
+    }
+    setScopedWebcam({ plan: activePlan, webcam });
+  }, []);
+
+  const handleCloseWebcam = useCallback(() => {
+    setScopedWebcam((current) => (current === null ? current : null));
+  }, []);
 
   const isSheetExpanded = mobileView === "list";
 
@@ -436,7 +539,13 @@ export function AppShell({
               renderSavedTripsBar={renderSavedTripsBar}
             />
 
-            <ResultsSlotBoundary requestState={requestState} renderResults={renderResults} />
+            <ResultsSlotBoundary
+              requestState={requestState}
+              focusedItem={focusedItem}
+              onFocusItem={handleFocusItem}
+              onOpenWebcam={handleOpenWebcam}
+              renderResults={renderResults}
+            />
           </div>
         </aside>
 
@@ -444,9 +553,21 @@ export function AppShell({
           aria-label={t("app.mapRegionLabel")}
           className="absolute inset-0 z-0 flex min-h-0 min-w-0 flex-1 bg-surface-subtle lg:static lg:z-auto lg:h-full"
         >
-          <MapSlotBoundary requestState={requestState} renderMap={renderMap} />
+          <MapSlotBoundary
+            requestState={requestState}
+            focusedItem={focusedItem}
+            onFocusItem={handleFocusItem}
+            onOpenWebcam={handleOpenWebcam}
+            renderMap={renderMap}
+          />
         </section>
       </main>
+
+      <WebcamModalSlotBoundary
+        webcam={activeWebcam}
+        onClose={handleCloseWebcam}
+        renderWebcamModal={renderWebcamModal}
+      />
     </div>
   );
 }
