@@ -393,9 +393,11 @@ export const HolidayCard = memo(function HolidayCard({
 export function WeatherSegmentDetails({
   segment,
   headingAs = "span",
+  headerLayout = "between",
 }: {
   readonly segment: WeatherSegment;
   readonly headingAs?: "span" | "h3";
+  readonly headerLayout?: "between" | "start";
 }) {
   const { locale, format, t } = useI18n();
   const formattedEta = format.etaTime(segment.etaIso);
@@ -407,7 +409,7 @@ export function WeatherSegmentDetails({
     <>
       <div
         className={`flex min-w-0 flex-wrap items-center gap-2 ${
-          headingAs === "span" ? "justify-between" : ""
+          headerLayout === "between" ? "justify-between" : ""
         }`}
       >
         <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">

@@ -191,11 +191,18 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
           <div className="min-w-0 flex-1">
             {selection.kind === "fuel_stop" ? (
               <>
-                <FuelStopDetails
-                  stop={selection.stop}
-                  routeMode={selection.routeMode}
-                  isDemoPrices={selection.isDemoPrices}
-                />
+                <FuelStopDetails stop={selection.stop} routeMode={selection.routeMode} />
+                {selection.isDemoPrices ? (
+                  <div
+                    data-popup-demo-prices="true"
+                    className="mt-2.5 flex flex-wrap items-center gap-2 rounded-input border border-surface-pressed bg-surface-subtle px-2.5 py-1.5"
+                  >
+                    <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2 py-0.5 text-[11px] font-medium text-ink">
+                      {t("demoPrices.badge")}
+                    </span>
+                    <span className="text-xs text-ink-body">{t("demoPrices.title")}</span>
+                  </div>
+                ) : null}
                 <StopNavigationLinks
                   stopName={selection.stop.name}
                   point={selection.stop.point}
@@ -212,7 +219,11 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
                 />
               </>
             ) : selection.kind === "weather_segment" ? (
-              <WeatherSegmentDetails segment={selection.segment} headingAs="h3" />
+              <WeatherSegmentDetails
+                segment={selection.segment}
+                headingAs="h3"
+                headerLayout="start"
+              />
             ) : (
               <RoadEventDetails item={selection.item} categoryKind={selection.kind} />
             )}

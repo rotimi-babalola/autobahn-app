@@ -55,7 +55,7 @@ export const ROUTE_STYLE = {
   endpointFillColor: "#000000",
   endpointHaloColor: "#ffffff",
   focusedMarkerRadius: 17,
-  focusedMarkerFillColor: "rgba(39, 110, 241, 0.16)",
+  focusedMarkerFillColor: "transparent",
   focusedMarkerStrokeColor: "#276ef1",
   focusedMarkerStrokeWidth: 3,
 } as const;

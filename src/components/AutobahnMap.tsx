@@ -178,6 +178,7 @@ export const AutobahnMap = memo(function AutobahnMap({
     [activePlan, canonicalFocusTarget, preparedPlan.routePolyline],
   );
 
+  const latestActivePlanRef = useRef<TripPlanResponse | null>(activePlan);
   const latestSyncedPlanRef = useRef<PreparedMapPlan | null>(syncedPlan);
   const latestVisibilityRef = useRef<MapLayerVisibility>(layerVisibility);
   const latestFocusedItemRef = useRef<MapFocusTarget | null>(focusedItem);
@@ -188,6 +189,10 @@ export const AutobahnMap = memo(function AutobahnMap({
   useEffect(() => {
     onFocusItemRef.current = onFocusItem;
   }, [onFocusItem]);
+
+  useEffect(() => {
+    latestActivePlanRef.current = activePlan;
+  }, [activePlan]);
 
   useEffect(() => {
     latestFocusedItemRef.current = focusedItem;
@@ -213,10 +218,19 @@ export const AutobahnMap = memo(function AutobahnMap({
       signal: controller.signal,
       onFatalError: enterFallback,
       onMarkerSelect: (target) => {
-        onFocusItemRef.current(target);
+        const resolved = resolveMapSelection(latestActivePlanRef.current, target);
+        onFocusItemRef.current(
+          resolved === null
+            ? null
+            : {
+                kind: resolved.kind,
+                id: resolved.id,
+                point: resolved.point,
+              },
+        );
       },
       onEmptyMapClick: () => {
-        if (latestFocusedItemRef.current !== null || latestFocusPayloadRef.current.target !== null) {
+        if (latestFocusedItemRef.current !== null) {
           onFocusItemRef.current(null);
         }
       },

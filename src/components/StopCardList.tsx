@@ -175,11 +175,9 @@ export function StopNavigationLinks({
 export function FuelStopDetails({
   stop,
   routeMode,
-  isDemoPrices = false,
 }: {
   readonly stop: FuelStop;
   readonly routeMode: RouteContext["mode"];
-  readonly isDemoPrices?: boolean;
 }) {
   const { format, t } = useI18n();
   const distinctBrand = getDistinctBrand(stop.name, stop.brand);
@@ -240,18 +238,6 @@ export function FuelStopDetails({
           </span>
         }
       />
-
-      {isDemoPrices ? (
-        <div
-          data-popup-demo-prices="true"
-          className="mt-2.5 flex flex-wrap items-center gap-2 rounded-input border border-surface-pressed bg-surface-subtle px-2.5 py-1.5"
-        >
-          <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2 py-0.5 text-[11px] font-medium text-ink">
-            {t("demoPrices.badge")}
-          </span>
-          <span className="text-xs text-ink-body">{t("demoPrices.title")}</span>
-        </div>
-      ) : null}
     </>
   );
 }

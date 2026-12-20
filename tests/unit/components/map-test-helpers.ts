@@ -1,8 +1,14 @@
-import { act } from "react";
+import { act, createElement } from "react";
 import { vi } from "vitest";
+import { AppShell } from "@/components/AppShell";
+import type { MapFocusKind } from "@/components/app-shell-types";
 import type { TripPlanResponse } from "@/types/trip-plan";
-import { createMockMapInstance, type MapLibreMockState } from "./maplibre-mock";
-import { createSampleTripResponse } from "./test-helpers";
+import {
+  createMockMapInstance,
+  type MapLibreMockState,
+  type MockMapInstance,
+} from "./maplibre-mock";
+import { createSampleTripResponse, type ComponentTestHarness } from "./test-helpers";
 
 export function createMapLibreModuleMock(getState: () => MapLibreMockState) {
   return {
@@ -41,6 +47,65 @@ export function stubMatchMedia(matcher: (query: string) => boolean): void {
       removeEventListener: vi.fn(),
     })),
   );
+}
+
+export function stubResizeObserver(): void {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+}
+
+export function createMockMarkerFeature(
+  layerId: string,
+  kind: MapFocusKind,
+  id: string,
+  coordinates: [number, number],
+) {
+  return {
+    type: "Feature" as const,
+    layer: { id: layerId },
+    geometry: { type: "Point" as const, coordinates },
+    properties: { kind, id },
+  };
+}
+
+export async function mountReadyAppShell(
+  harness: ComponentTestHarness,
+  mockState: MapLibreMockState,
+  plan: TripPlanResponse,
+  options: { readonly emitStyleLoad?: boolean } = {},
+): Promise<MockMapInstance> {
+  harness.render(createElement(AppShell, { initialRequestState: { status: "ready", plan } }));
+  await flushAsyncImports();
+
+  const map = mockState.instances[0]!;
+  if (options.emitStyleLoad !== false) {
+    act(() => {
+      map.emit("style.load");
+    });
+  }
+  return map;
+}
+
+export function clickMapMarker(
+  map: MockMapInstance,
+  layerId: string,
+  kind: MapFocusKind,
+  id: string,
+  coordinates: [number, number],
+  point: { readonly x: number; readonly y: number } = { x: 100, y: 100 },
+): void {
+  map.queryRenderedFeatures.mockReturnValueOnce([
+    createMockMarkerFeature(layerId, kind, id, coordinates),
+  ]);
+  act(() => {
+    map.emit("click", { point });
+  });
 }
 
 export function createRichTripPlan(
