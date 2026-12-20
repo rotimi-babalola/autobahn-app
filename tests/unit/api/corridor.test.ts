@@ -35,7 +35,7 @@ describe("GET /api/corridor/[roadId]", () => {
   });
 
   it("returns 200 unified TripPlanResponse for /api/corridor/A3, /api/corridor/a3, and spaced roadId with omitted query params", async () => {
-    const fixedNow = new Date("2026-11-15T18:30:00.000Z");
+    const fixedNow = new Date("2026-11-15T22:00:00.000Z");
     vi.useFakeTimers();
     vi.setSystemTime(fixedNow);
 
@@ -56,16 +56,15 @@ describe("GET /api/corridor/[roadId]", () => {
       expect(response.headers.get("content-type")).toContain("application/json");
 
       const body = (await response.json()) as TripPlanResponse;
-      expect(body.route).toEqual({
-        mode: "corridor",
-        departureIso: fixedNow.toISOString(),
-        distanceKm: 0,
-        durationMinutes: 0,
-        geometry: [],
-        autobahnIds: ["A3"],
-        waypoints: [],
-        statesCrossed: [],
-      });
+      expect(body.route.mode).toBe("corridor");
+      expect(body.route.departureIso).toBe(fixedNow.toISOString());
+      expect(body.route.autobahnIds).toEqual(["A3"]);
+      expect(body.route.distanceKm).toBeGreaterThan(700);
+      expect(body.route.durationMinutes).toBe(0);
+      expect(body.route.geometry.length).toBeGreaterThan(50);
+      expect(body.route.geometrySegments?.length).toBeGreaterThanOrEqual(1);
+      expect(body.route.waypoints.length).toBeGreaterThanOrEqual(2);
+      expect(body.route.statesCrossed).toEqual(["NW", "RP", "HE", "BY", "BW"]);
 
       // Unclipped corridor Autobahn items (includes far Köln closure, Passau roadwork & EV station)
       expect(body.autobahn.roadsQueried).toEqual(["A3"]);
@@ -84,40 +83,38 @@ describe("GET /api/corridor/[roadId]", () => {
       expect(body.autobahn.evStations).toHaveLength(4);
       expect(body.autobahn.degradedSources).toEqual([]);
 
-      // Autobahn-driven intelligence summary with zero weather/alerts/holidays
-      expect(body.intelligence).toEqual({
-        weatherAlongRoute: [],
-        alerts: [],
-        holidayAdvisories: [],
-        summary: {
-          overallRisk: "high",
-          reasons: ["closures_active", "warnings_active", "roadworks_active"],
-        },
-        degradedSources: [],
-      });
+      // Intelligence populated along the A3 corridor waypoints & crossed states
+      expect(body.intelligence.weatherAlongRoute.length).toBeGreaterThan(0);
+      expect(body.intelligence.summary.overallRisk).toBe("high");
+      expect(body.intelligence.summary.reasons).toEqual(
+        expect.arrayContaining(["closures_active", "warnings_active", "roadworks_active"]),
+      );
+      expect(body.intelligence.degradedSources).toEqual([]);
 
       // Default vehicleType is "ev" with EV stops populated and isDemoPrices: false
       expect(body.stops.vehicleType).toBe("ev");
       expect(body.stops.isDemoPrices).toBe(false);
       expect(body.stops.fuelStops).toEqual([]);
       expect(body.stops.evStops).toHaveLength(4);
-      expect(body.stops.evStops.map((stop) => stop.id)).toEqual([
-        "ev-a3-passau-far",
-        "ev-a3-wuerzburg-hpc",
-        "ev-a3-weiskirchen-comma",
-        "ev-a3-no-power",
-      ]);
+      expect(new Set(body.stops.evStops.map((stop) => stop.id))).toEqual(
+        new Set([
+          "ev-a3-passau-far",
+          "ev-a3-wuerzburg-hpc",
+          "ev-a3-weiskirchen-comma",
+          "ev-a3-no-power",
+        ]),
+      );
       expect(body.stops.degradedSources).toEqual([]);
       expect(body.degradedSources).toEqual([]);
 
-      // Only the 5 Autobahn services for A3 are fetched; zero weather/alerts/holiday/Tankerkoenig fetches
+      // EV mode never calls Tankerkönig
       const calledUrls = fetchMock.mock.calls.map(([input]) => getRequestUrl(input));
-      expect(calledUrls).toHaveLength(5);
       expect(
-        calledUrls.every((called) =>
+        calledUrls.filter((called) =>
           called.startsWith("https://verkehr.autobahn.de/o/autobahn/A3/services/"),
         ),
-      ).toBe(true);
+      ).toHaveLength(5);
+      expect(calledUrls.some((called) => called.includes("tankerkoenig.de"))).toBe(false);
     }
   });
 
@@ -225,14 +222,40 @@ describe("GET /api/corridor/[roadId]", () => {
   });
 
   it("normalizes three-digit Autobahn IDs like A100 and evaluates clear conditions when no events are active", async () => {
-    const emptyA100Fetch = vi.fn<typeof fetch>(async (input) => {
-      const url = getRequestUrl(input);
+    const fixedNow = new Date("2026-11-15T22:00:00.000Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
+
+    const emptyA100Fetch = createFullTripFetchMock((url) => {
       const serviceMatch =
         /^https:\/\/verkehr\.autobahn\.de\/o\/autobahn\/A100\/services\/(.+)$/.exec(url);
       if (serviceMatch) {
-        return jsonResponse({ [serviceMatch[1]]: [] });
+        return Promise.resolve(jsonResponse({ [serviceMatch[1]]: [] }));
       }
-      return new Response("Not Found", { status: 404 });
+      if (url.startsWith("https://api.brightsky.dev/weather")) {
+        return Promise.resolve(
+          jsonResponse({
+            weather: [
+              {
+                timestamp: "2026-11-15T22:00:00+00:00",
+                temperature: 14,
+                precipitation: 0,
+                wind_speed: 10,
+                visibility: 10_000,
+                condition: "dry",
+                icon: "clear-night",
+              },
+            ],
+          }),
+        );
+      }
+      if (url.startsWith("https://api.brightsky.dev/alerts")) {
+        return Promise.resolve(jsonResponse({ alerts: [] }));
+      }
+      if (url.startsWith("https://warnung.bund.de/")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      return undefined;
     });
     vi.stubGlobal("fetch", emptyA100Fetch);
 
@@ -245,6 +268,8 @@ describe("GET /api/corridor/[roadId]", () => {
     const body = (await response.json()) as TripPlanResponse;
     expect(body.route.mode).toBe("corridor");
     expect(body.route.autobahnIds).toEqual(["A100"]);
+    expect(body.route.geometry.length).toBeGreaterThan(2);
+    expect(body.route.statesCrossed).toEqual(["BE"]);
     expect(body.autobahn.roadsQueried).toEqual(["A100"]);
     expect(body.intelligence.summary).toEqual({
       overallRisk: "low",
@@ -258,7 +283,6 @@ describe("GET /api/corridor/[roadId]", () => {
       degradedSources: [],
     });
     expect(body.degradedSources).toEqual([]);
-    expect(emptyA100Fetch).toHaveBeenCalledTimes(5);
   });
 
   it("evaluates the default UTC departureIso per request when omitted", async () => {
@@ -283,7 +307,7 @@ describe("GET /api/corridor/[roadId]", () => {
     expect(secondBody.route.departureIso).toBe("2026-11-15T19:15:00.000Z");
   });
 
-  it("accepts explicit departureIso and combustion/EV vehicleType without failing on empty corridor geometry or leaking TANKERKOENIG_API_KEY", async () => {
+  it("accepts explicit departureIso and combustion/EV vehicleType, populating corridor fuel stops without leaking TANKERKOENIG_API_KEY", async () => {
     const canaryKey = "tk-corridor-canary-77665544-do-not-leak";
     vi.stubEnv("TANKERKOENIG_API_KEY", canaryKey);
 
@@ -309,19 +333,16 @@ describe("GET /api/corridor/[roadId]", () => {
       const body = JSON.parse(rawText) as TripPlanResponse;
       expect(body.route.mode).toBe("corridor");
       expect(body.route.departureIso).toBe("2026-11-15T22:00:00.000Z");
-      expect(body.route.geometry).toEqual([]);
-      expect(body.stops).toEqual({
-        vehicleType,
-        isDemoPrices: false,
-        fuelStops: [],
-        evStops: [],
-        degradedSources: [],
-      });
+      expect(body.route.geometry.length).toBeGreaterThan(50);
+      expect(body.stops.vehicleType).toBe(vehicleType);
+      expect(body.stops.isDemoPrices).toBe(false);
+      expect(body.stops.fuelStops.length).toBeGreaterThan(0);
+      expect(body.stops.evStops).toEqual([]);
+      expect(body.stops.degradedSources).toEqual([]);
       expect(body.degradedSources).toEqual([]);
 
       const calledUrls = fetchMock.mock.calls.map(([input]) => getRequestUrl(input));
-      expect(calledUrls).toHaveLength(5);
-      expect(calledUrls.some((url) => url.includes("tankerkoenig.de"))).toBe(false);
+      expect(calledUrls.some((url) => url.includes("tankerkoenig.de"))).toBe(true);
     }
 
     clearHttpCache();
@@ -357,12 +378,35 @@ describe("GET /api/corridor/[roadId]", () => {
         if (url === "https://verkehr.autobahn.de/o/autobahn/A3/services/parking_lorry") {
           return Promise.reject(new TypeError("network down"));
         }
+        if (url.startsWith("https://api.brightsky.dev/weather")) {
+          return Promise.resolve(
+            jsonResponse({
+              weather: [
+                {
+                  timestamp: "2026-11-15T22:00:00+00:00",
+                  temperature: 14,
+                  precipitation: 0,
+                  wind_speed: 10,
+                  visibility: 10_000,
+                  condition: "dry",
+                  icon: "clear-night",
+                },
+              ],
+            }),
+          );
+        }
+        if (url.startsWith("https://api.brightsky.dev/alerts")) {
+          return Promise.resolve(jsonResponse({ alerts: [] }));
+        }
+        if (url.startsWith("https://warnung.bund.de/")) {
+          return Promise.resolve(jsonResponse([]));
+        }
         return undefined;
       }),
     );
 
     const response = await getCorridor(
-      new Request("http://localhost/api/corridor/A3"),
+      new Request("http://localhost/api/corridor/A3?departureIso=2026-11-15T22:00:00Z"),
       createCorridorContext("A3"),
     );
     expect(response.status).toBe(200);
@@ -388,6 +432,7 @@ describe("GET /api/corridor/[roadId]", () => {
 
   it("degrades gracefully on an 8-second Autobahn sub-service timeout with zero leaked timers", async () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-15T22:00:00.000Z"));
     const hanging = createHangingFetch();
     vi.stubGlobal(
       "fetch",
@@ -400,7 +445,7 @@ describe("GET /api/corridor/[roadId]", () => {
     );
 
     const responsePromise = getCorridor(
-      new Request("http://localhost/api/corridor/A3"),
+      new Request("http://localhost/api/corridor/A3?departureIso=2026-11-15T22:00:00Z"),
       createCorridorContext("A3"),
     );
 

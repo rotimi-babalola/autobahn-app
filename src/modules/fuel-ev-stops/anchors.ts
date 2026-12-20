@@ -66,10 +66,6 @@ export function selectFuelSearchAnchors(
   route: RouteContext,
   preparedRoute?: PreparedPolyline,
 ): FuelSearchAnchor[] {
-  if (route.mode === "corridor") {
-    return [];
-  }
-
   const projectionPolyline = preparedRoute ?? preparePolyline(resolveRoutePolylinePoints(route));
   if (projectionPolyline.pointAtFraction(0) === undefined) {
     return [];

@@ -189,6 +189,7 @@ export function createFullTripFetchMock(
       if (land === "HE") {
         return jsonResponse(feiertageHe2026Fixture);
       }
+      return jsonResponse({});
     }
     if (parsed.origin === "https://www.mehr-schulferien.de") {
       if (parsed.pathname === "/api/v2.1/federal-states/bayern/periods") {
@@ -197,6 +198,7 @@ export function createFullTripFetchMock(
       if (parsed.pathname === "/api/v2.1/federal-states/hessen/periods") {
         return jsonResponse(schulferienHe2026Fixture);
       }
+      return jsonResponse({ data: [] });
     }
 
     if (url.startsWith("https://creativecommons.tankerkoenig.de/json/list.php")) {

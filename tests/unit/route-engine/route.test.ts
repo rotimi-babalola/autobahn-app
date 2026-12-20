@@ -131,8 +131,8 @@ describe("route-engine public barrel contract", () => {
     const corridor: RouteContext = await buildCorridorRoute("A9", "2026-06-01T08:00:00.000Z");
     const states: BundeslandCode[] = corridor.statesCrossed;
     const waypoints: RouteWaypoint[] = corridor.waypoints;
-    expect(states).toEqual([]);
-    expect(waypoints).toEqual([]);
+    expect(states).toEqual(["BB", "ST", "SN", "TH", "BY"]);
+    expect(waypoints.length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -141,38 +141,48 @@ describe("buildCorridorRoute", () => {
     vi.unstubAllGlobals();
   });
 
-  it("builds a zero-network corridor RouteContext with normalized Autobahn ID, UTC departureIso, and empty geometry", async () => {
+  it("builds a zero-network corridor RouteContext with bundled Autobahn geometry, waypoints, and statesCrossed, degrading cleanly for unmapped road IDs", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
 
     const routeA3 = await buildCorridorRoute("A3", "2026-06-01T08:00:00.000Z");
     const routeA7 = await buildCorridorRoute("  a 7  ", "2026-06-01T10:30:00+02:00");
     const routeA100 = await buildCorridorRoute("A100", "2026-06-01T08:00:00Z");
+    const routeUnmapped = await buildCorridorRoute("A999", "2026-06-01T08:00:00Z");
 
-    expect(routeA3).toEqual({
+    expect(routeA3.mode).toBe("corridor");
+    expect(routeA3.departureIso).toBe("2026-06-01T08:00:00.000Z");
+    expect(routeA3.autobahnIds).toEqual(["A3"]);
+    expect(routeA3.distanceKm).toBeGreaterThan(700);
+    expect(routeA3.durationMinutes).toBe(0);
+    expect(routeA3.geometry.length).toBeGreaterThan(50);
+    expect(routeA3.geometrySegments?.length).toBeGreaterThanOrEqual(1);
+    expect(routeA3.waypoints).toHaveLength(12);
+    expect(routeA3.statesCrossed).toEqual(["NW", "RP", "HE", "BY", "BW"]);
+
+    expect(routeA7.mode).toBe("corridor");
+    expect(routeA7.departureIso).toBe("2026-06-01T08:30:00.000Z");
+    expect(routeA7.autobahnIds).toEqual(["A7"]);
+    expect(routeA7.distanceKm).toBeGreaterThan(900);
+    expect(routeA7.geometry.length).toBeGreaterThan(50);
+    expect(routeA7.waypoints).toHaveLength(12);
+    expect(routeA7.statesCrossed).toEqual(["SH", "HH", "NI", "HE", "BY", "BW"]);
+
+    expect(routeA100.autobahnIds).toEqual(["A100"]);
+    expect(routeA100.geometry.length).toBeGreaterThan(2);
+    expect(routeA100.statesCrossed).toEqual(["BE"]);
+
+    expect(routeUnmapped).toEqual({
       mode: "corridor",
       departureIso: "2026-06-01T08:00:00.000Z",
       distanceKm: 0,
       durationMinutes: 0,
       geometry: [],
-      autobahnIds: ["A3"],
+      autobahnIds: ["A999"],
       waypoints: [],
       statesCrossed: [],
     });
 
-    expect(routeA7).toEqual({
-      mode: "corridor",
-      departureIso: "2026-06-01T08:30:00.000Z",
-      distanceKm: 0,
-      durationMinutes: 0,
-      geometry: [],
-      autobahnIds: ["A7"],
-      waypoints: [],
-      statesCrossed: [],
-    });
-
-    expect(routeA100.autobahnIds).toEqual(["A100"]);
-    expect(routeA100.geometry).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -443,78 +453,139 @@ describe("buildTripRoute", () => {
     expect(routeWithoutSteps.waypoints[2]?.etaIso).toBe("2026-06-01T09:00:00.000Z");
   });
 
-  it("tolerates partial, total, and timed-out waypoint Bundesland reverse-geocoding failures without failing the route", async () => {
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+  it("resolves statesCrossed offline for German trips (including Berlin -> Munich) even when Photon /reverse is completely unreachable, and tolerates border fallback timeouts", async () => {
+    // 1. Berlin -> Munich succeeds with all crossed states even when Photon refuses connections
+    const berlinMunichFixture = {
+      code: "Ok",
+      routes: [
+        {
+          distance: 585_000,
+          duration: 21_060,
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [13.405, 52.52],
+              [12.95, 52.23],
+              [12.24, 51.83],
+              [12.19, 51.42],
+              [11.86, 50.89],
+              [11.65, 50.1],
+              [11.2, 49.45],
+              [11.5754, 48.1371],
+            ],
+          },
+          legs: [
+            {
+              steps: [
+                { distance: 15_000, duration: 900, ref: "A 100" },
+                { distance: 25_000, duration: 1_200, ref: "A 115" },
+                { distance: 20_000, duration: 900, ref: "A 10" },
+                { distance: 525_000, duration: 18_060, ref: "A 9" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const outageFetch = vi.fn<typeof fetch>(async (input) => {
       const url = getRequestUrl(input);
       if (url.pathname.startsWith("/route/v1/driving/")) {
-        return jsonResponse(munichHamburgFixture);
+        return jsonResponse(berlinMunichFixture);
       }
-      if (url.origin === "https://photon.komoot.io" && url.pathname === "/reverse") {
-        const lat = Number(url.searchParams.get("lat"));
-        if (lat < 49.0) {
-          return jsonResponse(reverseBayernFixture);
-        }
-        if (lat < 51.4) {
-          return new Response("Upstream error", { status: 502 });
-        }
-        if (lat < 52.5) {
-          return jsonResponse(reverseForeignAustriaFixture);
-        }
-        return resolveMunichHamburgReverseFixture(url);
-      }
-      throw new Error(`Unexpected fetch URL: ${url.toString()}`);
+      throw new TypeError("connect ECONNREFUSED photon.komoot.io:443");
     });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", outageFetch);
 
-    const partialStatesRoute = await buildTripRoute(
+    const berlinMunichRoute = await buildTripRoute(
+      { lat: 52.52, lon: 13.405 },
       munichOrigin,
-      hamburgDestination,
       "2026-06-01T08:00:00.000Z",
     );
-    expect(partialStatesRoute.geometry.length).toBeGreaterThanOrEqual(2);
-    expect(partialStatesRoute.autobahnIds).toEqual(["A9", "A3", "A7", "A255"]);
-    expect(partialStatesRoute.waypoints).toHaveLength(12);
-    expect(partialStatesRoute.statesCrossed).toEqual(["BY", "NI", "HH"]);
-    expect(partialStatesRoute.waypoints.some((wp) => wp.state === undefined)).toBe(true);
+    expect(berlinMunichRoute.autobahnIds).toEqual(["A100", "A115", "A10", "A9"]);
+    expect(berlinMunichRoute.statesCrossed).toEqual(["BE", "BB", "ST", "TH", "BY"]);
+    expect(berlinMunichRoute.waypoints.every((wp) => wp.state !== undefined)).toBe(true);
+    expect(outageFetch).toHaveBeenCalledTimes(1);
 
+    // 2. Border-edge fallback timeouts degrade cleanly within budget without leaking timers
     clearHttpCache();
     vi.useFakeTimers();
+    const borderRouteFixture = {
+      code: "Ok",
+      routes: [
+        {
+          distance: 50_000,
+          duration: 1_800,
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [13.055, 47.8095],
+              [7.7521, 48.5734],
+            ],
+          },
+          legs: [],
+        },
+      ],
+    };
     const hangingFetch = createHangingFetch();
-    let reverseAttempts = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>((input, init) => {
         const url = getRequestUrl(input);
         if (url.pathname.startsWith("/route/v1/driving/")) {
-          return Promise.resolve(jsonResponse(munichHamburgFixture));
+          return Promise.resolve(jsonResponse(borderRouteFixture));
         }
-        reverseAttempts += 1;
         return hangingFetch(input, init);
       }),
     );
 
     const pendingTimeoutRoute = buildTripRoute(
-      munichOrigin,
-      hamburgDestination,
+      { lat: 47.8095, lon: 13.055 },
+      { lat: 48.5734, lon: 7.7521 },
       "2026-06-01T08:00:00.000Z",
     );
-    await vi.advanceTimersByTimeAsync(8_000);
+    await vi.advanceTimersByTimeAsync(2_500);
     const timedOutStatesRoute = await pendingTimeoutRoute;
 
-    // 12-waypoint route must degrade within a single 8s budget (not 3 × 8s = 24s)
     expect(vi.getTimerCount()).toBe(0);
-    expect(reverseAttempts).toBe(4);
-    expect(timedOutStatesRoute.distanceKm).toBe(756.4);
-    expect(timedOutStatesRoute.autobahnIds).toEqual(["A9", "A3", "A7", "A255"]);
     expect(timedOutStatesRoute.geometry.length).toBeGreaterThanOrEqual(2);
-    expect(timedOutStatesRoute.waypoints).toHaveLength(12);
+    expect(timedOutStatesRoute.waypoints).toHaveLength(2);
     expect(timedOutStatesRoute.waypoints.every((wp) => wp.state === undefined)).toBe(true);
     expect(timedOutStatesRoute.statesCrossed).toEqual([]);
   });
 
-  it("caps concurrent reverse-geocoding requests to 4 on 12-waypoint routes and handles 0 km degenerate trips", async () => {
+  it("caps concurrent fallback reverse-geocoding requests to 4 on border routes and handles 0 km degenerate trips", async () => {
     let activeReverse = 0;
     let peakReverse = 0;
+
+    // 10 points along the Austrian/Swiss/French border just outside simplified polygons
+    const borderCoords: Array<[number, number]> = [
+      [13.055, 47.8095],
+      [12.95, 47.75],
+      [12.85, 47.72],
+      [12.75, 47.68],
+      [12.65, 47.65],
+      [12.55, 47.62],
+      [12.45, 47.58],
+      [12.35, 47.55],
+      [12.25, 47.52],
+      [12.15, 47.48],
+    ];
+
+    const borderLongRouteFixture = {
+      code: "Ok",
+      routes: [
+        {
+          distance: 600_000,
+          duration: 21_600,
+          geometry: {
+            type: "LineString",
+            coordinates: borderCoords,
+          },
+          legs: [],
+        },
+      ],
+    };
 
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = getRequestUrl(input);
@@ -538,28 +609,25 @@ describe("buildTripRoute", () => {
             ],
           });
         }
-        return jsonResponse(munichHamburgFixture);
+        return jsonResponse(borderLongRouteFixture);
       }
       if (url.origin === "https://photon.komoot.io" && url.pathname === "/reverse") {
         activeReverse += 1;
         peakReverse = Math.max(peakReverse, activeReverse);
         await new Promise((resolve) => setTimeout(resolve, 10));
         activeReverse -= 1;
-        return resolveMunichHamburgReverseFixture(url);
-      }
-      if (url.origin === "https://openplzapi.org" && url.pathname === "/de/Localities") {
-        return jsonResponse(openPlz60311Fixture);
+        return jsonResponse(reverseForeignAustriaFixture);
       }
       throw new Error(`Unexpected fetch URL: ${url.toString()}`);
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const longRoute = await buildTripRoute(
-      munichOrigin,
-      hamburgDestination,
+    const longBorderRoute = await buildTripRoute(
+      { lat: 47.8095, lon: 13.055 },
+      { lat: 47.48, lon: 12.15 },
       "2026-06-01T08:00:00.000Z",
     );
-    expect(longRoute.waypoints).toHaveLength(12);
+    expect(longBorderRoute.waypoints).toHaveLength(12);
     expect(peakReverse).toBeLessThanOrEqual(4);
     expect(peakReverse).toBeGreaterThan(1);
 

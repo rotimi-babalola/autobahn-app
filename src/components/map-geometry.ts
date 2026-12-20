@@ -229,9 +229,50 @@ function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
   };
 }
 
+function buildCorridorRouteFeatures(
+  plan: TripPlanResponse,
+  bounds: BoundsAccumulator,
+): GeoJSON.FeatureCollection<GeoJSON.LineString> {
+  const rawSegments: ReadonlyArray<readonly GeoPoint[]> =
+    plan.route.geometrySegments && plan.route.geometrySegments.length > 0
+      ? plan.route.geometrySegments
+      : plan.route.geometry.length >= 2
+        ? [plan.route.geometry]
+        : [];
+
+  const features: Array<GeoJSON.Feature<GeoJSON.LineString>> = [];
+
+  for (const segment of rawSegments) {
+    const coordinates: LngLatTuple[] = [];
+    for (const point of segment) {
+      const tuple = bounds.addGeoPoint(point);
+      if (tuple) {
+        coordinates.push(tuple);
+      }
+    }
+
+    if (coordinates.length >= 2) {
+      features.push({
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "LineString",
+          coordinates,
+        },
+      });
+    }
+  }
+
+  return {
+    type: "FeatureCollection",
+    features,
+  };
+}
+
 function prepareCorridorPlan(plan: TripPlanResponse): PreparedMapPlan {
   const bounds = new BoundsAccumulator();
   const builtMarkers = buildMapMarkerCollections(plan);
+  const route = buildCorridorRouteFeatures(plan, bounds);
 
   for (const key of MAP_LAYER_KEYS) {
     for (const feature of builtMarkers.collections[key].features) {
@@ -240,7 +281,7 @@ function prepareCorridorPlan(plan: TripPlanResponse): PreparedMapPlan {
   }
 
   return {
-    route: createEmptyFeatureCollection<GeoJSON.LineString>(),
+    route,
     routePolyline: null,
     endpoints: createEmptyFeatureCollection<PointGeometry, RouteEndpointProperties>(),
     markers: builtMarkers.collections,
