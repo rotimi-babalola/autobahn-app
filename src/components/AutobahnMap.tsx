@@ -6,11 +6,8 @@ import type { MapLayerKey } from "@/lib/domain";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import type { AppShellSlotProps } from "./app-shell-types";
 import { createMapEngine, type AutobahnMapEngine, type MapFallbackReason } from "./map-engine";
-import {
-  buildMapMarkerCollections,
-  DEFAULT_MAP_LAYER_VISIBILITY,
-  type MapLayerVisibility,
-} from "./map-markers";
+import { prepareMapPlan, type PreparedMapPlan } from "./map-geometry";
+import { DEFAULT_MAP_LAYER_VISIBILITY, type MapLayerVisibility } from "./map-markers";
 import { MapLayerToggles } from "./MapLayerToggles";
 import type { PlanRequestState } from "./usePlanRequest";
 
@@ -116,7 +113,10 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     setLastResolvedPlan(activePlan);
   }
 
-  const latestSyncedPlanRef = useRef<TripPlanResponse | null>(activePlan);
+  const preparedPlan = useMemo(() => prepareMapPlan(activePlan), [activePlan]);
+  const syncedPlan = activePlan === null ? null : preparedPlan;
+
+  const latestSyncedPlanRef = useRef<PreparedMapPlan | null>(syncedPlan);
   const latestVisibilityRef = useRef<MapLayerVisibility>(layerVisibility);
   const [fallbackReason, setFallbackReason] = useState<MapFallbackReason | null>(null);
 
@@ -167,13 +167,9 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   }, []);
 
   useEffect(() => {
-    if (requestState.status === "loading") {
-      return;
-    }
-    const nextPlan = requestState.status === "ready" ? requestState.plan : null;
-    latestSyncedPlanRef.current = nextPlan;
-    engineRef.current?.syncPlan(nextPlan);
-  }, [requestState]);
+    latestSyncedPlanRef.current = syncedPlan;
+    engineRef.current?.syncPlan(syncedPlan);
+  }, [syncedPlan]);
 
   useEffect(() => {
     latestVisibilityRef.current = layerVisibility;
@@ -186,8 +182,6 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
       [layer]: !prev[layer],
     }));
   }, []);
-
-  const layerCounts = useMemo(() => buildMapMarkerCollections(activePlan).counts, [activePlan]);
 
   const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
@@ -209,7 +203,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
       <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-start gap-2 px-3 sm:top-4 sm:px-4">
         <MapLayerToggles
           visibility={layerVisibility}
-          counts={layerCounts}
+          counts={preparedPlan.layerCounts}
           onToggleLayer={handleToggleLayer}
         />
 

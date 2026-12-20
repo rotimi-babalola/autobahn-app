@@ -2,20 +2,23 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
+import { MAP_ICON_IDS } from "@/components/map-icons";
+import * as mapMarkers from "@/components/map-markers";
 import {
   getMapLayerMapLibreIds,
-  MAP_ICON_IDS,
   MAP_LAYER_IDS,
   MAP_LAYER_KEYS,
   MAP_LAYER_SOURCE_IDS,
 } from "@/components/map-markers";
 import type { TripPlanResponse } from "@/types/trip-plan";
-import { createMapLibreMockState, createMockMapInstance } from "./maplibre-mock";
+import { createMapLibreMockState } from "./maplibre-mock";
 import {
-  createComponentTestHarness,
-  createDeferred,
-  createSampleTripResponse,
-} from "./test-helpers";
+  createMapLibreModuleMock,
+  createRichTripPlan,
+  flushAsyncImports,
+  stubMatchMedia,
+} from "./map-test-helpers";
+import { createComponentTestHarness, createDeferred } from "./test-helpers";
 
 const maplibreMockState = vi.hoisted(() => ({
   state: null as ReturnType<typeof createMapLibreMockState> | null,
@@ -28,210 +31,20 @@ function getMapLibreMockState() {
   return maplibreMockState.state;
 }
 
-vi.mock("maplibre-gl", () => ({
-  Map: vi.fn((options: Record<string, unknown>) => {
-    const state = getMapLibreMockState();
-    if (state.shouldThrowOnCreate) {
-      throw state.createError;
-    }
-    return createMockMapInstance(options, state);
-  }),
-  NavigationControl: vi.fn((options?: Record<string, unknown>) => ({
-    kind: "NavigationControl",
-    options,
-  })),
-}));
+vi.mock("maplibre-gl", () => createMapLibreModuleMock(getMapLibreMockState));
 
-async function flushAsyncImports(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
-
-function createRichTripPlan(vehicleType: "e10" | "e5" | "diesel" | "ev" = "e10"): TripPlanResponse {
-  return createSampleTripResponse({
-    route: {
-      mode: "trip",
-      departureIso: "2026-11-15T14:30:00Z",
-      distanceKm: 412,
-      durationMinutes: 250,
-      origin: { label: "München", point: { lat: 48.1351, lon: 11.582 } },
-      destination: { label: "Frankfurt am Main", point: { lat: 50.1109, lon: 8.6821 } },
-      geometry: [
-        { lat: 48.1351, lon: 11.582 },
-        { lat: 49.4521, lon: 11.0767 },
-        { lat: 50.1109, lon: 8.6821 },
-      ],
-      autobahnIds: ["A9", "A3"],
-      waypoints: [],
-      statesCrossed: ["BY", "HE"],
-    },
-    autobahn: {
-      roadsQueried: ["A9", "A3"],
-      closures: [
-        {
-          id: "cl-1",
-          roadId: "A3",
-          kind: "closure",
-          title: "Closure near Frankfurt",
-          description: [],
-          point: { lat: 50.05, lon: 8.57 },
-          isBlocked: true,
-        },
-        {
-          id: "cl-bad",
-          roadId: "A3",
-          kind: "closure",
-          title: "Invalid coord closure",
-          description: [],
-          point: { lat: Number.NaN, lon: 8.5 },
-          isBlocked: true,
-        },
-      ],
-      warnings: [
-        {
-          id: "wa-1",
-          roadId: "A3",
-          kind: "warning",
-          title: "Congestion near Aschaffenburg",
-          description: [],
-          point: { lat: 49.97, lon: 9.15 },
-          isBlocked: false,
-        },
-        {
-          id: "wa-2",
-          roadId: "A9",
-          kind: "warning",
-          title: "Debris near Ingolstadt",
-          description: [],
-          point: { lat: 48.76, lon: 11.42 },
-          isBlocked: false,
-        },
-      ],
-      roadworks: [
-        {
-          id: "rw-1",
-          roadId: "A3",
-          kind: "roadwork",
-          title: "Bridge work Würzburg",
-          description: [],
-          point: { lat: 49.77, lon: 9.94 },
-          isBlocked: false,
-        },
-        {
-          id: "rw-2",
-          roadId: "A9",
-          kind: "roadwork",
-          title: "Resurfacing Nürnberg",
-          description: [],
-          point: { lat: 49.45, lon: 11.08 },
-          isBlocked: false,
-        },
-        {
-          id: "rw-3",
-          roadId: "A9",
-          kind: "roadwork",
-          title: "Lane shift Bayreuth",
-          description: [],
-          point: { lat: 49.94, lon: 11.58 },
-          isBlocked: false,
-        },
-      ],
-      parking: [],
-      evStations: [],
-      degradedSources: [],
-    },
-    stops: {
-      vehicleType,
-      isDemoPrices: false,
-      fuelStops: [
-        {
-          id: "fuel-1",
-          name: "Aral Autohof",
-          brand: "ARAL",
-          street: "Industriestr. 1",
-          place: "Geiselwind",
-          postCode: "96160",
-          point: { lat: 49.77, lon: 10.47 },
-          priceEur: 1.719,
-          fuelType: vehicleType === "ev" ? "e10" : vehicleType,
-          isOpen: true,
-          distanceFromRouteKm: 0.9,
-          routeProgressKm: 210,
-          savingsVsRouteAvgCents: 12,
-        },
-      ],
-      evStops: [
-        {
-          id: "ev-1",
-          roadId: "A3",
-          title: "Ionity Geiselwind",
-          description: ["350 kW HPC"],
-          point: { lat: 49.78, lon: 10.48 },
-          maxPowerKw: 350,
-          distanceFromRouteKm: 0.2,
-          routeProgressKm: 212,
-        },
-        {
-          id: "ev-2",
-          roadId: "A9",
-          title: "EnBW Nürnberg",
-          description: ["300 kW HPC"],
-          point: { lat: 49.46, lon: 11.09 },
-          maxPowerKw: 300,
-          distanceFromRouteKm: 0.3,
-          routeProgressKm: 150,
-        },
-      ],
-      degradedSources: [],
-    },
-    intelligence: {
-      weatherAlongRoute: [
-        {
-          waypointIndex: 0,
-          point: { lat: 48.1351, lon: 11.582 },
-          etaIso: "2026-11-15T14:30:00Z",
-          temperatureC: 6,
-          precipitationMm: 0,
-          windSpeedKmh: 15,
-          visibilityM: 10000,
-          condition: "cloudy",
-          icon: "cloudy",
-          hazards: [],
-        },
-        {
-          waypointIndex: 1,
-          point: { lat: 49.4521, lon: 11.0767 },
-          etaIso: "2026-11-15T16:00:00Z",
-          temperatureC: 3,
-          precipitationMm: 8.5,
-          windSpeedKmh: 55,
-          visibilityM: 1200,
-          condition: "rain",
-          icon: "rain",
-          hazards: ["heavy_rain"],
-        },
-        {
-          waypointIndex: 2,
-          point: { lat: 50.1109, lon: 8.6821 },
-          etaIso: "2026-11-15T18:30:00Z",
-          temperatureC: -1,
-          precipitationMm: 2.0,
-          windSpeedKmh: 40,
-          visibilityM: 900,
-          condition: "snow",
-          icon: "snow",
-          hazards: ["ice_risk"],
-        },
-      ],
-      alerts: [],
-      holidayAdvisories: [],
-      summary: { overallRisk: "high", reasons: ["closures_active", "weather_ice_risk"] },
-      degradedSources: [],
-    },
-  });
+function createMockClusterFeature(
+  layerId: string,
+  clusterId: number,
+  coordinates: [number, number],
+  pointCount = 3,
+) {
+  return {
+    type: "Feature" as const,
+    layer: { id: layerId },
+    geometry: { type: "Point" as const, coordinates },
+    properties: { cluster_id: clusterId, point_count: pointCount },
+  };
 }
 
 describe("Semantic clustered map markers and floating pill layer toggles via AppShell seam (#90)", () => {
@@ -254,8 +67,10 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     harness.teardown();
   });
 
-  it("registers all five semantic marker sources and layers with exact WCAG AA tokens, native clustering on 4 layers, and unclustered weather", async () => {
+  it("registers all five semantic marker sources and layers with exact WCAG AA tokens, native clustering on 4 layers, and unclustered weather in a single projection pass", async () => {
     const mockState = getMapLibreMockState();
+    const buildMarkersSpy = vi.spyOn(mapMarkers, "buildMapMarkerCollections");
+
     harness.render(
       <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
     );
@@ -265,6 +80,9 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     act(() => {
       map.emit("style.load");
     });
+
+    // PreparedMapPlan is computed once in AutobahnMap and shared with both toggles and map-engine
+    expect(buildMarkersSpy).toHaveBeenCalledTimes(1);
 
     // Verify all 8 semantic icon sprites registered
     for (const iconId of Object.values(MAP_ICON_IDS)) {
@@ -382,7 +200,7 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     ]);
   });
 
-  it("zooms smoothly to cluster expansion zoom when a cluster is clicked, updates hover cursor, and cleans up layer listeners on unmount", async () => {
+  it("zooms smoothly to cluster expansion zoom when a cluster is clicked, manages hover cursor, and cleans up map interaction listeners on unmount", async () => {
     const mockState = getMapLibreMockState();
     harness.render(
       <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
@@ -397,29 +215,41 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     const roadworksSource = map.sources.get(MAP_LAYER_SOURCE_IDS.roadworks)!;
     roadworksSource.getClusterExpansionZoom.mockResolvedValueOnce(12.5);
 
-    // Hover sets pointer cursor and resets on leave
+    const roadworksCluster = createMockClusterFeature(
+      MAP_LAYER_IDS.roadworks.clusters,
+      42,
+      [10.4, 49.6],
+      3,
+    );
+
+    // Hover over cluster sets pointer cursor; moving off clears it; mouseout also clears it
+    map.queryRenderedFeatures.mockReturnValueOnce([roadworksCluster]);
     act(() => {
-      map.emitLayerEvent("mouseenter", MAP_LAYER_IDS.roadworks.clusters);
+      map.emit("mousemove", { point: { x: 120, y: 80 } });
     });
     expect(map.canvas.style.cursor).toBe("pointer");
 
+    map.queryRenderedFeatures.mockReturnValueOnce([]);
     act(() => {
-      map.emitLayerEvent("mouseleave", MAP_LAYER_IDS.roadworks.clusters);
+      map.emit("mousemove", { point: { x: 10, y: 10 } });
+    });
+    expect(map.canvas.style.cursor).toBe("");
+
+    map.queryRenderedFeatures.mockReturnValueOnce([roadworksCluster]);
+    act(() => {
+      map.emit("mousemove", { point: { x: 120, y: 80 } });
+    });
+    expect(map.canvas.style.cursor).toBe("pointer");
+    act(() => {
+      map.emit("mouseout");
     });
     expect(map.canvas.style.cursor).toBe("");
 
     // Clicking a cluster resolves cluster expansion zoom and eases smoothly to cluster coordinates
     map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([roadworksCluster]);
     await act(async () => {
-      map.emitLayerEvent("click", MAP_LAYER_IDS.roadworks.clusters, {
-        features: [
-          {
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [10.4, 49.6] },
-            properties: { cluster_id: 42, point_count: 3 },
-          },
-        ],
-      });
+      map.emit("click", { point: { x: 120, y: 80 } });
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -436,43 +266,248 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     roadworksSource.getClusterExpansionZoom.mockRejectedValueOnce(new Error("Cluster vanished"));
     map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockClusterFeature(MAP_LAYER_IDS.roadworks.clusters, 99, [10.4, 49.6], 2),
+    ]);
     await act(async () => {
-      map.emitLayerEvent("click", MAP_LAYER_IDS.roadworks.clusters, {
-        features: [
-          {
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [10.4, 49.6] },
-            properties: { cluster_id: 99, point_count: 2 },
-          },
-        ],
-      });
+      map.emit("click", { point: { x: 120, y: 80 } });
       await Promise.resolve();
       await Promise.resolve();
     });
     expect(map.easeTo).not.toHaveBeenCalled();
     expect(consoleErrorSpy).not.toHaveBeenCalled();
 
-    // Unmount cleans up all cluster click/hover layer listeners
+    // Unmount cleans up all map-level cluster interaction listeners
     harness.unmount();
-    for (const clusteredKey of ["closures", "warnings", "roadworks", "stops"] as const) {
-      const clusterId = MAP_LAYER_IDS[clusteredKey].clusters;
-      expect(map.layerListeners.get(`click:${clusterId}`)?.size ?? 0).toBe(0);
-      expect(map.layerListeners.get(`mouseenter:${clusterId}`)?.size ?? 0).toBe(0);
-      expect(map.layerListeners.get(`mouseleave:${clusterId}`)?.size ?? 0).toBe(0);
-    }
+    expect(map.listeners.get("click")?.size ?? 0).toBe(0);
+    expect(map.listeners.get("mousemove")?.size ?? 0).toBe(0);
+    expect(map.listeners.get("mouseout")?.size ?? 0).toBe(0);
+  });
+
+  it("dispatches overlapping cluster clicks and hover strictly to the topmost visible cluster layer", async () => {
+    const mockState = getMapLibreMockState();
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
+    );
+    await flushAsyncImports();
+
+    const map = mockState.instances[0]!;
+    act(() => {
+      map.emit("style.load");
+    });
+
+    const closuresSource = map.sources.get(MAP_LAYER_SOURCE_IDS.closures)!;
+    const roadworksSource = map.sources.get(MAP_LAYER_SOURCE_IDS.roadworks)!;
+    closuresSource.getClusterExpansionZoom.mockResolvedValueOnce(11.5);
+    roadworksSource.getClusterExpansionZoom.mockResolvedValueOnce(12.25);
+
+    const roadworksCluster = createMockClusterFeature(
+      MAP_LAYER_IDS.roadworks.clusters,
+      10,
+      [9.9, 49.7],
+      3,
+    );
+    const closuresCluster = createMockClusterFeature(
+      MAP_LAYER_IDS.closures.clusters,
+      20,
+      [8.57, 50.05],
+      2,
+    );
+
+    // Moving from overlapping clusters onto another cluster keeps pointer cursor intact
+    map.queryRenderedFeatures.mockReturnValueOnce([roadworksCluster, closuresCluster]);
+    act(() => {
+      map.emit("mousemove", { point: { x: 200, y: 150 } });
+    });
+    expect(map.canvas.style.cursor).toBe("pointer");
+
+    map.queryRenderedFeatures.mockReturnValueOnce([roadworksCluster]);
+    act(() => {
+      map.emit("mousemove", { point: { x: 204, y: 150 } });
+    });
+    expect(map.canvas.style.cursor).toBe("pointer");
+
+    // Clicking where roadworks and closures overlap expands ONLY the topmost closures cluster
+    map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([roadworksCluster, closuresCluster]);
+    await act(async () => {
+      map.emit("click", { point: { x: 200, y: 150 } });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(closuresSource.getClusterExpansionZoom).toHaveBeenCalledTimes(1);
+    expect(closuresSource.getClusterExpansionZoom).toHaveBeenCalledWith(20);
+    expect(roadworksSource.getClusterExpansionZoom).not.toHaveBeenCalled();
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        center: [8.57, 50.05],
+        zoom: 11.5,
+      }),
+    );
+
+    // Hiding Closures removes it from queried layers so clicking the same spot expands Roadworks
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Hide Closures on map"]')
+        ?.click();
+    });
+
+    map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockImplementationOnce(
+      (_point: unknown, options?: { layers?: string[] }) => {
+        expect(options?.layers).not.toContain(MAP_LAYER_IDS.closures.clusters);
+        expect(options?.layers).toContain(MAP_LAYER_IDS.roadworks.clusters);
+        return [roadworksCluster];
+      },
+    );
+
+    await act(async () => {
+      map.emit("click", { point: { x: 200, y: 150 } });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(roadworksSource.getClusterExpansionZoom).toHaveBeenCalledWith(10);
+    expect(map.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        center: [9.9, 49.7],
+        zoom: 12.25,
+      }),
+    );
+  });
+
+  it("ignores stale in-flight cluster expansions superseded by a second click, a plan sync, or hiding the layer", async () => {
+    const mockState = getMapLibreMockState();
+    let planDeferred = createDeferred<TripPlanResponse>();
+
+    harness.render(
+      <AppShell
+        initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }}
+        renderTripPanel={(controller) => (
+          <button
+            type="button"
+            data-testid="reload-plan"
+            onClick={() => {
+              planDeferred = createDeferred<TripPlanResponse>();
+              void controller.runPlanRequest("trip", () => planDeferred.promise);
+            }}
+          >
+            Reload
+          </button>
+        )}
+      />,
+    );
+    await flushAsyncImports();
+
+    const map = mockState.instances[0]!;
+    act(() => {
+      map.emit("style.load");
+    });
+
+    const closuresSource = map.sources.get(MAP_LAYER_SOURCE_IDS.closures)!;
+    const roadworksSource = map.sources.get(MAP_LAYER_SOURCE_IDS.roadworks)!;
+
+    // 1. First cluster click superseded by a second cluster click before the first resolves
+    const firstZoom = createDeferred<number>();
+    const secondZoom = createDeferred<number>();
+    closuresSource.getClusterExpansionZoom.mockReturnValueOnce(firstZoom.promise);
+    roadworksSource.getClusterExpansionZoom.mockReturnValueOnce(secondZoom.promise);
+
+    map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockClusterFeature(MAP_LAYER_IDS.closures.clusters, 1, [8.57, 50.05]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 50, y: 50 } });
+    });
+
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockClusterFeature(MAP_LAYER_IDS.roadworks.clusters, 2, [9.94, 49.77]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 80, y: 80 } });
+    });
+
+    await act(async () => {
+      secondZoom.resolve(12);
+      await secondZoom.promise;
+    });
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [9.94, 49.77], zoom: 12 }),
+    );
+
+    // Late resolution of the superseded first click must not overwrite camera
+    map.easeTo.mockClear();
+    await act(async () => {
+      firstZoom.resolve(9.5);
+      await firstZoom.promise;
+    });
+    expect(map.easeTo).not.toHaveBeenCalled();
+
+    // 2. In-flight cluster expansion superseded by a new synced plan
+    const stalePlanZoom = createDeferred<number>();
+    closuresSource.getClusterExpansionZoom.mockReturnValueOnce(stalePlanZoom.promise);
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockClusterFeature(MAP_LAYER_IDS.closures.clusters, 3, [8.57, 50.05]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 60, y: 60 } });
+    });
+
+    act(() => {
+      harness.container.querySelector<HTMLButtonElement>('[data-testid="reload-plan"]')?.click();
+    });
+    await act(async () => {
+      planDeferred.resolve(createRichTripPlan("ev"));
+      await planDeferred.promise;
+    });
+
+    map.easeTo.mockClear();
+    await act(async () => {
+      stalePlanZoom.resolve(11);
+      await stalePlanZoom.promise;
+    });
+    expect(map.easeTo).not.toHaveBeenCalled();
+
+    // 3. In-flight cluster expansion cancelled when the user hides that layer (even if re-shown)
+    const hiddenLayerZoom = createDeferred<number>();
+    roadworksSource.getClusterExpansionZoom.mockReturnValueOnce(hiddenLayerZoom.promise);
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockClusterFeature(MAP_LAYER_IDS.roadworks.clusters, 4, [9.94, 49.77]),
+    ]);
+    act(() => {
+      map.emit("click", { point: { x: 90, y: 90 } });
+    });
+
+    const toggleRoadworks = () =>
+      harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Hide Roadworks on map"], button[aria-label="Show Roadworks on map"]',
+      );
+
+    act(() => {
+      toggleRoadworks()?.click(); // Hide
+    });
+    expect(toggleRoadworks()?.getAttribute("aria-pressed")).toBe("false");
+
+    act(() => {
+      toggleRoadworks()?.click(); // Re-show before old promise resolves
+    });
+    expect(toggleRoadworks()?.getAttribute("aria-pressed")).toBe("true");
+
+    map.easeTo.mockClear();
+    await act(async () => {
+      hiddenLayerZoom.resolve(13);
+      await hiddenLayerZoom.promise;
+    });
+    expect(map.easeTo).not.toHaveBeenCalled();
   });
 
   it("respects prefers-reduced-motion when expanding a clicked cluster", async () => {
     const mockState = getMapLibreMockState();
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn((query: string) => ({
-        matches: query === "(prefers-reduced-motion: reduce)",
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
-    );
+    stubMatchMedia((query) => query === "(prefers-reduced-motion: reduce)");
 
     harness.render(
       <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
@@ -488,16 +523,11 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     closuresSource.getClusterExpansionZoom.mockResolvedValueOnce(10);
 
     map.easeTo.mockClear();
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      createMockClusterFeature(MAP_LAYER_IDS.closures.clusters, 7, [8.57, 50.05], 4),
+    ]);
     await act(async () => {
-      map.emitLayerEvent("click", MAP_LAYER_IDS.closures.clusters, {
-        features: [
-          {
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [8.57, 50.05] },
-            properties: { cluster_id: 7, point_count: 4 },
-          },
-        ],
-      });
+      map.emit("click", { point: { x: 100, y: 100 } });
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -607,7 +637,7 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     }
   });
 
-  it("toggles layers via keyboard Enter and Space while ignoring modified or repeated key events", async () => {
+  it("uses native focusable <button type='button'> semantics without overriding browser Enter/Space handling", async () => {
     const mockState = getMapLibreMockState();
     harness.render(
       <AppShell initialRequestState={{ status: "ready", plan: createRichTripPlan("e10") }} />,
@@ -624,58 +654,52 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     const roadworksBtn = buttons[2]!;
     const weatherBtn = buttons[4]!;
 
-    // Enter toggles roadworks off (including cluster and cluster-count layers)
-    const enterEvent = new KeyboardEvent("keydown", {
-      key: "Enter",
-      bubbles: true,
-      cancelable: true,
-    });
+    // All pills are natively focusable buttons with explicit type="button"
+    for (const btn of buttons) {
+      expect(btn.tagName).toBe("BUTTON");
+      expect(btn.type).toBe("button");
+      expect(btn.tabIndex).toBe(0);
+      act(() => {
+        btn.focus();
+      });
+      expect(document.activeElement).toBe(btn);
+    }
+
+    // Raw keydown events for Enter and Space are NOT intercepted/prevented so native browser
+    // Space-on-keyup cancellation and :active press states remain intact
+    for (const key of ["Enter", " "]) {
+      const keydown = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      act(() => {
+        roadworksBtn.focus();
+        roadworksBtn.dispatchEvent(keydown);
+      });
+      expect(keydown.defaultPrevented).toBe(false);
+      expect(roadworksBtn.getAttribute("aria-pressed")).toBe("true");
+    }
+
+    // Native button activation toggles clustered roadworks layers off
     act(() => {
       roadworksBtn.focus();
-      roadworksBtn.dispatchEvent(enterEvent);
+      roadworksBtn.click();
     });
-    expect(enterEvent.defaultPrevented).toBe(true);
     expect(roadworksBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(roadworksBtn.getAttribute("aria-label")).toBe("Show Roadworks on map");
     for (const layerId of getMapLayerMapLibreIds("roadworks")) {
       expect((map.layers.get(layerId)?.layout as Record<string, unknown>)?.visibility).toBe("none");
     }
 
-    // Space toggles weather off (unclustered points & icons)
-    const spaceEvent = new KeyboardEvent("keydown", {
-      key: " ",
-      bubbles: true,
-      cancelable: true,
-    });
+    // Native button activation toggles unclustered weather layers off and back on
     act(() => {
       weatherBtn.focus();
-      weatherBtn.dispatchEvent(spaceEvent);
+      weatherBtn.click();
     });
-    expect(spaceEvent.defaultPrevented).toBe(true);
     expect(weatherBtn.getAttribute("aria-pressed")).toBe("false");
     for (const layerId of getMapLayerMapLibreIds("weather")) {
       expect((map.layers.get(layerId)?.layout as Record<string, unknown>)?.visibility).toBe("none");
     }
 
-    // Modifier-key and repeat events are ignored
-    for (const init of [
-      { key: "Enter", altKey: true },
-      { key: " ", ctrlKey: true },
-      { key: "Enter", metaKey: true },
-      { key: " ", repeat: true },
-    ]) {
-      const ignored = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
-      act(() => {
-        weatherBtn.dispatchEvent(ignored);
-      });
-      expect(ignored.defaultPrevented).toBe(false);
-      expect(weatherBtn.getAttribute("aria-pressed")).toBe("false");
-    }
-
-    // Space again re-enables weather
     act(() => {
-      weatherBtn.dispatchEvent(
-        new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }),
-      );
+      weatherBtn.click();
     });
     expect(weatherBtn.getAttribute("aria-pressed")).toBe("true");
     for (const layerId of getMapLayerMapLibreIds("weather")) {

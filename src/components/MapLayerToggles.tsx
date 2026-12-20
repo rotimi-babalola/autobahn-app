@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, type KeyboardEvent } from "react";
+import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
 import type { MapLayerKey } from "@/lib/domain";
 import { MAP_LAYER_KEYS, type MapLayerCounts, type MapLayerVisibility } from "./map-markers";
@@ -41,21 +41,11 @@ export const MapLayerToggles = memo(function MapLayerToggles({
 }: MapLayerTogglesProps) {
   const { format, t } = useI18n();
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, layer: MapLayerKey) => {
-    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onToggleLayer(layer);
-    }
-  };
-
   return (
     <div
       role="group"
       aria-label={t("map.layersLabel")}
-      className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto p-1 sm:flex-wrap sm:overflow-visible"
+      className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto px-1 py-2 sm:flex-wrap sm:overflow-visible"
     >
       {MAP_LAYER_KEYS.map((layer) => {
         const isVisible = visibility[layer];
@@ -71,7 +61,6 @@ export const MapLayerToggles = memo(function MapLayerToggles({
             aria-pressed={isVisible}
             aria-label={actionLabel}
             onClick={() => onToggleLayer(layer)}
-            onKeyDown={(event) => handleKeyDown(event, layer)}
             className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-pill border px-3.5 py-2 text-xs font-medium shadow-float transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
               isVisible
                 ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated"

@@ -1,45 +1,32 @@
 "use client";
 
-import type {
-  GeoJSONSource,
-  MapEventType,
-  MapLayerEventType,
-  Map as MapLibreMap,
-} from "maplibre-gl";
-import type { TripPlanResponse } from "@/types/trip-plan";
+import type { GeoJSONSource, MapEventType, Map as MapLibreMap, PointLike } from "maplibre-gl";
 import {
-  createDestinationSquareImage,
-  createEmptyFeatureCollection,
-  DESTINATION_SQUARE_IMAGE_ID,
   GERMANY_OVERVIEW_CAMERA,
   MOBILE_BOTTOM_SHEET_CLEARANCE_PX,
   MOBILE_VIEWPORT_BREAKPOINT_PX,
   OPENFREEMAP_POSITRON_STYLE_URL,
   prepareMapPlan,
-  ROUTE_CASING_LAYER_ID,
-  ROUTE_DESTINATION_LAYER_ID,
   ROUTE_ENDPOINTS_SOURCE_ID,
   ROUTE_FIT_MAX_ZOOM,
   ROUTE_FIT_PADDING,
-  ROUTE_ORIGIN_LAYER_ID,
   ROUTE_SOURCE_ID,
-  ROUTE_STROKE_LAYER_ID,
-  ROUTE_STYLE,
   type MapCameraTarget,
+  type PreparedMapPlan,
 } from "./map-geometry";
 import {
+  applyLayerVisibilityToMap,
+  CLUSTER_LAYER_BY_ID,
+  ensureBaseRouteLayers,
+  ensureMarkerLayers,
+  TOP_DOWN_CLUSTER_LAYERS,
+  type ClusterLayerMetadata,
+} from "./map-layers";
+import {
   CLUSTERED_MAP_LAYER_KEYS,
-  createMarkerIconImages,
   DEFAULT_MAP_LAYER_VISIBILITY,
-  getMapLayerMapLibreIds,
-  isClusteredMapLayer,
-  MAP_CLUSTER_CONFIG,
-  MAP_ICON_IDS,
-  MAP_LAYER_IDS,
   MAP_LAYER_KEYS,
-  MAP_LAYER_RENDER_ORDER,
   MAP_LAYER_SOURCE_IDS,
-  MAP_MARKER_COLORS,
   type ClusteredMapLayerKey,
   type MapLayerVisibility,
 } from "./map-markers";
@@ -47,7 +34,7 @@ import {
 export type MapFallbackReason = "webgl" | "style";
 
 export interface AutobahnMapEngine {
-  syncPlan(plan: TripPlanResponse | null): void;
+  syncPlan(plan: PreparedMapPlan | null): void;
   syncLayerVisibility(visibility: MapLayerVisibility): void;
   destroy(): void;
 }
@@ -134,268 +121,6 @@ function getGeoJsonSource(map: MapLibreMap, sourceId: string): GeoJSONSource | n
   return isGeoJsonSource(source) ? source : null;
 }
 
-function ensureBaseRouteLayers(map: MapLibreMap): void {
-  if (!map.hasImage(DESTINATION_SQUARE_IMAGE_ID)) {
-    map.addImage(DESTINATION_SQUARE_IMAGE_ID, createDestinationSquareImage(), {
-      pixelRatio: 2,
-    });
-  }
-
-  if (!map.getSource(ROUTE_SOURCE_ID)) {
-    map.addSource(ROUTE_SOURCE_ID, {
-      type: "geojson",
-      data: createEmptyFeatureCollection<GeoJSON.LineString>(),
-    });
-  }
-
-  if (!map.getSource(ROUTE_ENDPOINTS_SOURCE_ID)) {
-    map.addSource(ROUTE_ENDPOINTS_SOURCE_ID, {
-      type: "geojson",
-      data: createEmptyFeatureCollection<GeoJSON.Point>(),
-    });
-  }
-
-  if (!map.getLayer(ROUTE_CASING_LAYER_ID)) {
-    map.addLayer({
-      id: ROUTE_CASING_LAYER_ID,
-      type: "line",
-      source: ROUTE_SOURCE_ID,
-      layout: {
-        "line-cap": "round",
-        "line-join": "round",
-      },
-      paint: {
-        "line-color": ROUTE_STYLE.casingColor,
-        "line-width": ROUTE_STYLE.casingWidth,
-      },
-    });
-  }
-
-  if (!map.getLayer(ROUTE_STROKE_LAYER_ID)) {
-    map.addLayer({
-      id: ROUTE_STROKE_LAYER_ID,
-      type: "line",
-      source: ROUTE_SOURCE_ID,
-      layout: {
-        "line-cap": "round",
-        "line-join": "round",
-      },
-      paint: {
-        "line-color": ROUTE_STYLE.strokeColor,
-        "line-width": ROUTE_STYLE.strokeWidth,
-      },
-    });
-  }
-
-  if (!map.getLayer(ROUTE_ORIGIN_LAYER_ID)) {
-    map.addLayer({
-      id: ROUTE_ORIGIN_LAYER_ID,
-      type: "circle",
-      source: ROUTE_ENDPOINTS_SOURCE_ID,
-      filter: ["==", ["get", "role"], "origin"],
-      paint: {
-        "circle-radius": ROUTE_STYLE.originRadius,
-        "circle-color": ROUTE_STYLE.endpointFillColor,
-        "circle-stroke-color": ROUTE_STYLE.endpointHaloColor,
-        "circle-stroke-width": ROUTE_STYLE.originStrokeWidth,
-      },
-    });
-  }
-
-  if (!map.getLayer(ROUTE_DESTINATION_LAYER_ID)) {
-    map.addLayer({
-      id: ROUTE_DESTINATION_LAYER_ID,
-      type: "symbol",
-      source: ROUTE_ENDPOINTS_SOURCE_ID,
-      filter: ["==", ["get", "role"], "destination"],
-      layout: {
-        "icon-image": DESTINATION_SQUARE_IMAGE_ID,
-        "icon-allow-overlap": true,
-        "icon-ignore-placement": true,
-      },
-    });
-  }
-}
-
-const STATIC_CLUSTERED_ICON_BY_LAYER: Readonly<
-  Record<Exclude<ClusteredMapLayerKey, "stops">, string>
-> = {
-  closures: MAP_ICON_IDS.closure,
-  warnings: MAP_ICON_IDS.warning,
-  roadworks: MAP_ICON_IDS.roadwork,
-};
-
-function ensureMarkerLayers(map: MapLibreMap, visibility: MapLayerVisibility): void {
-  const iconImages = createMarkerIconImages();
-  for (const [iconId, image] of Object.entries(iconImages)) {
-    if (!map.hasImage(iconId)) {
-      map.addImage(iconId, image, { pixelRatio: 2 });
-    }
-  }
-
-  for (const key of MAP_LAYER_RENDER_ORDER) {
-    const sourceId = MAP_LAYER_SOURCE_IDS[key];
-    const mapVisibility = visibility[key] ? "visible" : "none";
-
-    if (!map.getSource(sourceId)) {
-      if (isClusteredMapLayer(key)) {
-        map.addSource(sourceId, {
-          type: "geojson",
-          data: createEmptyFeatureCollection<GeoJSON.Point>(),
-          cluster: true,
-          clusterMaxZoom: MAP_CLUSTER_CONFIG.maxZoom,
-          clusterRadius: MAP_CLUSTER_CONFIG.radius,
-        });
-      } else {
-        map.addSource(sourceId, {
-          type: "geojson",
-          data: createEmptyFeatureCollection<GeoJSON.Point>(),
-          cluster: false,
-        });
-      }
-    }
-
-    if (key === "weather") {
-      const ids = MAP_LAYER_IDS.weather;
-      if (!map.getLayer(ids.points)) {
-        map.addLayer({
-          id: ids.points,
-          type: "circle",
-          source: sourceId,
-          layout: {
-            visibility: mapVisibility,
-          },
-          paint: {
-            "circle-radius": 11,
-            "circle-color": MAP_MARKER_COLORS.weather.surface,
-            "circle-stroke-color": [
-              "match",
-              ["get", "hazardTone"],
-              "ice",
-              MAP_MARKER_COLORS.weather.iceAccent,
-              "hazard",
-              MAP_MARKER_COLORS.weather.hazardAccent,
-              MAP_MARKER_COLORS.weather.ink,
-            ],
-            "circle-stroke-width": ["match", ["get", "hazardTone"], "none", 2, 2.5],
-          },
-        });
-      }
-
-      if (!map.getLayer(ids.icons)) {
-        map.addLayer({
-          id: ids.icons,
-          type: "symbol",
-          source: sourceId,
-          layout: {
-            visibility: mapVisibility,
-            "icon-image": [
-              "match",
-              ["get", "hazardTone"],
-              "ice",
-              MAP_ICON_IDS.weatherIce,
-              "hazard",
-              MAP_ICON_IDS.weatherHazard,
-              MAP_ICON_IDS.weatherNormal,
-            ],
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
-          },
-        });
-      }
-      continue;
-    }
-
-    const ids = MAP_LAYER_IDS[key];
-    const colors = MAP_MARKER_COLORS[key];
-
-    if (!map.getLayer(ids.points)) {
-      map.addLayer({
-        id: ids.points,
-        type: "circle",
-        source: sourceId,
-        filter: ["!", ["has", "point_count"]],
-        layout: {
-          visibility: mapVisibility,
-        },
-        paint: {
-          "circle-radius": 11,
-          "circle-color": colors.fill,
-          "circle-stroke-color": colors.ring,
-          "circle-stroke-width": 2.5,
-        },
-      });
-    }
-
-    if (!map.getLayer(ids.icons)) {
-      map.addLayer({
-        id: ids.icons,
-        type: "symbol",
-        source: sourceId,
-        filter: ["!", ["has", "point_count"]],
-        layout: {
-          visibility: mapVisibility,
-          "icon-image":
-            key === "stops"
-              ? ["match", ["get", "kind"], "ev_stop", MAP_ICON_IDS.evStop, MAP_ICON_IDS.fuelStop]
-              : STATIC_CLUSTERED_ICON_BY_LAYER[key],
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
-        },
-      });
-    }
-
-    if (!map.getLayer(ids.clusters)) {
-      map.addLayer({
-        id: ids.clusters,
-        type: "circle",
-        source: sourceId,
-        filter: ["has", "point_count"],
-        layout: {
-          visibility: mapVisibility,
-        },
-        paint: {
-          "circle-color": colors.fill,
-          "circle-radius": ["step", ["get", "point_count"], 16, 10, 20, 50, 24],
-          "circle-stroke-color": colors.ring,
-          "circle-stroke-width": 2.5,
-        },
-      });
-    }
-
-    if (!map.getLayer(ids.clusterCount)) {
-      map.addLayer({
-        id: ids.clusterCount,
-        type: "symbol",
-        source: sourceId,
-        filter: ["has", "point_count"],
-        layout: {
-          visibility: mapVisibility,
-          "text-field": ["get", "point_count_abbreviated"],
-          "text-font": ["Noto Sans Bold"],
-          "text-size": 12,
-          "text-allow-overlap": true,
-          "text-ignore-placement": true,
-        },
-        paint: {
-          "text-color": colors.ink,
-        },
-      });
-    }
-  }
-}
-
-function applyLayerVisibilityToMap(map: MapLibreMap, visibility: MapLayerVisibility): void {
-  for (const key of MAP_LAYER_KEYS) {
-    const mapVisibility = visibility[key] ? "visible" : "none";
-    for (const layerId of getMapLayerMapLibreIds(key)) {
-      if (map.getLayer(layerId)) {
-        map.setLayoutProperty(layerId, "visibility", mapVisibility);
-      }
-    }
-  }
-}
-
 function setMapCursor(map: MapLibreMap, cursor: string): void {
   try {
     const canvas = map.getCanvas();
@@ -460,6 +185,58 @@ function configureMapLibreWorker(maplibre: typeof import("maplibre-gl")): void {
   }
 }
 
+interface TopmostClusterHit {
+  readonly layer: ClusterLayerMetadata;
+  readonly clusterId: number;
+  readonly center: [number, number];
+}
+
+function queryTopmostClusterHit(
+  map: MapLibreMap,
+  point: PointLike | undefined,
+  visibility: MapLayerVisibility,
+): TopmostClusterHit | null {
+  if (!point || typeof map.queryRenderedFeatures !== "function") {
+    return null;
+  }
+
+  const visibleClusterLayerIds = TOP_DOWN_CLUSTER_LAYERS.filter(
+    (entry) => visibility[entry.key] && map.getLayer(entry.clusterLayerId),
+  ).map((entry) => entry.clusterLayerId);
+
+  if (visibleClusterLayerIds.length === 0) {
+    return null;
+  }
+
+  let rendered: ReturnType<MapLibreMap["queryRenderedFeatures"]>;
+  try {
+    rendered = map.queryRenderedFeatures(point, { layers: visibleClusterLayerIds });
+  } catch {
+    return null;
+  }
+  let bestHit: TopmostClusterHit | null = null;
+
+  for (const feature of rendered) {
+    const layerId = feature.layer?.id;
+    const meta = layerId ? CLUSTER_LAYER_BY_ID.get(layerId) : undefined;
+    if (!meta || !visibility[meta.key]) {
+      continue;
+    }
+
+    const clusterId = feature.properties?.cluster_id;
+    const center = extractPointCoordinates(feature.geometry);
+    if (typeof clusterId !== "number" || !Number.isFinite(clusterId) || !center) {
+      continue;
+    }
+
+    if (!bestHit || meta.priority < bestHit.layer.priority) {
+      bestHit = { layer: meta, clusterId, center };
+    }
+  }
+
+  return bestHit;
+}
+
 export async function createMapEngine({
   container,
   signal,
@@ -496,9 +273,11 @@ export async function createMapEngine({
 
   let destroyed = false;
   let styleReady = false;
-  let pendingPlan: TripPlanResponse | null = null;
+  let pendingPlan: PreparedMapPlan | null = null;
   let pendingVisibility: MapLayerVisibility = DEFAULT_MAP_LAYER_VISIBILITY;
   let hadActivePlan = false;
+  let cameraActionId = 0;
+  let pendingExpansionLayer: ClusteredMapLayerKey | null = null;
   const cleanups: Array<() => void> = [];
 
   const addCleanup = (cleanup: () => void) => {
@@ -518,6 +297,8 @@ export async function createMapEngine({
       return;
     }
     destroyed = true;
+    cameraActionId += 1;
+    pendingExpansionLayer = null;
     while (cleanups.length > 0) {
       const cleanup = cleanups.pop();
       if (cleanup) {
@@ -543,94 +324,85 @@ export async function createMapEngine({
     addCleanup(() => map.off(event, listener));
   };
 
-  const addLayerListener = <T extends keyof MapLayerEventType>(
-    event: T,
-    layerId: string,
-    listener: (ev: MapLayerEventType[T]) => void,
-  ) => {
-    map.on(event, layerId, listener);
-    addCleanup(() => map.off(event, layerId, listener));
-  };
-
   const bindClusterInteractions = () => {
-    for (const key of CLUSTERED_MAP_LAYER_KEYS) {
-      const clusterLayerId = MAP_LAYER_IDS[key].clusters;
-      const sourceId = MAP_LAYER_SOURCE_IDS[key];
+    addMapListener("click", (event) => {
+      if (destroyed) {
+        return;
+      }
+      const hit = queryTopmostClusterHit(map, event.point, pendingVisibility);
+      if (!hit) {
+        return;
+      }
 
-      addLayerListener("click", clusterLayerId, (event) => {
-        if (destroyed) {
-          return;
-        }
-        const feature =
-          event.features?.[0] ??
-          (event.point && typeof map.queryRenderedFeatures === "function"
-            ? map.queryRenderedFeatures(event.point, { layers: [clusterLayerId] })[0]
-            : undefined);
+      const source = getGeoJsonSource(map, hit.layer.sourceId);
+      if (!source || typeof source.getClusterExpansionZoom !== "function") {
+        return;
+      }
 
-        const clusterId = feature?.properties?.cluster_id;
-        const center = extractPointCoordinates(feature?.geometry);
-        if (typeof clusterId !== "number" || !Number.isFinite(clusterId) || !center) {
-          return;
-        }
+      const actionId = ++cameraActionId;
+      pendingExpansionLayer = hit.layer.key;
 
-        const source = getGeoJsonSource(map, sourceId);
-        if (!source || typeof source.getClusterExpansionZoom !== "function") {
-          return;
-        }
+      void source
+        .getClusterExpansionZoom(hit.clusterId)
+        .then((zoom) => {
+          if (
+            destroyed ||
+            actionId !== cameraActionId ||
+            !pendingVisibility[hit.layer.key] ||
+            !Number.isFinite(zoom)
+          ) {
+            return;
+          }
+          pendingExpansionLayer = null;
+          const duration = prefersReducedMotion() ? 0 : CAMERA_ANIMATION_DURATION_MS;
+          try {
+            map.easeTo({ center: hit.center, zoom, duration });
+          } catch {
+            // Guard against transient detached canvas states
+          }
+        })
+        .catch(() => {
+          if (actionId === cameraActionId) {
+            pendingExpansionLayer = null;
+          }
+        });
+    });
 
-        void source
-          .getClusterExpansionZoom(clusterId)
-          .then((zoom) => {
-            if (destroyed || !Number.isFinite(zoom)) {
-              return;
-            }
-            const duration = prefersReducedMotion() ? 0 : CAMERA_ANIMATION_DURATION_MS;
-            try {
-              map.easeTo({ center, zoom, duration });
-            } catch {
-              // Guard against transient detached canvas states
-            }
-          })
-          .catch(() => {
-            // Absorb stale cluster expansion errors cleanly
-          });
-      });
+    addMapListener("mousemove", (event) => {
+      if (destroyed) {
+        return;
+      }
+      const hit = queryTopmostClusterHit(map, event.point, pendingVisibility);
+      setMapCursor(map, hit ? "pointer" : "");
+    });
 
-      addLayerListener("mouseenter", clusterLayerId, () => {
-        if (!destroyed) {
-          setMapCursor(map, "pointer");
-        }
-      });
-
-      addLayerListener("mouseleave", clusterLayerId, () => {
-        if (!destroyed) {
-          setMapCursor(map, "");
-        }
-      });
-    }
+    addMapListener("mouseout", () => {
+      if (!destroyed) {
+        setMapCursor(map, "");
+      }
+    });
   };
 
-  const applyPlanToMap = (plan: TripPlanResponse | null) => {
+  const applyPlanToMap = (prepared: PreparedMapPlan | null) => {
     if (destroyed || !styleReady) {
       return;
     }
-    if (plan === null && !hadActivePlan) {
+    if (prepared === null && !hadActivePlan) {
       return;
     }
 
-    const prepared = prepareMapPlan(plan);
-    getGeoJsonSource(map, ROUTE_SOURCE_ID)?.setData(prepared.route);
-    getGeoJsonSource(map, ROUTE_ENDPOINTS_SOURCE_ID)?.setData(prepared.endpoints);
+    cameraActionId += 1;
+    pendingExpansionLayer = null;
+
+    const effectivePlan = prepared ?? prepareMapPlan(null);
+    getGeoJsonSource(map, ROUTE_SOURCE_ID)?.setData(effectivePlan.route);
+    getGeoJsonSource(map, ROUTE_ENDPOINTS_SOURCE_ID)?.setData(effectivePlan.endpoints);
     for (const key of MAP_LAYER_KEYS) {
-      getGeoJsonSource(map, MAP_LAYER_SOURCE_IDS[key])?.setData(prepared.markers[key]);
+      getGeoJsonSource(map, MAP_LAYER_SOURCE_IDS[key])?.setData(effectivePlan.markers[key]);
     }
 
-    const shouldUpdateCamera = plan !== null || hadActivePlan;
-    hadActivePlan = plan !== null;
-
-    if (shouldUpdateCamera) {
-      applyCameraTarget(map, container, prepared.camera);
-    }
+    hadActivePlan = prepared !== null;
+    applyCameraTarget(map, container, effectivePlan.camera);
   };
 
   const initializeLoadedStyle = () => {
@@ -710,8 +482,15 @@ export async function createMapEngine({
     },
     syncLayerVisibility(visibility) {
       pendingVisibility = visibility;
+      if (pendingExpansionLayer !== null && !visibility[pendingExpansionLayer]) {
+        cameraActionId += 1;
+        pendingExpansionLayer = null;
+      }
       if (styleReady && !destroyed) {
         applyLayerVisibilityToMap(map, visibility);
+        if (CLUSTERED_MAP_LAYER_KEYS.every((key) => !visibility[key])) {
+          setMapCursor(map, "");
+        }
       }
     },
     destroy,

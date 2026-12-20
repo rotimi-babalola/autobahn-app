@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  createDestinationSquareImage,
   GERMANY_OVERVIEW_CAMERA,
   prepareMapPlan,
   SINGLE_POINT_FOCUS_ZOOM,
 } from "@/components/map-geometry";
 import {
-  buildMapMarkerCollections,
+  createDestinationSquareImage,
   createMarkerIconImages,
   MAP_ICON_IDS,
-  MAP_LAYER_KEYS,
-} from "@/components/map-markers";
+} from "@/components/map-icons";
+import { buildMapMarkerCollections, MAP_LAYER_KEYS } from "@/components/map-markers";
 import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
 import { createSampleCorridorResponse, createSampleTripResponse } from "./test-helpers";
 
