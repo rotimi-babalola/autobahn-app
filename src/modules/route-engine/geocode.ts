@@ -1,7 +1,12 @@
-import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
+import { DEFAULT_HTTP_TIMEOUT_MS } from "@/lib/http";
 import { resolveBundeslandCode, resolveCityStateCode } from "./bundesland";
-import { classifyPhotonCountry, PhotonFeatureCollectionSchema, type PhotonFeature } from "./photon";
-import { geoJsonCoordinateToGeoPoint } from "./shared";
+import {
+  FALLBACK_GEOCODE_PROVIDERS,
+  MAX_SEARCH_RESULTS,
+  photonGeocodeProvider,
+  type NormalizedPlaceCandidate,
+} from "./geocode-providers";
+import { classifyGermanCountry } from "./shared";
 import {
   MAX_GEOCODE_QUERY_LENGTH,
   RouteEngineError,
@@ -11,62 +16,28 @@ import {
 
 export { MAX_GEOCODE_QUERY_LENGTH };
 
-const PHOTON_SEARCH_URL = "https://photon.komoot.io/api/";
-const GERMANY_BBOX = "5.86,47.27,15.04,55.06";
-const MAX_SEARCH_RESULTS = 6;
-const GEOCODE_CACHE_TTL_SECONDS = 600;
-
-const SETTLEMENT_TYPES = new Set(["city", "town", "village", "municipality"]);
-const CITY_STATE_FALLBACK_TYPES = new Set([...SETTLEMENT_TYPES, "state"]);
-
 function sameText(a: string | undefined, b: string | undefined): boolean {
   return a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 }
 
-function deriveCity(properties: PhotonFeature["properties"]): string | undefined {
-  if (properties.city) {
-    return properties.city;
-  }
-  if (properties.locality) {
-    return properties.locality;
-  }
-  if (!properties.name) {
-    return undefined;
-  }
+function formatSuggestionLabel(candidate: NormalizedPlaceCandidate): string | undefined {
+  const { name, street, housenumber, postcode, city, stateName } = candidate;
+  const streetLine = street ? [street, housenumber].filter(Boolean).join(" ") : undefined;
+  const cityLine = [postcode, city].filter(Boolean).join(" ") || undefined;
 
-  const type = properties.type?.toLowerCase();
-  if (type && SETTLEMENT_TYPES.has(type)) {
-    return properties.name;
-  }
-
-  if (type === undefined || CITY_STATE_FALLBACK_TYPES.has(type)) {
-    const cityState = resolveCityStateCode(properties.name);
-    const explicitState = resolveBundeslandCode(properties.state);
-    if (cityState !== undefined && (explicitState === undefined || explicitState === cityState)) {
-      return properties.name;
-    }
-  }
-
-  return undefined;
-}
-
-function formatSuggestionLabel(
-  properties: PhotonFeature["properties"],
-  city: string | undefined,
-): string | undefined {
-  const streetLine = properties.street
-    ? [properties.street, properties.housenumber].filter(Boolean).join(" ")
-    : undefined;
-
-  const cityLine = [properties.postcode, city].filter(Boolean).join(" ") || undefined;
+  const cityStateCode = resolveCityStateCode(city);
+  const isRedundantCityState =
+    cityStateCode !== undefined &&
+    resolveBundeslandCode(city) === cityStateCode &&
+    cityStateCode === resolveBundeslandCode(stateName);
 
   const candidates = [
-    !sameText(properties.name, properties.street) && !sameText(properties.name, city)
-      ? properties.name
+    !sameText(name, street) && !sameText(name, city) && !sameText(name, postcode)
+      ? name
       : undefined,
     streetLine,
     cityLine,
-    !sameText(properties.state, city) ? properties.state : undefined,
+    !sameText(stateName, city) && !isRedundantCityState ? stateName : undefined,
   ];
 
   const parts: string[] = [];
@@ -85,33 +56,59 @@ function formatSuggestionLabel(
   return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
-function toPlaceSuggestion(feature: PhotonFeature): PlaceSuggestion | undefined {
-  const { properties } = feature;
-  const city = deriveCity(properties);
-  const label = formatSuggestionLabel(properties, city);
+function buildPlaceSuggestion(candidate: NormalizedPlaceCandidate): PlaceSuggestion | undefined {
+  if (classifyGermanCountry(candidate.countryCode, candidate.country) === "foreign") {
+    return undefined;
+  }
 
+  const label = formatSuggestionLabel(candidate) ?? candidate.fallbackLabel;
   if (!label) {
     return undefined;
   }
 
-  const state = resolveBundeslandCode(properties.state, city, properties.name);
+  const state =
+    resolveBundeslandCode(candidate.stateCode) ??
+    resolveBundeslandCode(candidate.stateName, candidate.city, candidate.name);
 
   const suggestion: PlaceSuggestion = {
     label,
-    point: geoJsonCoordinateToGeoPoint(feature.geometry.coordinates),
+    point: candidate.point,
   };
 
-  if (city !== undefined) {
-    suggestion.city = city;
+  if (candidate.city !== undefined) {
+    suggestion.city = candidate.city;
   }
-  if (properties.postcode !== undefined) {
-    suggestion.postcode = properties.postcode;
+  if (candidate.postcode !== undefined) {
+    suggestion.postcode = candidate.postcode;
   }
   if (state !== undefined) {
     suggestion.state = state;
   }
 
   return suggestion;
+}
+
+function finalizeSuggestions(candidates: readonly NormalizedPlaceCandidate[]): PlaceSuggestion[] {
+  const unique: PlaceSuggestion[] = [];
+  const seen = new Set<string>();
+
+  for (const candidate of candidates) {
+    const suggestion = buildPlaceSuggestion(candidate);
+    if (suggestion === undefined) {
+      continue;
+    }
+    const key = suggestion.label.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    unique.push(suggestion);
+    if (unique.length >= MAX_SEARCH_RESULTS) {
+      break;
+    }
+  }
+
+  return unique;
 }
 
 export async function searchPlaces(
@@ -126,49 +123,73 @@ export async function searchPlaces(
     );
   }
 
-  const params = new URLSearchParams({
-    q: trimmedQuery,
-    limit: String(MAX_SEARCH_RESULTS),
-    lang,
-    bbox: GERMANY_BBOX,
-  });
-  const url = `${PHOTON_SEARCH_URL}?${params.toString()}`;
-  const cacheKey = `photon:search:${lang}:${trimmedQuery.toLowerCase()}`;
+  const deadlineMs = Date.now() + DEFAULT_HTTP_TIMEOUT_MS;
 
-  let collection;
+  let primaryError: unknown;
   try {
-    collection = await fetchJsonWithCache(url, {
-      ttlSeconds: GEOCODE_CACHE_TTL_SECONDS,
-      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
-      cacheKey,
-      parse: (data) => PhotonFeatureCollectionSchema.parse(data),
-    });
+    const primaryTimeoutMs = Math.min(photonGeocodeProvider.maxTimeoutMs, DEFAULT_HTTP_TIMEOUT_MS);
+    const candidates = await photonGeocodeProvider.fetchCandidates(
+      trimmedQuery,
+      lang,
+      primaryTimeoutMs,
+    );
+    const suggestions = finalizeSuggestions(candidates);
+    if (suggestions.length === 0) {
+      throw new RouteEngineError(
+        "GEOCODE_EMPTY",
+        `No matching places found in Germany for "${trimmedQuery}".`,
+      );
+    }
+    return suggestions;
   } catch (error: unknown) {
-    throw new RouteEngineError("UPSTREAM_UNAVAILABLE", "Photon geocoding service is unavailable.", {
-      cause: error,
-    });
+    if (error instanceof RouteEngineError) {
+      throw error;
+    }
+    primaryError = error;
   }
 
-  const suggestions: PlaceSuggestion[] = [];
-  for (const feature of collection.features) {
-    if (classifyPhotonCountry(feature) === "foreign") {
+  let authoritativeEmpty = false;
+  let anyFallbackSucceeded = false;
+  let anyFallbackFailed = false;
+
+  for (const provider of FALLBACK_GEOCODE_PROVIDERS) {
+    if (provider.supportsQuery && !provider.supportsQuery(trimmedQuery)) {
       continue;
     }
-    const suggestion = toPlaceSuggestion(feature);
-    if (suggestion !== undefined) {
-      suggestions.push(suggestion);
-    }
-    if (suggestions.length >= MAX_SEARCH_RESULTS) {
+
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs <= 0) {
+      anyFallbackFailed = true;
       break;
+    }
+
+    try {
+      const candidates = await provider.fetchCandidates(
+        trimmedQuery,
+        lang,
+        Math.min(provider.maxTimeoutMs, remainingMs),
+      );
+      const suggestions = finalizeSuggestions(candidates);
+      if (suggestions.length > 0) {
+        return suggestions;
+      }
+      anyFallbackSucceeded = true;
+      if (provider.authoritativeEmpty) {
+        authoritativeEmpty = true;
+      }
+    } catch {
+      anyFallbackFailed = true;
     }
   }
 
-  if (suggestions.length === 0) {
+  if (authoritativeEmpty || (anyFallbackSucceeded && !anyFallbackFailed)) {
     throw new RouteEngineError(
       "GEOCODE_EMPTY",
       `No matching places found in Germany for "${trimmedQuery}".`,
     );
   }
 
-  return suggestions;
+  throw new RouteEngineError("UPSTREAM_UNAVAILABLE", "Geocoding services are unavailable.", {
+    cause: primaryError,
+  });
 }

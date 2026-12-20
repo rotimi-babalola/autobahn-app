@@ -291,19 +291,22 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("aborts hung Photon requests after 8000ms with UPSTREAM_UNAVAILABLE and cleans up timers", async () => {
+  it("aborts when all geocoding providers hang past 8000ms with UPSTREAM_UNAVAILABLE, cleans up timers, and does not cache timeouts", async () => {
     vi.useFakeTimers();
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockImplementationOnce(createHangingFetch())
-      .mockResolvedValueOnce(jsonResponse(searchMuenchenDeFixture));
+    let failAll = true;
+    const fetchMock = vi.fn<typeof fetch>((input, init) => {
+      if (failAll) {
+        return createHangingFetch()(input, init);
+      }
+      return Promise.resolve(jsonResponse(searchMuenchenDeFixture));
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = searchPlaces("München", "de");
     const caught = pending.catch((error: unknown) => error);
 
     await vi.advanceTimersByTimeAsync(7_999);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
 
     await vi.advanceTimersByTimeAsync(1);
     const error = await caught;
@@ -316,20 +319,183 @@ describe("searchPlaces", () => {
     }
 
     // Timeout failure must not be cached, so an immediate retry succeeds
+    failAll = false;
     const recovered = await searchPlaces("München", "de");
     expect(recovered[0]?.state).toBe("BY");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("falls back to Open-Meteo when Photon hangs past its per-provider timeout slice within the 8000ms budget", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn<typeof fetch>((input, init) => {
+      const url = String(input);
+      if (url.startsWith("https://photon.komoot.io/api/")) {
+        return createHangingFetch()(input, init);
+      }
+      return Promise.resolve(
+        jsonResponse({
+          results: [
+            {
+              name: "München",
+              latitude: 48.13743,
+              longitude: 11.57549,
+              country_code: "DE",
+              country: "Germany",
+              admin1: "Bayern",
+              admin4: "München",
+            },
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = searchPlaces("München", "de");
+    await vi.advanceTimersByTimeAsync(3_500);
+    const results = await pending;
+
+    expect(vi.getTimerCount()).toBe(0);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(results).toEqual([
+      {
+        label: "München, Bayern",
+        city: "München",
+        state: "BY",
+        point: { lat: 48.13743, lon: 11.57549 },
+      },
+    ]);
+  });
+
+  it("falls back to Open-Meteo when Photon is unreachable for prefix queries like 'duisbur'", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED 116.202.51.114:443"))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          results: [
+            {
+              id: 2934691,
+              name: "Duisburg",
+              latitude: 51.43247,
+              longitude: 6.76516,
+              country_code: "DE",
+              country: "Germany",
+              admin1: "North Rhine-Westphalia",
+              admin4: "Duisburg",
+              postcodes: ["47259"],
+            },
+            {
+              id: 2813505,
+              name: "Wedau",
+              latitude: 51.3921,
+              longitude: 6.79387,
+              country_code: "DE",
+              country: "Germany",
+              admin1: "North Rhine-Westphalia",
+              admin4: "Duisburg",
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("duisbur", "en");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const fallbackUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(fallbackUrl.origin + fallbackUrl.pathname).toBe(
+      "https://geocoding-api.open-meteo.com/v1/search",
+    );
+    expect(fallbackUrl.searchParams.get("name")).toBe("duisbur");
+    expect(fallbackUrl.searchParams.get("countryCode")).toBe("DE");
+    expect(fallbackUrl.searchParams.get("language")).toBe("en");
+
+    expect(results).toEqual([
+      {
+        label: "Duisburg, North Rhine-Westphalia",
+        city: "Duisburg",
+        state: "NW",
+        point: { lat: 51.43247, lon: 6.76516 },
+      },
+      {
+        label: "Wedau, Duisburg, North Rhine-Westphalia",
+        city: "Duisburg",
+        state: "NW",
+        point: { lat: 51.3921, lon: 6.79387 },
+      },
+    ]);
+  });
+
+  it("falls back to Nominatim when Photon is unreachable and Open-Meteo returns no matches (e.g. postcodes or street addresses)", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED 116.202.51.114:443"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            lat: "51.4326231",
+            lon: "6.7678271",
+            name: "47051",
+            display_name: "47051, Duisburg, Nordrhein-Westfalen, Deutschland",
+            address: {
+              postcode: "47051",
+              city: "Duisburg",
+              state: "Nordrhein-Westfalen",
+              "ISO3166-2-lvl4": "DE-NW",
+              country: "Deutschland",
+              country_code: "de",
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("47051", "de");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const nominatimUrl = new URL(String(fetchMock.mock.calls[2]?.[0]));
+    expect(nominatimUrl.origin + nominatimUrl.pathname).toBe(
+      "https://nominatim.openstreetmap.org/search",
+    );
+    expect(nominatimUrl.searchParams.get("q")).toBe("47051");
+    expect(nominatimUrl.searchParams.get("countrycodes")).toBe("de");
+
+    expect(results).toEqual([
+      {
+        label: "47051 Duisburg, Nordrhein-Westfalen",
+        city: "Duisburg",
+        postcode: "47051",
+        state: "NW",
+        point: { lat: 51.4326231, lon: 6.7678271 },
+      },
+    ]);
+  });
+
+  it("throws GEOCODE_EMPTY when Photon is unavailable and fallback providers confirm zero matches", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(jsonResponse([]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await searchPlaces("zzzzzznotaplace", "en").catch((e: unknown) => e);
+    expect(isRouteEngineError(err)).toBe(true);
+    expect((err as RouteEngineError).code).toBe("GEOCODE_EMPTY");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("maps HTTP 5xx/429 errors, network failures, malformed JSON, and invalid schemas/coordinates to UPSTREAM_UNAVAILABLE without caching failures", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }))
-      .mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }))
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(new Response("<html>oops</html>", { status: 200 }))
-      .mockResolvedValueOnce(jsonResponse({ type: "FeatureCollection", features: "not-an-array" }))
-      .mockResolvedValueOnce(
+    const photonResponses: Array<() => Promise<Response>> = [
+      async () => new Response("Service Unavailable", { status: 503 }),
+      async () => new Response("Too Many Requests", { status: 429 }),
+      async () => {
+        throw new TypeError("network down");
+      },
+      async () => new Response("<html>oops</html>", { status: 200 }),
+      async () => jsonResponse({ type: "FeatureCollection", features: "not-an-array" }),
+      async () =>
         jsonResponse({
           type: "FeatureCollection",
           features: [
@@ -340,8 +506,21 @@ describe("searchPlaces", () => {
             },
           ],
         }),
-      )
-      .mockResolvedValueOnce(jsonResponse(searchMuenchenDeFixture));
+      async () => jsonResponse(searchMuenchenDeFixture),
+    ];
+
+    let photonCallIndex = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://photon.komoot.io/api/")) {
+        const next = photonResponses[photonCallIndex++];
+        if (!next) {
+          throw new Error("Unexpected extra Photon call");
+        }
+        return next();
+      }
+      return new Response("Fallback unavailable", { status: 503 });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const http503Err = await searchPlaces("München", "de").catch((e: unknown) => e);
@@ -376,6 +555,301 @@ describe("searchPlaces", () => {
 
     const recovered = await searchPlaces("München", "de");
     expect(recovered).toHaveLength(2);
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(photonCallIndex).toBe(7);
+  });
+
+  it("resolves Bundesland from Nominatim address.state even when ISO3166-2-lvl4 is omitted", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            lat: "48.13743",
+            lon: "11.57549",
+            name: "Marienplatz",
+            display_name: "Marienplatz, 80331 München, Bayern, Deutschland",
+            address: {
+              road: "Marienplatz",
+              postcode: "80331",
+              city: "München",
+              state: "Bayern",
+              country: "Deutschland",
+              country_code: "de",
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Marienplatz 80331", "de");
+
+    expect(results).toEqual([
+      {
+        label: "Marienplatz, 80331 München, Bayern",
+        city: "München",
+        postcode: "80331",
+        state: "BY",
+        point: { lat: 48.13743, lon: 11.57549 },
+      },
+    ]);
+  });
+
+  it("throws UPSTREAM_UNAVAILABLE when Open-Meteo returns 0 matches and Nominatim fails (429/503) instead of false GEOCODE_EMPTY", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await searchPlaces("47051", "de").catch((e: unknown) => e);
+    expect(isRouteEngineError(err)).toBe(true);
+    expect((err as RouteEngineError).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls through to Nominatim when Open-Meteo returns error:true, invalid schema, or out-of-range coordinates without caching invalid payloads", async () => {
+    const openMeteoBadResponses = [
+      jsonResponse({ error: true, reason: "Database unavailable" }),
+      jsonResponse({ results: null }),
+      jsonResponse({
+        results: [
+          {
+            name: "Bad Coords",
+            latitude: 95,
+            longitude: 10,
+            country_code: "DE",
+          },
+        ],
+      }),
+    ];
+
+    let badIndex = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://photon.komoot.io/api/")) {
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      if (url.startsWith("https://geocoding-api.open-meteo.com/v1/search")) {
+        return openMeteoBadResponses[badIndex++] ?? jsonResponse({ generationtime_ms: 0.1 });
+      }
+      return jsonResponse([
+        {
+          lat: "51.4326231",
+          lon: "6.7678271",
+          name: "47051",
+          address: {
+            postcode: "47051",
+            city: "Duisburg",
+            state: "Nordrhein-Westfalen",
+            country_code: "de",
+          },
+        },
+      ]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (let i = 0; i < 3; i += 1) {
+      clearHttpCache();
+      const results = await searchPlaces("47051", "de");
+      expect(results[0]?.state).toBe("NW");
+    }
+    expect(badIndex).toBe(3);
+  });
+
+  it("rejects blank, whitespace, non-numeric, or out-of-range Nominatim coordinates without coercing to Null Island or caching", async () => {
+    const badNominatimPayloads = [
+      [{ lat: "", lon: "", name: "Blank", address: { city: "Berlin", country_code: "de" } }],
+      [
+        {
+          lat: "   ",
+          lon: "13.4",
+          name: "Spaces",
+          address: { city: "Berlin", country_code: "de" },
+        },
+      ],
+      [{ lat: "abc", lon: "13.4", name: "NaN", address: { city: "Berlin", country_code: "de" } }],
+      [
+        {
+          lat: "95",
+          lon: "13.4",
+          name: "OutOfRange",
+          address: { city: "Berlin", country_code: "de" },
+        },
+      ],
+    ];
+
+    let payloadIndex = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://photon.komoot.io/api/")) {
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      if (url.startsWith("https://geocoding-api.open-meteo.com/v1/search")) {
+        return jsonResponse({ generationtime_ms: 0.1 });
+      }
+      const next = badNominatimPayloads[payloadIndex++];
+      if (next) {
+        return jsonResponse(next);
+      }
+      return jsonResponse([
+        {
+          lat: "52.52",
+          lon: "13.405",
+          name: "Berlin",
+          address: { city: "Berlin", state: "Berlin", country_code: "de" },
+        },
+      ]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (let i = 0; i < badNominatimPayloads.length; i += 1) {
+      const err = await searchPlaces("10117", "de").catch((e: unknown) => e);
+      expect(isRouteEngineError(err)).toBe(true);
+      expect((err as RouteEngineError).code).toBe("UPSTREAM_UNAVAILABLE");
+    }
+
+    // Invalid Nominatim responses must not be cached, so recovery succeeds immediately
+    const recovered = await searchPlaces("10117", "de");
+    expect(recovered[0]?.point).toEqual({ lat: 52.52, lon: 13.405 });
+  });
+
+  it("skips Nominatim for incomplete postcode prefixes and <3-char queries when Open-Meteo returns no matches", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://photon.komoot.io/api/")) {
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      if (url.startsWith("https://geocoding-api.open-meteo.com/v1/search")) {
+        return jsonResponse({ generationtime_ms: 0.1 });
+      }
+      throw new Error(`Nominatim must not be called for incomplete prefix: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const shortErr = await searchPlaces("xy", "de").catch((e: unknown) => e);
+    expect(isRouteEngineError(shortErr)).toBe(true);
+    expect((shortErr as RouteEngineError).code).toBe("GEOCODE_EMPTY");
+
+    const partialPostcodeErr = await searchPlaces("4705", "de").catch((e: unknown) => e);
+    expect(isRouteEngineError(partialPostcodeErr)).toBe(true);
+    expect((partialPostcodeErr as RouteEngineError).code).toBe("GEOCODE_EMPTY");
+
+    // 2 calls per query (Photon + Open-Meteo), 0 Nominatim calls
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("suppresses official city-state labels like 'Land Berlin' while preserving 'Bremerhaven, Bremen' and avoiding non-settlement city mislabeling", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED"))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          results: [
+            {
+              name: "Berlin",
+              latitude: 52.52,
+              longitude: 13.405,
+              country_code: "DE",
+              feature_code: "PPLC",
+              admin1: "Land Berlin",
+              admin4: "Berlin",
+            },
+            {
+              name: "Berlin",
+              latitude: 52.5201,
+              longitude: 13.4051,
+              country_code: "DE",
+              feature_code: "PPLC",
+              admin1: "Berlin",
+              admin4: "Berlin",
+            },
+            {
+              name: "Bremerhaven",
+              latitude: 53.5396,
+              longitude: 8.5809,
+              country_code: "DE",
+              feature_code: "PPLA3",
+              admin1: "Bremen",
+              admin4: "Bremerhaven",
+            },
+            {
+              name: "Bavaria",
+              latitude: 48.7904,
+              longitude: 11.4979,
+              country_code: "DE",
+              feature_code: "ADM1",
+              admin1: "Bavaria",
+            },
+            {
+              name: "Zugspitze",
+              latitude: 47.4211,
+              longitude: 10.9854,
+              country_code: "DE",
+              feature_code: "MT",
+              admin1: "Bavaria",
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const openMeteoResults = await searchPlaces("Berlin", "en");
+    expect(openMeteoResults).toEqual([
+      {
+        label: "Berlin",
+        city: "Berlin",
+        state: "BE",
+        point: { lat: 52.52, lon: 13.405 },
+      },
+      {
+        label: "Bremerhaven, Bremen",
+        city: "Bremerhaven",
+        state: "HB",
+        point: { lat: 53.5396, lon: 8.5809 },
+      },
+      {
+        label: "Bavaria",
+        state: "BY",
+        point: { lat: 48.7904, lon: 11.4979 },
+      },
+      {
+        label: "Zugspitze, Bavaria",
+        state: "BY",
+        point: { lat: 47.4211, lon: 10.9854 },
+      },
+    ]);
+
+    // Nominatim must not label a POI named 'Hamburg' in Bayern as city: 'Hamburg'
+    clearHttpCache();
+    const nominatimMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("connect ECONNREFUSED"))
+      .mockResolvedValueOnce(jsonResponse({ generationtime_ms: 0.1 }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            lat: "48.14",
+            lon: "11.58",
+            name: "Hamburg",
+            address: {
+              state: "Bayern",
+              country_code: "de",
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal("fetch", nominatimMock);
+
+    const nominatimResults = await searchPlaces("Hamburg Bayern", "de");
+    expect(nominatimResults).toEqual([
+      {
+        label: "Hamburg, Bayern",
+        state: "BY",
+        point: { lat: 48.14, lon: 11.58 },
+      },
+    ]);
   });
 });

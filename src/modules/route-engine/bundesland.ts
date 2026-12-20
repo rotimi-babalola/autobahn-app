@@ -7,6 +7,7 @@ import {
 import { formatRoundedCoord, isValidGeoPoint } from "@/lib/geo";
 import { DEFAULT_HTTP_TIMEOUT_MS, fetchJsonWithCache } from "@/lib/http";
 import { classifyPhotonCountry, PhotonFeatureCollectionSchema } from "./photon";
+import { GEOCODE_USER_AGENT } from "./shared";
 import type { BundeslandCode, GeoPoint } from "./types";
 
 export { resolveBundeslandCode, resolveCityStateCode };
@@ -105,6 +106,7 @@ export async function resolveBundeslandForPoint(
       ttlSeconds: PHOTON_REVERSE_CACHE_TTL_SECONDS,
       timeoutMs: budgetMs,
       cacheKey,
+      headers: { "user-agent": GEOCODE_USER_AGENT },
       parse: (data) => PhotonFeatureCollectionSchema.parse(data),
     });
 
