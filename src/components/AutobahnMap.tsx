@@ -1,10 +1,14 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
+import type { MapLayerKey } from "@/lib/domain";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import type { AppShellSlotProps } from "./app-shell-types";
 import { createMapEngine, type AutobahnMapEngine, type MapFallbackReason } from "./map-engine";
+import { prepareMapPlan, type PreparedMapPlan } from "./map-geometry";
+import { DEFAULT_MAP_LAYER_VISIBILITY, type MapLayerVisibility } from "./map-markers";
+import { MapLayerToggles } from "./MapLayerToggles";
 import type { PlanRequestState } from "./usePlanRequest";
 
 export type AutobahnMapProps = AppShellSlotProps;
@@ -91,9 +95,29 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   const { format, t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AutobahnMapEngine | null>(null);
-  const latestSyncedPlanRef = useRef<TripPlanResponse | null>(
+  const [layerVisibility, setLayerVisibility] = useState<MapLayerVisibility>(
+    DEFAULT_MAP_LAYER_VISIBILITY,
+  );
+  const [lastResolvedPlan, setLastResolvedPlan] = useState<TripPlanResponse | null>(() =>
     requestState.status === "ready" ? requestState.plan : null,
   );
+
+  const activePlan =
+    requestState.status === "ready"
+      ? requestState.plan
+      : requestState.status === "loading"
+        ? lastResolvedPlan
+        : null;
+
+  if (requestState.status !== "loading" && lastResolvedPlan !== activePlan) {
+    setLastResolvedPlan(activePlan);
+  }
+
+  const preparedPlan = useMemo(() => prepareMapPlan(activePlan), [activePlan]);
+  const syncedPlan = activePlan === null ? null : preparedPlan;
+
+  const latestSyncedPlanRef = useRef<PreparedMapPlan | null>(syncedPlan);
+  const latestVisibilityRef = useRef<MapLayerVisibility>(layerVisibility);
   const [fallbackReason, setFallbackReason] = useState<MapFallbackReason | null>(null);
 
   useEffect(() => {
@@ -128,6 +152,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
         }
 
         engineRef.current = engine;
+        engine.syncLayerVisibility(latestVisibilityRef.current);
         engine.syncPlan(latestSyncedPlanRef.current);
       })
       .catch(() => {
@@ -142,13 +167,21 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   }, []);
 
   useEffect(() => {
-    if (requestState.status === "loading") {
-      return;
-    }
-    const nextPlan = requestState.status === "ready" ? requestState.plan : null;
-    latestSyncedPlanRef.current = nextPlan;
-    engineRef.current?.syncPlan(nextPlan);
-  }, [requestState]);
+    latestSyncedPlanRef.current = syncedPlan;
+    engineRef.current?.syncPlan(syncedPlan);
+  }, [syncedPlan]);
+
+  useEffect(() => {
+    latestVisibilityRef.current = layerVisibility;
+    engineRef.current?.syncLayerVisibility(layerVisibility);
+  }, [layerVisibility]);
+
+  const handleToggleLayer = useCallback((layer: MapLayerKey) => {
+    setLayerVisibility((prev) => ({
+      ...prev,
+      [layer]: !prev[layer],
+    }));
+  }, []);
 
   const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
@@ -167,17 +200,25 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     <div className="relative h-full w-full overflow-hidden bg-surface-subtle">
       <div ref={containerRef} data-map-canvas="true" className="h-full w-full" />
 
-      {requestState.status === "loading" ? (
-        <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
-          <p
-            role="status"
-            aria-live="polite"
-            className="rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-sm font-medium text-ink shadow-float"
-          >
-            {t("map.loading")}
-          </p>
-        </div>
-      ) : null}
+      <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-start gap-2 px-3 sm:top-4 sm:px-4">
+        <MapLayerToggles
+          visibility={layerVisibility}
+          counts={preparedPlan.layerCounts}
+          onToggleLayer={handleToggleLayer}
+        />
+
+        {requestState.status === "loading" ? (
+          <div className="flex w-full justify-center">
+            <p
+              role="status"
+              aria-live="polite"
+              className="rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-sm font-medium text-ink shadow-float"
+            >
+              {t("map.loading")}
+            </p>
+          </div>
+        ) : null}
+      </div>
 
       {requestState.status === "idle" || requestState.status === "error" ? (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pb-32 text-center lg:pb-6">

@@ -8,7 +8,8 @@ import { AppShell } from "@/components/AppShell";
 import { I18nProvider } from "@/i18n/provider";
 import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
-import { createMapLibreMockState, createMockMapInstance } from "./maplibre-mock";
+import { createMapLibreMockState } from "./maplibre-mock";
+import { createMapLibreModuleMock, flushAsyncImports, stubMatchMedia } from "./map-test-helpers";
 import {
   createComponentTestHarness,
   createDeferred,
@@ -27,46 +28,11 @@ function getMapLibreMockState() {
   return maplibreMockState.state;
 }
 
-vi.mock("maplibre-gl", () => ({
-  Map: vi.fn((options: Record<string, unknown>) => {
-    const state = getMapLibreMockState();
-    if (state.shouldThrowOnCreate) {
-      throw state.createError;
-    }
-    return createMockMapInstance(options, state);
-  }),
-  NavigationControl: vi.fn((options?: Record<string, unknown>) => ({
-    kind: "NavigationControl",
-    options,
-  })),
-  setWorkerUrl: vi.fn((url: string) => {
-    getMapLibreMockState().workerUrls.push(url);
-  }),
-}));
-
-async function flushAsyncImports(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
+vi.mock("maplibre-gl", () => createMapLibreModuleMock(getMapLibreMockState));
 
 function mockElementDimensions(element: Element, width: number, height: number): void {
   Object.defineProperty(element, "clientWidth", { configurable: true, value: width });
   Object.defineProperty(element, "clientHeight", { configurable: true, value: height });
-}
-
-function stubMatchMedia(matcher: (query: string) => boolean): void {
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn((query: string) => ({
-      matches: matcher(query),
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  );
 }
 
 function createFrankfurtCologneTrip(): TripPlanResponse {
