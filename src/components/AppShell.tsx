@@ -26,7 +26,8 @@ import {
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
-import { FallbackMapSurface, FallbackResultsSurface } from "./AppShellFallbacks";
+import { FallbackResultsSurface } from "./AppShellFallbacks";
+import { AutobahnMap } from "./AutobahnMap";
 import { type AppShellSlotProps, type MapFocusKind, type MapFocusTarget } from "./app-shell-types";
 import { CorridorPicker } from "./CorridorPicker";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
@@ -369,7 +370,9 @@ const MapSlotBoundary = memo(function MapSlotBoundary({
   if (renderMap) {
     return <>{renderMap({ requestState, focusedItem, onFocusItem })}</>;
   }
-  return <FallbackMapSurface requestState={requestState} />;
+  return (
+    <AutobahnMap requestState={requestState} focusedItem={focusedItem} onFocusItem={onFocusItem} />
+  );
 });
 
 type ReadyPlanRequestState = Extract<PlanRequestState, { readonly status: "ready" }>;
