@@ -32,6 +32,7 @@ export interface MockMapInstance {
   getLayer: ReturnType<typeof vi.fn>;
   setLayoutProperty: ReturnType<typeof vi.fn>;
   getCanvas: ReturnType<typeof vi.fn>;
+  getZoom: ReturnType<typeof vi.fn>;
   queryRenderedFeatures: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
   easeTo: ReturnType<typeof vi.fn>;
@@ -183,6 +184,7 @@ export function createMockMapInstance(
       return instance;
     }),
     getCanvas: vi.fn(() => canvas),
+    getZoom: vi.fn(() => (typeof options.zoom === "number" ? options.zoom : 5.5)),
     queryRenderedFeatures: vi.fn(() => []),
     fitBounds: vi.fn(),
     easeTo: vi.fn(),

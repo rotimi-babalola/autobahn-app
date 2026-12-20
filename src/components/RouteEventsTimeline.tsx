@@ -117,8 +117,28 @@ function renderTimelineList<T>(
   );
 }
 
+function getTimelineTabForFocus(focusedItem: MapFocusTarget | null): TimelineCategory | null {
+  if (focusedItem === null) {
+    return null;
+  }
+  switch (focusedItem.kind) {
+    case "closure":
+      return "closures";
+    case "warning":
+      return "warnings";
+    case "roadwork":
+      return "roadworks";
+    case "weather_segment":
+      return "weather";
+    case "fuel_stop":
+    case "ev_stop":
+      return null;
+  }
+}
+
 interface TabSelectionState {
   readonly plan: RouteEventsTimelinePlan;
+  readonly focusedItem: MapFocusTarget | null;
   readonly activeTab: TimelineCategory;
 }
 
@@ -137,19 +157,29 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
 
   const [selection, setSelection] = useState<TabSelectionState>(() => ({
     plan,
-    activeTab: defaultTab,
+    focusedItem,
+    activeTab: getTimelineTabForFocus(focusedItem) ?? defaultTab,
   }));
 
   const hasPlanChanged = selection.plan !== plan;
+  const hasFocusChanged = selection.focusedItem !== focusedItem;
 
+  let activeTab = selection.activeTab;
   if (hasPlanChanged) {
+    activeTab = getTimelineTabForFocus(focusedItem) ?? defaultTab;
     setSelection({
       plan,
-      activeTab: defaultTab,
+      focusedItem,
+      activeTab,
+    });
+  } else if (hasFocusChanged) {
+    activeTab = getTimelineTabForFocus(focusedItem) ?? selection.activeTab;
+    setSelection({
+      plan,
+      focusedItem,
+      activeTab,
     });
   }
-
-  const activeTab = hasPlanChanged ? defaultTab : selection.activeTab;
 
   const setActiveTab = (nextTab: TimelineCategory) => {
     setSelection((prev) => (prev.activeTab === nextTab ? prev : { ...prev, activeTab: nextTab }));

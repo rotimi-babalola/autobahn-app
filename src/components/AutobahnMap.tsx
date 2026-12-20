@@ -4,11 +4,26 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { MapLayerKey } from "@/lib/domain";
 import type { TripPlanResponse } from "@/types/trip-plan";
-import type { AppShellSlotProps } from "./app-shell-types";
-import { createMapEngine, type AutobahnMapEngine, type MapFallbackReason } from "./map-engine";
-import { prepareMapPlan, type PreparedMapPlan } from "./map-geometry";
-import { DEFAULT_MAP_LAYER_VISIBILITY, type MapLayerVisibility } from "./map-markers";
+import type { AppShellSlotProps, MapFocusTarget } from "./app-shell-types";
+import {
+  createMapEngine,
+  type AutobahnMapEngine,
+  type MapFallbackReason,
+  type MapFocusSyncPayload,
+} from "./map-engine";
+import {
+  buildFocusedMarkerFeatureCollection,
+  buildSelectedRouteSegment,
+  prepareMapPlan,
+  type PreparedMapPlan,
+} from "./map-geometry";
+import {
+  DEFAULT_MAP_LAYER_VISIBILITY,
+  getMapLayerForFocusKind,
+  type MapLayerVisibility,
+} from "./map-markers";
 import { MapLayerToggles } from "./MapLayerToggles";
+import { MapSelectionPopup, resolveMapSelection } from "./MapSelectionPopup";
 import type { PlanRequestState } from "./usePlanRequest";
 
 export type AutobahnMapProps = AppShellSlotProps;
@@ -91,7 +106,11 @@ function MapFallbackSurface({
   );
 }
 
-export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnMapProps) {
+export const AutobahnMap = memo(function AutobahnMap({
+  requestState,
+  focusedItem,
+  onFocusItem,
+}: AutobahnMapProps) {
   const { format, t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AutobahnMapEngine | null>(null);
@@ -101,6 +120,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   const [lastResolvedPlan, setLastResolvedPlan] = useState<TripPlanResponse | null>(() =>
     requestState.status === "ready" ? requestState.plan : null,
   );
+  const [lastHandledFocus, setLastHandledFocus] = useState<MapFocusTarget | null>(focusedItem);
 
   const activePlan =
     requestState.status === "ready"
@@ -113,12 +133,40 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     setLastResolvedPlan(activePlan);
   }
 
+  if (focusedItem !== lastHandledFocus) {
+    setLastHandledFocus(focusedItem);
+    if (focusedItem !== null) {
+      const requiredLayer = getMapLayerForFocusKind(focusedItem.kind);
+      if (!layerVisibility[requiredLayer]) {
+        setLayerVisibility((prev) =>
+          prev[requiredLayer] ? prev : { ...prev, [requiredLayer]: true },
+        );
+      }
+    }
+  }
+
   const preparedPlan = useMemo(() => prepareMapPlan(activePlan), [activePlan]);
   const syncedPlan = activePlan === null ? null : preparedPlan;
 
+  const focusSyncPayload = useMemo<MapFocusSyncPayload>(
+    () => ({
+      target: focusedItem,
+      selectedSegment: buildSelectedRouteSegment(activePlan, focusedItem),
+      focusedMarker: buildFocusedMarkerFeatureCollection(focusedItem),
+      panToTarget: focusedItem !== null,
+    }),
+    [activePlan, focusedItem],
+  );
+
   const latestSyncedPlanRef = useRef<PreparedMapPlan | null>(syncedPlan);
   const latestVisibilityRef = useRef<MapLayerVisibility>(layerVisibility);
+  const latestFocusPayloadRef = useRef<MapFocusSyncPayload>(focusSyncPayload);
+  const onFocusItemRef = useRef(onFocusItem);
   const [fallbackReason, setFallbackReason] = useState<MapFallbackReason | null>(null);
+
+  useEffect(() => {
+    onFocusItemRef.current = onFocusItem;
+  }, [onFocusItem]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -139,6 +187,14 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
       container,
       signal: controller.signal,
       onFatalError: enterFallback,
+      onMarkerSelect: (target) => {
+        onFocusItemRef.current(target);
+      },
+      onEmptyMapClick: () => {
+        if (latestFocusPayloadRef.current.target !== null) {
+          onFocusItemRef.current(null);
+        }
+      },
     })
       .then((engine) => {
         if (controller.signal.aborted) {
@@ -154,6 +210,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
         engineRef.current = engine;
         engine.syncLayerVisibility(latestVisibilityRef.current);
         engine.syncPlan(latestSyncedPlanRef.current);
+        engine.syncFocus(latestFocusPayloadRef.current);
       })
       .catch(() => {
         enterFallback("webgl");
@@ -176,12 +233,37 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     engineRef.current?.syncLayerVisibility(layerVisibility);
   }, [layerVisibility]);
 
-  const handleToggleLayer = useCallback((layer: MapLayerKey) => {
-    setLayerVisibility((prev) => ({
-      ...prev,
-      [layer]: !prev[layer],
-    }));
-  }, []);
+  useEffect(() => {
+    latestFocusPayloadRef.current = focusSyncPayload;
+    engineRef.current?.syncFocus(focusSyncPayload);
+  }, [focusSyncPayload]);
+
+  const handleToggleLayer = useCallback(
+    (layer: MapLayerKey) => {
+      const nextVisible = !layerVisibility[layer];
+      setLayerVisibility((prev) => ({
+        ...prev,
+        [layer]: !prev[layer],
+      }));
+      if (
+        !nextVisible &&
+        focusedItem !== null &&
+        getMapLayerForFocusKind(focusedItem.kind) === layer
+      ) {
+        onFocusItem(null);
+      }
+    },
+    [layerVisibility, focusedItem, onFocusItem],
+  );
+
+  const resolvedSelection = useMemo(
+    () => resolveMapSelection(activePlan, focusedItem),
+    [activePlan, focusedItem],
+  );
+
+  const handleClosePopup = useCallback(() => {
+    onFocusItem(null);
+  }, [onFocusItem]);
 
   const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
@@ -227,6 +309,8 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
           </p>
         </div>
       ) : null}
+
+      <MapSelectionPopup selection={resolvedSelection} onClose={handleClosePopup} />
 
       {readyAnnouncement ? (
         <p role="status" aria-live="polite" className="sr-only">

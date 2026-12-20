@@ -11,7 +11,7 @@ import { DemoPriceBadge } from "./DemoPriceBadge";
 
 export const MAX_EV_DESCRIPTION_LINES = 3;
 
-const NAV_LINK_CLASS =
+export const NAV_LINK_CLASS =
   "inline-flex min-h-[44px] items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft";
 
 export interface StopCardListProps {
@@ -37,7 +37,7 @@ interface StopCardFrameProps {
   readonly children: ReactNode;
 }
 
-function getDistinctBrand(name: string, brand: string): string | null {
+export function getDistinctBrand(name: string, brand: string): string | null {
   const trimmedBrand = brand.trim();
   if (trimmedBrand.length === 0) {
     return null;
@@ -48,13 +48,13 @@ function getDistinctBrand(name: string, brand: string): string | null {
   return trimmedBrand;
 }
 
-function formatFuelAddress(stop: Pick<FuelStop, "street" | "postCode" | "place">): string {
+export function formatFuelAddress(stop: Pick<FuelStop, "street" | "postCode" | "place">): string {
   const street = stop.street.trim();
   const cityLine = [stop.postCode.trim(), stop.place.trim()].filter(Boolean).join(" ");
   return [street, cityLine].filter(Boolean).join(", ");
 }
 
-function getConciseDescriptionLines(lines: readonly string[]): string[] {
+export function getConciseDescriptionLines(lines: readonly string[]): string[] {
   const result: string[] = [];
   for (const rawLine of lines) {
     const line = rawLine.trim();

@@ -1,7 +1,10 @@
 "use client";
 
 import type { GeoJSONSource, MapEventType, Map as MapLibreMap, PointLike } from "maplibre-gl";
+import type { MapFocusKind, MapFocusTarget } from "./app-shell-types";
 import {
+  FOCUSED_MARKER_SOURCE_ID,
+  FOCUS_MARKER_MIN_ZOOM,
   GERMANY_OVERVIEW_CAMERA,
   MOBILE_BOTTOM_SHEET_CLEARANCE_PX,
   MOBILE_VIEWPORT_BREAKPOINT_PX,
@@ -10,32 +13,49 @@ import {
   ROUTE_ENDPOINTS_SOURCE_ID,
   ROUTE_FIT_MAX_ZOOM,
   ROUTE_FIT_PADDING,
+  ROUTE_SELECTED_SOURCE_ID,
   ROUTE_SOURCE_ID,
+  type FocusedMarkerProperties,
   type MapCameraTarget,
   type PreparedMapPlan,
+  type SelectedRouteSegmentProperties,
 } from "./map-geometry";
 import {
   applyLayerVisibilityToMap,
-  CLUSTER_LAYER_BY_ID,
   ensureBaseRouteLayers,
   ensureMarkerLayers,
-  TOP_DOWN_CLUSTER_LAYERS,
-  type ClusterLayerMetadata,
+  INTERACTIVE_LAYER_BY_ID,
+  TOP_DOWN_INTERACTIVE_LAYERS,
+  type InteractiveLayerMetadata,
 } from "./map-layers";
 import {
-  CLUSTERED_MAP_LAYER_KEYS,
+  createEmptyFeatureCollection,
   DEFAULT_MAP_LAYER_VISIBILITY,
   MAP_LAYER_KEYS,
   MAP_LAYER_SOURCE_IDS,
+  toLngLat,
   type ClusteredMapLayerKey,
   type MapLayerVisibility,
+  type PointFeatureCollection,
+  type PointGeometry,
 } from "./map-markers";
 
 export type MapFallbackReason = "webgl" | "style";
 
+export interface MapFocusSyncPayload {
+  readonly target: MapFocusTarget | null;
+  readonly selectedSegment: GeoJSON.FeatureCollection<
+    GeoJSON.LineString,
+    SelectedRouteSegmentProperties
+  >;
+  readonly focusedMarker: PointFeatureCollection<FocusedMarkerProperties>;
+  readonly panToTarget: boolean;
+}
+
 export interface AutobahnMapEngine {
   syncPlan(plan: PreparedMapPlan | null): void;
   syncLayerVisibility(visibility: MapLayerVisibility): void;
+  syncFocus(focus: MapFocusSyncPayload): void;
   destroy(): void;
 }
 
@@ -43,6 +63,8 @@ export interface CreateMapEngineOptions {
   readonly container: HTMLElement;
   readonly signal: AbortSignal;
   readonly onFatalError?: (reason: MapFallbackReason) => void;
+  readonly onMarkerSelect?: (target: MapFocusTarget) => void;
+  readonly onEmptyMapClick?: () => void;
 }
 
 const CAMERA_ANIMATION_DURATION_MS = 600;
@@ -185,52 +207,95 @@ function configureMapLibreWorker(maplibre: typeof import("maplibre-gl")): void {
   }
 }
 
-interface TopmostClusterHit {
-  readonly layer: ClusterLayerMetadata;
-  readonly clusterId: number;
-  readonly center: [number, number];
+const VALID_FOCUS_KINDS = new Set<string>([
+  "fuel_stop",
+  "ev_stop",
+  "closure",
+  "warning",
+  "roadwork",
+  "weather_segment",
+]);
+
+function isMapFocusKind(value: unknown): value is MapFocusKind {
+  return typeof value === "string" && VALID_FOCUS_KINDS.has(value);
 }
 
-function queryTopmostClusterHit(
+type TopmostInteractiveHit =
+  | {
+      readonly role: "cluster";
+      readonly layer: Extract<InteractiveLayerMetadata, { readonly role: "cluster" }>;
+      readonly clusterId: number;
+      readonly center: [number, number];
+    }
+  | {
+      readonly role: "marker";
+      readonly layer: Extract<InteractiveLayerMetadata, { readonly role: "marker" }>;
+      readonly target: MapFocusTarget;
+    };
+
+function queryTopmostInteractiveHit(
   map: MapLibreMap,
   point: PointLike | undefined,
   visibility: MapLayerVisibility,
-): TopmostClusterHit | null {
+): TopmostInteractiveHit | null {
   if (!point || typeof map.queryRenderedFeatures !== "function") {
     return null;
   }
 
-  const visibleClusterLayerIds = TOP_DOWN_CLUSTER_LAYERS.filter(
-    (entry) => visibility[entry.key] && map.getLayer(entry.clusterLayerId),
-  ).map((entry) => entry.clusterLayerId);
+  const visibleLayerIds = TOP_DOWN_INTERACTIVE_LAYERS.filter(
+    (entry) => visibility[entry.key] && map.getLayer(entry.layerId),
+  ).map((entry) => entry.layerId);
 
-  if (visibleClusterLayerIds.length === 0) {
+  if (visibleLayerIds.length === 0) {
     return null;
   }
 
   let rendered: ReturnType<MapLibreMap["queryRenderedFeatures"]>;
   try {
-    rendered = map.queryRenderedFeatures(point, { layers: visibleClusterLayerIds });
+    rendered = map.queryRenderedFeatures(point, { layers: visibleLayerIds });
   } catch {
     return null;
   }
-  let bestHit: TopmostClusterHit | null = null;
+  let bestHit: TopmostInteractiveHit | null = null;
 
   for (const feature of rendered) {
     const layerId = feature.layer?.id;
-    const meta = layerId ? CLUSTER_LAYER_BY_ID.get(layerId) : undefined;
+    const meta = layerId ? INTERACTIVE_LAYER_BY_ID.get(layerId) : undefined;
     if (!meta || !visibility[meta.key]) {
       continue;
     }
 
-    const clusterId = feature.properties?.cluster_id;
     const center = extractPointCoordinates(feature.geometry);
-    if (typeof clusterId !== "number" || !Number.isFinite(clusterId) || !center) {
+    if (!center) {
       continue;
     }
 
-    if (!bestHit || meta.priority < bestHit.layer.priority) {
-      bestHit = { layer: meta, clusterId, center };
+    let candidate: TopmostInteractiveHit | null = null;
+
+    if (meta.role === "cluster") {
+      const clusterId = feature.properties?.cluster_id;
+      if (typeof clusterId === "number" && Number.isFinite(clusterId)) {
+        candidate = { role: "cluster", layer: meta, clusterId, center };
+      }
+    } else if (feature.properties?.point_count == null) {
+      const kind = feature.properties?.kind;
+      const rawId = feature.properties?.id;
+      const id = typeof rawId === "string" ? rawId : typeof rawId === "number" ? String(rawId) : "";
+      if (isMapFocusKind(kind) && id.length > 0) {
+        candidate = {
+          role: "marker",
+          layer: meta,
+          target: {
+            kind,
+            id,
+            point: { lat: center[1], lon: center[0] },
+          },
+        };
+      }
+    }
+
+    if (candidate && (!bestHit || candidate.layer.priority < bestHit.layer.priority)) {
+      bestHit = candidate;
     }
   }
 
@@ -241,6 +306,8 @@ export async function createMapEngine({
   container,
   signal,
   onFatalError,
+  onMarkerSelect,
+  onEmptyMapClick,
 }: CreateMapEngineOptions): Promise<AutobahnMapEngine | null> {
   if (signal.aborted) {
     return null;
@@ -275,7 +342,9 @@ export async function createMapEngine({
   let styleReady = false;
   let pendingPlan: PreparedMapPlan | null = null;
   let pendingVisibility: MapLayerVisibility = DEFAULT_MAP_LAYER_VISIBILITY;
+  let pendingFocus: MapFocusSyncPayload | null = null;
   let hadActivePlan = false;
+  let hadActiveFocus = false;
   let cameraActionId = 0;
   let pendingExpansionLayer: ClusteredMapLayerKey | null = null;
   const cleanups: Array<() => void> = [];
@@ -324,13 +393,21 @@ export async function createMapEngine({
     addCleanup(() => map.off(event, listener));
   };
 
-  const bindClusterInteractions = () => {
+  const bindMapInteractions = () => {
     addMapListener("click", (event) => {
       if (destroyed) {
         return;
       }
-      const hit = queryTopmostClusterHit(map, event.point, pendingVisibility);
+      const hit = queryTopmostInteractiveHit(map, event.point, pendingVisibility);
       if (!hit) {
+        onEmptyMapClick?.();
+        return;
+      }
+
+      if (hit.role === "marker") {
+        cameraActionId += 1;
+        pendingExpansionLayer = null;
+        onMarkerSelect?.(hit.target);
         return;
       }
 
@@ -372,7 +449,7 @@ export async function createMapEngine({
       if (destroyed) {
         return;
       }
-      const hit = queryTopmostClusterHit(map, event.point, pendingVisibility);
+      const hit = queryTopmostInteractiveHit(map, event.point, pendingVisibility);
       setMapCursor(map, hit ? "pointer" : "");
     });
 
@@ -381,6 +458,38 @@ export async function createMapEngine({
         setMapCursor(map, "");
       }
     });
+  };
+
+  const applyFocusToMap = (focus: MapFocusSyncPayload) => {
+    if (destroyed || !styleReady) {
+      return;
+    }
+    if (focus.target === null && !hadActiveFocus) {
+      return;
+    }
+
+    getGeoJsonSource(map, ROUTE_SELECTED_SOURCE_ID)?.setData(focus.selectedSegment);
+    getGeoJsonSource(map, FOCUSED_MARKER_SOURCE_ID)?.setData(focus.focusedMarker);
+    hadActiveFocus = focus.target !== null;
+
+    if (focus.target !== null && focus.panToTarget) {
+      const center = toLngLat(focus.target.point);
+      if (center) {
+        cameraActionId += 1;
+        pendingExpansionLayer = null;
+        const duration = prefersReducedMotion() ? 0 : CAMERA_ANIMATION_DURATION_MS;
+        const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : undefined;
+        const zoom =
+          typeof currentZoom === "number" && Number.isFinite(currentZoom)
+            ? Math.max(currentZoom, FOCUS_MARKER_MIN_ZOOM)
+            : FOCUS_MARKER_MIN_ZOOM;
+        try {
+          map.easeTo({ center, zoom, duration });
+        } catch {
+          // Guard against transient zero-size or detached viewport states
+        }
+      }
+    }
   };
 
   const applyPlanToMap = (prepared: PreparedMapPlan | null) => {
@@ -400,6 +509,15 @@ export async function createMapEngine({
     for (const key of MAP_LAYER_KEYS) {
       getGeoJsonSource(map, MAP_LAYER_SOURCE_IDS[key])?.setData(effectivePlan.markers[key]);
     }
+    if (prepared === null && hadActiveFocus) {
+      getGeoJsonSource(map, ROUTE_SELECTED_SOURCE_ID)?.setData(
+        createEmptyFeatureCollection<GeoJSON.LineString, SelectedRouteSegmentProperties>(),
+      );
+      getGeoJsonSource(map, FOCUSED_MARKER_SOURCE_ID)?.setData(
+        createEmptyFeatureCollection<PointGeometry, FocusedMarkerProperties>(),
+      );
+      hadActiveFocus = false;
+    }
 
     hadActivePlan = prepared !== null;
     applyCameraTarget(map, container, effectivePlan.camera);
@@ -412,9 +530,12 @@ export async function createMapEngine({
     styleReady = true;
     ensureBaseRouteLayers(map);
     ensureMarkerLayers(map, pendingVisibility);
-    bindClusterInteractions();
+    bindMapInteractions();
     if (pendingPlan !== null) {
       applyPlanToMap(pendingPlan);
+    }
+    if (pendingFocus !== null && pendingFocus.target !== null) {
+      applyFocusToMap(pendingFocus);
     }
   };
 
@@ -488,9 +609,15 @@ export async function createMapEngine({
       }
       if (styleReady && !destroyed) {
         applyLayerVisibilityToMap(map, visibility);
-        if (CLUSTERED_MAP_LAYER_KEYS.every((key) => !visibility[key])) {
+        if (MAP_LAYER_KEYS.every((key) => !visibility[key])) {
           setMapCursor(map, "");
         }
+      }
+    },
+    syncFocus(focus) {
+      pendingFocus = focus;
+      if (styleReady) {
+        applyFocusToMap(focus);
       }
     },
     destroy,

@@ -19,7 +19,7 @@ interface SemanticBadgeStyle {
   readonly dot: string;
 }
 
-const BADGE_TONES = {
+export const BADGE_TONES = {
   closure: {
     badge: "bg-status-closure-bg text-status-closure-text",
     dot: "bg-status-closure",
@@ -42,7 +42,7 @@ const BADGE_TONES = {
   },
 } as const satisfies Record<string, SemanticBadgeStyle>;
 
-const ROAD_EVENT_BADGE_STYLES: Readonly<Record<RoadEventCategory, SemanticBadgeStyle>> = {
+export const ROAD_EVENT_BADGE_STYLES: Readonly<Record<RoadEventCategory, SemanticBadgeStyle>> = {
   closure: BADGE_TONES.closure,
   warning: BADGE_TONES.warning,
   roadwork: BADGE_TONES.roadwork,
@@ -64,15 +64,18 @@ const CONGESTION_RISK_STYLES: Readonly<Record<RiskLevel, SemanticBadgeStyle>> = 
 const FOCUS_BUTTON_BASE_CLASS =
   "inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors";
 
-function getValidDistanceKm(value: number | undefined): number | null {
+export function getValidDistanceKm(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function formatFiniteMetric(value: number | null, formatter: (num: number) => string): string {
+export function formatFiniteMetric(
+  value: number | null,
+  formatter: (num: number) => string,
+): string {
   return value !== null && Number.isFinite(value) ? formatter(value) : "--";
 }
 
-function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
+export function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
   const result: string[] = [];
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
@@ -83,7 +86,7 @@ function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
   return result;
 }
 
-function getUniqueHazards(hazards: readonly WeatherHazard[]): WeatherHazard[] {
+export function getUniqueHazards(hazards: readonly WeatherHazard[]): WeatherHazard[] {
   const unique: WeatherHazard[] = [];
   const seen = new Set<WeatherHazard>();
   for (const hazard of hazards) {
@@ -97,7 +100,7 @@ function getUniqueHazards(hazards: readonly WeatherHazard[]): WeatherHazard[] {
 
 type BadgeDataAttrs = Readonly<Record<`data-${string}`, string>>;
 
-function StatusBadge({
+export function StatusBadge({
   style,
   children,
   dataAttrs,
@@ -117,7 +120,13 @@ function StatusBadge({
   );
 }
 
-function MetadataField({ label, value }: { readonly label: string; readonly value: string }) {
+export function MetadataField({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: string;
+}) {
   return (
     <span className="min-w-0 max-w-full tabular-nums break-words [overflow-wrap:anywhere]">
       <span className="font-medium text-ink">{label}: </span>
@@ -179,7 +188,13 @@ function TimelineCardFrame({
   );
 }
 
-function WeatherMetricTile({ label, value }: { readonly label: string; readonly value: string }) {
+export function WeatherMetricTile({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: string;
+}) {
   return (
     <div className="min-w-0 rounded-input bg-surface-subtle px-3 py-2">
       <dt className="text-[11px] leading-4 text-ink-body">{label}</dt>
