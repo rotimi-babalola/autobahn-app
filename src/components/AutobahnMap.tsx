@@ -301,11 +301,6 @@ export const AutobahnMap = memo(function AutobahnMap({
     onFocusItem(null);
   }, [onFocusItem]);
 
-  const getFallbackFocusElement = useCallback(
-    () => layerControlsRef.current?.querySelector<HTMLButtonElement>("button") ?? null,
-    [],
-  );
-
   const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
   if (fallbackReason !== null) {
@@ -357,7 +352,7 @@ export const AutobahnMap = memo(function AutobahnMap({
       <MapSelectionPopup
         selection={resolvedSelection}
         onClose={handleClosePopup}
-        getFallbackFocusElement={getFallbackFocusElement}
+        fallbackFocusContainerRef={layerControlsRef}
       />
 
       {readyAnnouncement ? (

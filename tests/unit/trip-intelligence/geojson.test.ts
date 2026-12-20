@@ -281,14 +281,16 @@ describe("trip-intelligence GeoJSON parsing and spatial matching", () => {
     expect(matchesRouteSpatially(farPointGeo, routeIndex!)).toBe(false);
   });
 
-  it("handles dense route polylines (> 120 vertices) and dense warning polygons with coarse-to-exact proximity pruning", () => {
-    const denseRoute = Array.from({ length: 140 }, (_, index) => ({
-      lat: 48.1 + (index / 139) * 3.0,
-      lon: 9.0 + (index / 139) * 1.0,
+  it("handles dense route polylines (> 200 vertices), dense warning polygons (> 100 vertices), and segment intersections", () => {
+    // 220 vertices exceeds COARSE_ROUTE_VERTEX_THRESHOLD (200) so coarsePrepared is built
+    const denseRoute = Array.from({ length: 220 }, (_, index) => ({
+      lat: 48.1 + (index / 219) * 3.0,
+      lon: 9.0 + (index / 219) * 1.0,
     }));
     const routeIndex = prepareRouteSpatialIndex(denseRoute);
     expect(routeIndex).toBeDefined();
 
+    // Near point passes coarse check and matches exact polyline
     const nearPoint = parseNinaWarningGeoJsonResponse({
       type: "FeatureCollection",
       features: [
@@ -304,13 +306,37 @@ describe("trip-intelligence GeoJSON parsing and spatial matching", () => {
     });
     expect(matchesRouteSpatially(nearPoint, routeIndex!)).toBe(true);
 
-    // Dense 100-vertex ring whose expanded bbox overlaps the route while staying > 25 km away
-    // exercises coarse-to-exact line pruning inside proximity checks
-    const nearBboxRing = Array.from({ length: 100 }, (_, i) => {
-      const angle = (i / 100) * Math.PI * 2;
-      return [10.6 + Math.cos(angle) * 0.25, 48.2 + Math.sin(angle) * 0.25];
+    // Point inside denseRoute's bounding box (lat 48.1..51.1, lon 9.0..10.0) yet ~68 km from the diagonal
+    // exercises coarsePrepared early rejection in isWithinProximityOfPoint
+    const bboxFarPoint = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Point",
+            coordinates: [9.0, 51.1],
+          },
+        },
+      ],
     });
-    const nearBboxDensePolygon = parseNinaWarningGeoJsonResponse({
+    expect(matchesRouteSpatially(bboxFarPoint, routeIndex!, 10)).toBe(false);
+
+    // Dense 120-vertex ring (> COARSE_RING_VERTEX_THRESHOLD = 100) centered at (lat 48.5, lon 10.0), r = 0.5°:
+    // Its bounding box [48.0..49.0] x [9.5..10.5] overlaps the route near (49.0, 9.5) while the ring stays
+    // ~19.5 km away from that NW bbox corner, exercising coarseLine pruning in isLineWithinProximityOfRoute.
+    const nwCornerRoute = prepareRouteSpatialIndex([
+      { lat: 49.0, lon: 9.2 },
+      { lat: 49.0, lon: 9.5 },
+    ]);
+    expect(nwCornerRoute).toBeDefined();
+
+    const denseFarRing = Array.from({ length: 120 }, (_, i) => {
+      const angle = (i / 120) * Math.PI * 2;
+      return [10.0 + Math.cos(angle) * 0.5, 48.5 + Math.sin(angle) * 0.5];
+    });
+    const denseFarPolygon = parseNinaWarningGeoJsonResponse({
       type: "FeatureCollection",
       features: [
         {
@@ -318,19 +344,25 @@ describe("trip-intelligence GeoJSON parsing and spatial matching", () => {
           properties: {},
           geometry: {
             type: "Polygon",
-            coordinates: [nearBboxRing],
+            coordinates: [denseFarRing],
           },
         },
       ],
     });
-    expect(matchesRouteSpatially(nearBboxDensePolygon, routeIndex!, 10)).toBe(false);
+    // At 10 km proximity, coarseLine distance (~19.5 km > 11 km) rejects the candidate point
+    expect(matchesRouteSpatially(denseFarPolygon, nwCornerRoute!, 10)).toBe(false);
+    // At 20 km proximity, coarseLine (~19.5 km <= 21 km) falls through to exactLine and matches
+    expect(matchesRouteSpatially(denseFarPolygon, nwCornerRoute!, 20)).toBe(true);
 
-    // Collinear touching line segment matches and empty ring centroid returns undefined
-    const collinearRoute = prepareRouteSpatialIndex([
+    // Non-endpoint crossing and collinear overlapping lines whose vertices sit > proximityKm from the route
+    // bypass geo.points short-circuiting and execute segmentsIntersect / orientation / isPointOnSegmentBox
+    const horizontalRoute = prepareRouteSpatialIndex([
       { lat: 50.0, lon: 8.0 },
-      { lat: 50.0, lon: 9.0 },
+      { lat: 50.0, lon: 10.0 },
     ]);
-    const collinearLine = parseNinaWarningGeoJsonResponse({
+    expect(horizontalRoute).toBeDefined();
+
+    const crossingLine = parseNinaWarningGeoJsonResponse({
       type: "FeatureCollection",
       features: [
         {
@@ -339,14 +371,33 @@ describe("trip-intelligence GeoJSON parsing and spatial matching", () => {
           geometry: {
             type: "LineString",
             coordinates: [
-              [9.0, 50.0],
-              [10.0, 50.0],
+              [9.0, 49.0],
+              [9.0, 51.0],
             ],
           },
         },
       ],
     });
-    expect(matchesRouteSpatially(collinearLine, collinearRoute!, 1)).toBe(true);
+    expect(matchesRouteSpatially(crossingLine, horizontalRoute!, 1)).toBe(true);
+
+    const collinearEnclosingLine = parseNinaWarningGeoJsonResponse({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [7.0, 50.0],
+              [11.0, 50.0],
+            ],
+          },
+        },
+      ],
+    });
+    expect(matchesRouteSpatially(collinearEnclosingLine, horizontalRoute!, 1)).toBe(true);
+
     expect(computeRingCentroid([])).toBeUndefined();
   });
 });

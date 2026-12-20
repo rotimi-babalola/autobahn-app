@@ -186,7 +186,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
               <button
                 type="button"
                 onClick={handleRetryRoads}
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill bg-uber-black px-4 text-xs font-medium text-canvas transition-colors hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill bg-uber-black px-4 text-xs font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
               >
                 {t("corridorForm.retryRoads")}
               </button>
@@ -220,7 +220,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
                     onClick={() => handleRoadChange(roadId)}
                     className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 text-xs font-medium transition-colors ${
                       isSelected
-                        ? "bg-uber-black text-canvas hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
+                        ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                         : "bg-surface-soft text-ink hover:bg-surface-pressed"
                     }`}
                   >
@@ -253,7 +253,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
         <button
           type="submit"
           aria-busy={isCorridorSubmitting}
-          className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-pill bg-uber-black px-5 py-3 text-base font-medium text-canvas transition-colors hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
+          className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-pill bg-uber-black px-5 py-3 text-base font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
         >
           {isCorridorSubmitting ? t("corridorForm.submitting") : t("corridorForm.submit")}
         </button>

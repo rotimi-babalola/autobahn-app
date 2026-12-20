@@ -143,40 +143,107 @@ describe("Uber monochrome & semantic design tokens (src/app/globals.css)", () =>
     expect(hasBlackFocusOutline).toBe(true);
   });
 
-  it("overrides MapLibre control focus glow with crisp 2px #000000 outline and enforces 44x44px mobile zoom targets", async () => {
+  it("centralizes dark-surface focus separation halo and completes the MapLibre accessibility CSS contract", async () => {
     const rawCss = readFileSync(GLOBALS_CSS_PATH, "utf8");
     const compiled = await postcss([tailwindcss()]).process(rawCss, { from: GLOBALS_CSS_PATH });
 
-    let hasMapLibreBlackFocus = false;
-    let hasMobile44pxMapButtons = false;
+    let hasDarkSurfaceFocusHalo = false;
+    let hasInsetCanvasFocusOutline = false;
+    let hasMapLibreGroupBlackFocus = false;
+    let hasMapLibreAttribBlackFocus = false;
+    let hasMobile44pxZoomButtons = false;
+    let hasMobile44pxAttribButton = false;
+    let hasMobile44pxCompactAttribContainer = false;
+
+    const hasDecl = (rule: postcss.Rule, prop: string, expected: string | RegExp) =>
+      rule.some((node) => {
+        if (node.type !== "decl" || node.prop !== prop) {
+          return false;
+        }
+        const normalized = node.value.replace(/\s+/g, " ").trim();
+        return typeof expected === "string" ? normalized === expected : expected.test(normalized);
+      });
 
     compiled.root.walkRules((rule) => {
       if (
-        rule.selector.includes(".maplibregl-ctrl-group button:focus-visible") &&
-        rule.some(
-          (node) =>
-            node.type === "decl" &&
-            node.prop === "outline" &&
-            node.value === "2px solid var(--color-uber-black)",
+        rule.selector.includes(".bg-uber-black:focus-visible") &&
+        hasDecl(
+          rule,
+          "box-shadow",
+          /0 0 0 2px var\(--color-canvas\),\s*var\(--tw-shadow,\s*0 0 #0000\)/,
         )
       ) {
-        hasMapLibreBlackFocus = true;
+        hasDarkSurfaceFocusHalo = true;
       }
 
       if (
-        rule.selector.includes(".maplibregl-ctrl-group button") &&
-        !rule.selector.includes(":focus") &&
-        rule.some(
-          (node) => node.type === "decl" && node.prop === "width" && node.value === "44px",
-        ) &&
-        rule.some((node) => node.type === "decl" && node.prop === "height" && node.value === "44px")
+        rule.selector.includes('[data-map-canvas="true"] .maplibregl-canvas:focus-visible') &&
+        hasDecl(rule, "outline", "2px solid var(--color-uber-black)") &&
+        hasDecl(rule, "outline-offset", "-2px")
       ) {
-        hasMobile44pxMapButtons = true;
+        hasInsetCanvasFocusOutline = true;
+      }
+
+      if (
+        rule.selector.includes(
+          '[data-map-canvas="true"] .maplibregl-ctrl-group button:focus:focus-visible',
+        ) &&
+        hasDecl(rule, "outline", "2px solid var(--color-uber-black)") &&
+        hasDecl(rule, "box-shadow", "none")
+      ) {
+        hasMapLibreGroupBlackFocus = true;
+      }
+
+      if (
+        rule.selector.includes(
+          '[data-map-canvas="true"] .maplibregl-ctrl-attrib-button:focus:focus-visible',
+        ) &&
+        hasDecl(rule, "outline", "2px solid var(--color-uber-black)") &&
+        hasDecl(rule, "box-shadow", "none")
+      ) {
+        hasMapLibreAttribBlackFocus = true;
+      }
+
+      const isMobileMediaRule =
+        rule.parent?.type === "atrule" &&
+        rule.parent.name === "media" &&
+        rule.parent.params.includes("max-width: 1023px");
+
+      if (isMobileMediaRule && !rule.selector.includes(":focus")) {
+        if (
+          rule.selector.includes(".maplibregl-ctrl-group button") &&
+          hasDecl(rule, "width", "44px") &&
+          hasDecl(rule, "height", "44px")
+        ) {
+          hasMobile44pxZoomButtons = true;
+        }
+
+        if (
+          rule.selector.includes(".maplibregl-ctrl-attrib-button") &&
+          hasDecl(rule, "width", "44px") &&
+          hasDecl(rule, "height", "44px")
+        ) {
+          hasMobile44pxAttribButton = true;
+        }
+
+        if (
+          rule.selector.includes(".maplibregl-ctrl-attrib.maplibregl-compact") &&
+          !rule.selector.includes("compact-show") &&
+          hasDecl(rule, "min-width", "44px") &&
+          hasDecl(rule, "min-height", "44px")
+        ) {
+          hasMobile44pxCompactAttribContainer = true;
+        }
       }
     });
 
-    expect(hasMapLibreBlackFocus).toBe(true);
-    expect(hasMobile44pxMapButtons).toBe(true);
+    expect(hasDarkSurfaceFocusHalo).toBe(true);
+    expect(hasInsetCanvasFocusOutline).toBe(true);
+    expect(hasMapLibreGroupBlackFocus).toBe(true);
+    expect(hasMapLibreAttribBlackFocus).toBe(true);
+    expect(hasMobile44pxZoomButtons).toBe(true);
+    expect(hasMobile44pxAttribButton).toBe(true);
+    expect(hasMobile44pxCompactAttribContainer).toBe(true);
   });
 
   it("satisfies WCAG AA contrast ratios across all authored Uber monochrome and semantic status token pairings", () => {

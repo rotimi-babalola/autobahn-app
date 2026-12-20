@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, type RefObject } from "react";
 import { translateWeatherCondition } from "@/i18n";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { GeoPoint } from "@/lib/geo";
@@ -16,6 +16,7 @@ import {
   type RoadEventCategory,
 } from "./RouteTimelineCards";
 import { EvStopDetails, FuelStopDetails, StopNavigationLinks } from "./StopCardList";
+import { useDialogFocusRestore } from "./useDialogFocusRestore";
 
 export type ResolvedMapSelection =
   | {
@@ -139,111 +140,24 @@ function getAccessibleSelectionTitle(
   }
 }
 
-function tryFocusElement(element: HTMLElement | null): boolean {
-  if (
-    element === null ||
-    !element.isConnected ||
-    element === document.body ||
-    element === document.documentElement ||
-    element.closest("[hidden]") !== null ||
-    element.hasAttribute("disabled") ||
-    element.getAttribute("aria-disabled") === "true"
-  ) {
-    return false;
-  }
-
-  if (typeof element.checkVisibility === "function" && !element.checkVisibility()) {
-    return false;
-  }
-
-  element.focus();
-  return document.activeElement === element;
-}
-
 export interface MapSelectionPopupProps {
   readonly selection: ResolvedMapSelection | null;
   readonly onClose: () => void;
-  readonly getFallbackFocusElement?: () => HTMLElement | null;
+  readonly fallbackFocusContainerRef?: RefObject<HTMLElement | null>;
 }
 
 export const MapSelectionPopup = memo(function MapSelectionPopup({
   selection,
   onClose,
-  getFallbackFocusElement,
+  fallbackFocusContainerRef,
 }: MapSelectionPopupProps) {
   const { locale, format, t } = useI18n();
-  const isOpen = selection !== null;
   const selectionKey = selection !== null ? `${selection.kind}:${selection.id}` : null;
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const restoreFocusOnCloseRef = useRef(false);
-  const wasOpenRef = useRef(false);
-  const getFallbackFocusElementRef = useRef(getFallbackFocusElement);
-
-  useEffect(() => {
-    getFallbackFocusElementRef.current = getFallbackFocusElement;
-  }, [getFallbackFocusElement]);
-
-  const dismissAndRestoreFocus = useCallback(() => {
-    restoreFocusOnCloseRef.current = true;
-    onClose();
-  }, [onClose]);
-
-  useEffect(() => {
-    if (selectionKey !== null) {
-      if (!wasOpenRef.current) {
-        const activeElement = document.activeElement;
-        previousFocusRef.current =
-          activeElement instanceof HTMLElement &&
-          activeElement !== document.body &&
-          activeElement !== document.documentElement &&
-          !dialogRef.current?.contains(activeElement)
-            ? activeElement
-            : null;
-        wasOpenRef.current = true;
-      }
-      dialogRef.current?.focus();
-      return;
-    }
-
-    if (!wasOpenRef.current) {
-      return;
-    }
-
-    wasOpenRef.current = false;
-    const shouldRestoreFocus =
-      restoreFocusOnCloseRef.current ||
-      document.activeElement === document.body ||
-      document.activeElement === null;
-    restoreFocusOnCloseRef.current = false;
-
-    const targetToRestore = previousFocusRef.current;
-    previousFocusRef.current = null;
-
-    if (shouldRestoreFocus && !tryFocusElement(targetToRestore)) {
-      tryFocusElement(getFallbackFocusElementRef.current?.() ?? null);
-    }
-  }, [selectionKey]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey) {
-        return;
-      }
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        dismissAndRestoreFocus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, dismissAndRestoreFocus]);
+  const { dialogRef, dismissAndRestoreFocus } = useDialogFocusRestore({
+    selectionKey,
+    onClose,
+    fallbackFocusContainerRef,
+  });
 
   if (selection === null) {
     return null;
@@ -309,7 +223,7 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
             type="button"
             aria-label={t("map.popupClose")}
             onClick={dismissAndRestoreFocus}
-            className="-mr-1 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill text-ink-body transition-colors hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+            className="-mr-1 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill text-ink-body transition-colors hover:bg-surface-soft hover:text-ink"
           >
             <svg
               aria-hidden="true"

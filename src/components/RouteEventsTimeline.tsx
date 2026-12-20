@@ -284,7 +284,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={`inline-flex min-h-[44px] min-w-[44px] max-w-full cursor-pointer items-center gap-1.5 rounded-pill px-3.5 py-2 text-xs font-medium transition-colors ${
                 isSelected
-                  ? "bg-uber-black text-canvas hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
+                  ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                   : "bg-surface-soft text-ink hover:bg-surface-pressed"
               }`}
             >

@@ -578,14 +578,14 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
       expect(btn.getAttribute("aria-label")).toBe(`Hide ${expected.label} on map`);
       expect(btn.textContent).toContain(expected.label);
 
-      // 999px pill radius, 44px touch target, polarity-flipped active monochrome tokens, Level 3 shadow, focus-visible
+      // 999px pill radius, >=44x44px touch target, polarity-flipped active monochrome tokens, Level 3 shadow
       expect(btn.className).toContain("rounded-pill");
       expect(btn.className).toContain("min-h-[44px]");
+      expect(btn.className).toContain("min-w-[44px]");
       expect(btn.className).toContain("bg-uber-black");
       expect(btn.className).toContain("text-canvas");
       expect(btn.className).toContain("shadow-float");
-      expect(btn.className).toContain("focus-visible:outline-2");
-      expect(btn.className).toContain("focus-visible:outline-uber-black");
+      expect(btn.className).not.toContain("focus:outline-none");
 
       // Decorative semantic dot
       const dot = btn.querySelector('[aria-hidden="true"]');

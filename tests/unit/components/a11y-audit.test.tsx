@@ -127,11 +127,7 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
   });
 
   it("positions the floating map layer toggle bar below the fixed mobile header and bounds the map selection dialog cleanly between layer toggles and bottom sheet", async () => {
-    const map = await mountReadyAppShell(
-      harness,
-      getMapLibreMockState(),
-      createRichTripPlan("e10"),
-    );
+    await mountReadyAppShell(harness, getMapLibreMockState(), createRichTripPlan("e10"));
 
     // Fixed mobile header sits at top-3 z-30 (~70px tall -> bottom ~82px)
     const header = harness.container.querySelector("header");
@@ -163,10 +159,9 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
     expect(dialog?.parentElement?.className).toContain("bottom-[128px]");
     expect(dialog?.parentElement?.className).toContain("lg:bottom-4");
     expect(dialog?.className).toContain("max-h-[calc(100dvh-19rem)]");
-    expect(map).toBeDefined();
   });
 
-  it("preserves crisp unclipped focus-visible outlines on inputs, selects, dark active pills, scroll containers, and enforces >=44x44px hit areas on every interactive control", async () => {
+  it("preserves crisp unclipped focus-visible outlines on inputs, selects, and scroll containers, and enforces >=44x44px hit areas on every interactive control", async () => {
     await mountReadyAppShell(harness, getMapLibreMockState(), createRichTripPlan("e10"));
 
     // 1. Horizontal & vertical scroll containers include padding so 2px + 2px offset outlines are never clipped
@@ -212,21 +207,7 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
         ?.click();
     });
 
-    // 3. Dark active pills include a white separation ring on focus-visible so the 2px #000000 outline stays distinguishable
-    const darkActivePills = Array.from(
-      harness.container.querySelectorAll<HTMLButtonElement>("button"),
-    ).filter((btn) => btn.className.includes("bg-uber-black"));
-    expect(darkActivePills.length).toBeGreaterThan(0);
-    for (const pill of darkActivePills) {
-      expect(pill.className, `Dark active pill "${pill.textContent?.trim()}"`).toContain(
-        "focus-visible:ring-2",
-      );
-      expect(pill.className, `Dark active pill "${pill.textContent?.trim()}"`).toContain(
-        "focus-visible:ring-canvas",
-      );
-    }
-
-    // 4. Every interactive button, link, input, and select meets >= 44x44px hit-area classes
+    // 3. Every interactive button, link, input, and select meets >= 44x44px hit-area classes
     const interactiveControls = Array.from(
       harness.container.querySelectorAll<HTMLElement>("button, a, input, select"),
     );
@@ -361,7 +342,63 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
       enLangBtn?.click();
     });
 
-    // 6. Hiding the focused layer via its toggle button keeps focus on that toggle button
+    // 6. Direct A -> B switch while dialog is already open updates the restore target to B
+    // (even when switching across timeline tabs so A's trigger is unmounted)
+    act(() => {
+      showOnMapBtn!.focus();
+      showOnMapBtn!.click();
+    });
+    expect(harness.container.querySelector('[data-map-popup="fuel_stop"]')).not.toBeNull();
+
+    act(() => {
+      getTimelineTabs(harness.container)[2]?.click();
+    });
+    const roadworkShowBtn = harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Show on map: Bridge work Würzburg"]',
+    );
+    expect(roadworkShowBtn).not.toBeNull();
+    act(() => {
+      roadworkShowBtn!.focus();
+      roadworkShowBtn!.click();
+    });
+    const switchedDialog = harness.container.querySelector<HTMLElement>(
+      '[role="dialog"][data-map-popup="roadwork"]',
+    );
+    expect(switchedDialog).not.toBeNull();
+    expect(switchedDialog?.contains(document.activeElement)).toBe(true);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(harness.container.querySelector("[data-map-popup]")).toBeNull();
+    expect(document.activeElement).toBe(roadworkShowBtn);
+
+    // 7. Disabled fieldset ancestor on trigger falls back to visible map layer control
+    const fieldset = document.createElement("fieldset");
+    fieldset.disabled = true;
+    roadworkShowBtn!.parentElement!.insertBefore(fieldset, roadworkShowBtn!);
+    fieldset.appendChild(roadworkShowBtn!);
+    try {
+      // Simulate opening while enabled, then becoming disabled via fieldset before Escape
+      fieldset.disabled = false;
+      act(() => {
+        roadworkShowBtn!.focus();
+        roadworkShowBtn!.click();
+      });
+      fieldset.disabled = true;
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(harness.container.querySelector("[data-map-popup]")).toBeNull();
+      expect(document.activeElement).toBe(firstLayerToggle);
+    } finally {
+      fieldset.disabled = false;
+      fieldset.parentElement?.insertBefore(roadworkShowBtn!, fieldset);
+      fieldset.remove();
+    }
+
+    // 8. Hiding the focused layer via its toggle button keeps focus on that toggle button
+    clickMapMarker(map, MAP_LAYER_IDS.stops.points, "fuel_stop", "fuel-1", [10.47, 49.77]);
     const hideStopsBtn = harness.container.querySelector<HTMLButtonElement>(
       'button[aria-label="Hide Fuel / EV on map"]',
     );
@@ -372,5 +409,63 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
     });
     expect(harness.container.querySelector("[data-map-popup]")).toBeNull();
     expect(document.activeElement).toBe(hideStopsBtn);
+  });
+
+  it("marks the map region inert when the mobile List sheet covers it and prevents Escape from moving focus behind the sheet", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(max-width: 1023px)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+
+    await mountReadyAppShell(harness, getMapLibreMockState(), createRichTripPlan("e10"));
+
+    const mapSection = harness.container.querySelector<HTMLElement>(
+      'section[aria-label="Interactive Autobahn map"]',
+    );
+    expect(mapSection).not.toBeNull();
+    // Mobile opens in List view, so the obscured map section is inert
+    expect(mapSection?.hasAttribute("inert")).toBe(true);
+
+    // Activating "Show on map" collapses the mobile sheet to Map view and removes inert
+    const showOnMapBtn = harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Show on map: Aral Autohof"]',
+    );
+    act(() => {
+      showOnMapBtn!.focus();
+      showOnMapBtn!.click();
+    });
+    expect(mapSection?.hasAttribute("inert")).toBe(false);
+    expect(harness.container.querySelector('[data-map-popup="fuel_stop"]')).not.toBeNull();
+
+    // Expanding the mobile List sheet covers the map again and marks it inert
+    const expandSheetBtn = harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Expand planning panel"]',
+    );
+    expect(expandSheetBtn).not.toBeNull();
+    act(() => {
+      expandSheetBtn!.focus();
+      expandSheetBtn!.click();
+    });
+    expect(mapSection?.hasAttribute("inert")).toBe(true);
+
+    // Pressing Escape while using the expanded mobile List sheet must NOT steal focus onto hidden map controls
+    const collapseSheetBtn = harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Collapse planning panel"]',
+    );
+    act(() => {
+      collapseSheetBtn!.focus();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(harness.container.querySelector('[data-map-popup="fuel_stop"]')).not.toBeNull();
+    expect(document.activeElement).toBe(collapseSheetBtn);
   });
 });

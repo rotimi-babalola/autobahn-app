@@ -61,9 +61,9 @@ export const MapLayerToggles = memo(function MapLayerToggles({
             aria-pressed={isVisible}
             aria-label={actionLabel}
             onClick={() => onToggleLayer(layer)}
-            className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-pill border px-3.5 py-2 text-xs font-medium shadow-float transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
+            className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-pill border px-3.5 py-2 text-xs font-medium shadow-float transition-colors ${
               isVisible
-                ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
+                ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated"
                 : "border-surface-pressed bg-canvas text-ink hover:bg-surface-soft"
             }`}
           >

@@ -81,7 +81,7 @@ export const VehicleSelector = memo(function VehicleSelector({
               onKeyDown={(event) => handleKeyDown(event, index)}
               className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-4 text-sm font-medium transition-colors ${
                 isSelected
-                  ? "bg-uber-black text-canvas hover:bg-uber-black-elevated focus-visible:ring-2 focus-visible:ring-canvas"
+                  ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                   : "bg-surface-soft text-ink hover:bg-surface-pressed"
               }`}
             >

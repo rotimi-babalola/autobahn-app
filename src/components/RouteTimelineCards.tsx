@@ -167,7 +167,7 @@ function TimelineCardFrame({
             onClick={() => focusAction.onFocusItem(focusAction.target)}
             className={`${FOCUS_BUTTON_BASE_CLASS} ${
               focusAction.isFocused
-                ? "bg-uber-black text-canvas focus-visible:ring-2 focus-visible:ring-canvas"
+                ? "bg-uber-black text-canvas"
                 : "bg-surface-soft text-ink hover:bg-surface-pressed"
             }`}
           >

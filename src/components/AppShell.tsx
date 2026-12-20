@@ -30,6 +30,7 @@ import { FallbackResultsSurface } from "./AppShellFallbacks";
 import { AutobahnMap } from "./AutobahnMap";
 import { type AppShellSlotProps, type MapFocusKind, type MapFocusTarget } from "./app-shell-types";
 import { CorridorPicker } from "./CorridorPicker";
+import { MOBILE_VIEWPORT_BREAKPOINT_PX } from "./map-geometry";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
 import { SavedTripsBar } from "./SavedTripsBar";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
@@ -409,6 +410,33 @@ function useFocusedMapItem(requestState: PlanRequestState) {
   };
 }
 
+function useCompactViewport(): boolean {
+  const [isCompact, setIsCompact] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+
+    const mediaQuery = window.matchMedia(`(max-width: ${MOBILE_VIEWPORT_BREAKPOINT_PX - 1}px)`);
+    const updateMatch = () => {
+      setIsCompact(mediaQuery.matches);
+    };
+
+    updateMatch();
+    if (typeof mediaQuery.addEventListener === "function") {
+      mediaQuery.addEventListener("change", updateMatch);
+      return () => {
+        mediaQuery.removeEventListener("change", updateMatch);
+      };
+    }
+
+    return undefined;
+  }, []);
+
+  return isCompact;
+}
+
 export function AppShell({
   renderTripPanel,
   renderCorridorPanel,
@@ -441,7 +469,9 @@ export function AppShell({
     [handleFocusItem, isReady],
   );
 
+  const isCompactViewport = useCompactViewport();
   const isSheetExpanded = mobileView === "list";
+  const isMapObscuredOnMobile = isCompactViewport && isSheetExpanded;
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-x-hidden bg-canvas text-ink">
@@ -513,6 +543,7 @@ export function AppShell({
 
         <section
           aria-label={t("app.mapRegionLabel")}
+          inert={isMapObscuredOnMobile}
           className="absolute inset-0 z-0 flex min-h-0 min-w-0 flex-1 bg-surface-subtle lg:static lg:z-auto lg:h-full"
         >
           <MapSlotBoundary

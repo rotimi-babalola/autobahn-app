@@ -326,7 +326,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(padding.bottom).toBeGreaterThan(0);
   });
 
-  it("reserves mobile bottom-sheet clearance for fitBounds padding and MapLibre bottom controls", async () => {
+  it("reserves mobile top-chrome and bottom-sheet clearance for fitBounds padding and MapLibre bottom controls", async () => {
     const mockState = getMapLibreMockState();
     stubMatchMedia((query) => query === "(max-width: 1023px)");
 
@@ -348,7 +348,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
         padding: { top: number; right: number; bottom: number; left: number };
       }
     ).padding;
-    expect(padding).toEqual({ top: 88, right: 48, bottom: 172, left: 48 });
+    expect(padding).toEqual({ top: 168, right: 48, bottom: 172, left: 48 });
 
     const globalsCss = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf8");
     expect(globalsCss).toMatch(/@media\s*\(\s*max-width:\s*1023px\s*\)/);

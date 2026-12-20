@@ -34,6 +34,7 @@ export const ROUTE_FIT_MAX_ZOOM = 13;
 // Matches Tailwind's `lg` breakpoint (1024px) where AppShell switches from the mobile bottom sheet
 // to the desktop left sidebar. Keep in sync with the mobile control offset in `src/app/globals.css`.
 export const MOBILE_VIEWPORT_BREAKPOINT_PX = 1024;
+export const MOBILE_TOP_CHROME_CLEARANCE_PX = 80;
 export const MOBILE_BOTTOM_SHEET_CLEARANCE_PX = 116;
 
 export const ROUTE_FIT_PADDING = {

@@ -335,7 +335,7 @@ function StopCardFrame({
           onClick={() => onFocusItem({ kind, id, point })}
           className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors ${
             isFocused
-              ? "bg-uber-black text-canvas focus-visible:ring-2 focus-visible:ring-canvas"
+              ? "bg-uber-black text-canvas"
               : "bg-surface-soft text-ink hover:bg-surface-pressed"
           }`}
         >

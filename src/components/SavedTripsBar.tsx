@@ -115,7 +115,7 @@ export function SavedTripsBar({ controller }: SavedTripsBarProps) {
             onClick={handleSaveCurrent}
             className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill px-4 text-xs font-medium transition-colors ${
               isCurrentSaved
-                ? "cursor-default bg-uber-black text-canvas focus-visible:ring-2 focus-visible:ring-canvas"
+                ? "cursor-default bg-uber-black text-canvas"
                 : "cursor-pointer bg-surface-soft text-ink hover:bg-surface-pressed"
             }`}
           >
