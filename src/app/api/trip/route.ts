@@ -11,6 +11,7 @@ import { buildTripRoute } from "@/modules/route-engine";
 import type { TripPlanRequest } from "@/types/trip-plan";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const GeoPointSchema = z.object({
   lat: z.number().finite().min(-90).max(90),

@@ -11,6 +11,7 @@ import { normalizeAutobahnId } from "@/lib/domain";
 import { buildCorridorRoute } from "@/modules/route-engine";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const AutobahnRoadIdSchema = z
   .string({ required_error: "Road identifier is required." })
