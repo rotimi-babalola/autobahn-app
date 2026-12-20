@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { StrictMode, act } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
 import { I18nProvider } from "@/i18n/provider";
+import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import { createMapLibreMockState, createMockMapInstance } from "./maplibre-mock";
 import {
   createComponentTestHarness,
   createDeferred,
@@ -12,130 +16,24 @@ import {
   createSampleTripResponse,
 } from "./test-helpers";
 
-interface MockSourceRecord {
-  readonly id: string;
-  readonly spec: Record<string, unknown>;
-  data: unknown;
-  setData: ReturnType<typeof vi.fn>;
-}
-
-interface MockMapInstance {
-  readonly options: Record<string, unknown>;
-  readonly sources: Map<string, MockSourceRecord>;
-  readonly layers: Map<string, Record<string, unknown>>;
-  readonly images: Map<string, { image: unknown; options?: unknown }>;
-  readonly controls: Array<{ control: unknown; position?: string }>;
-  readonly listeners: Map<string, Set<(...args: unknown[]) => void>>;
-  styleLoaded: boolean;
-  removed: boolean;
-  on: ReturnType<typeof vi.fn>;
-  off: ReturnType<typeof vi.fn>;
-  isStyleLoaded: ReturnType<typeof vi.fn>;
-  addControl: ReturnType<typeof vi.fn>;
-  addImage: ReturnType<typeof vi.fn>;
-  hasImage: ReturnType<typeof vi.fn>;
-  addSource: ReturnType<typeof vi.fn>;
-  getSource: ReturnType<typeof vi.fn>;
-  addLayer: ReturnType<typeof vi.fn>;
-  getLayer: ReturnType<typeof vi.fn>;
-  fitBounds: ReturnType<typeof vi.fn>;
-  easeTo: ReturnType<typeof vi.fn>;
-  resize: ReturnType<typeof vi.fn>;
-  remove: ReturnType<typeof vi.fn>;
-  emit: (event: string, payload?: unknown) => void;
-}
-
 const maplibreMockState = vi.hoisted(() => ({
-  instances: [] as MockMapInstance[],
-  shouldThrowOnCreate: false,
-  createError: new Error("Failed to initialize WebGL"),
+  state: null as ReturnType<typeof createMapLibreMockState> | null,
 }));
 
-function createMockMapInstance(options: Record<string, unknown>): MockMapInstance {
-  const sources = new Map<string, MockSourceRecord>();
-  const layers = new Map<string, Record<string, unknown>>();
-  const images = new Map<string, { image: unknown; options?: unknown }>();
-  const controls: Array<{ control: unknown; position?: string }> = [];
-  const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
-
-  const instance: MockMapInstance = {
-    options,
-    sources,
-    layers,
-    images,
-    controls,
-    listeners,
-    styleLoaded: false,
-    removed: false,
-    on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
-      let bucket = listeners.get(event);
-      if (!bucket) {
-        bucket = new Set();
-        listeners.set(event, bucket);
-      }
-      bucket.add(handler);
-      return instance;
-    }),
-    off: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
-      listeners.get(event)?.delete(handler);
-      return instance;
-    }),
-    isStyleLoaded: vi.fn(() => instance.styleLoaded),
-    addControl: vi.fn((control: unknown, position?: string) => {
-      controls.push({ control, position });
-      return instance;
-    }),
-    addImage: vi.fn((id: string, image: unknown, imgOptions?: unknown) => {
-      images.set(id, { image, options: imgOptions });
-      return instance;
-    }),
-    hasImage: vi.fn((id: string) => images.has(id)),
-    addSource: vi.fn((id: string, spec: Record<string, unknown>) => {
-      const record: MockSourceRecord = {
-        id,
-        spec,
-        data: spec.data,
-        setData: vi.fn((nextData: unknown) => {
-          record.data = nextData;
-        }),
-      };
-      sources.set(id, record);
-      return instance;
-    }),
-    getSource: vi.fn((id: string) => sources.get(id)),
-    addLayer: vi.fn((spec: Record<string, unknown>) => {
-      if (typeof spec.id === "string") {
-        layers.set(spec.id, spec);
-      }
-      return instance;
-    }),
-    getLayer: vi.fn((id: string) => layers.get(id)),
-    fitBounds: vi.fn(),
-    easeTo: vi.fn(),
-    resize: vi.fn(),
-    remove: vi.fn(() => {
-      instance.removed = true;
-    }),
-    emit: (event: string, payload?: unknown) => {
-      if (event === "load") {
-        instance.styleLoaded = true;
-      }
-      for (const handler of [...(listeners.get(event) ?? [])]) {
-        handler(payload);
-      }
-    },
-  };
-
-  maplibreMockState.instances.push(instance);
-  return instance;
+function getMapLibreMockState() {
+  if (!maplibreMockState.state) {
+    maplibreMockState.state = createMapLibreMockState();
+  }
+  return maplibreMockState.state;
 }
 
 vi.mock("maplibre-gl", () => ({
   Map: vi.fn((options: Record<string, unknown>) => {
-    if (maplibreMockState.shouldThrowOnCreate) {
-      throw maplibreMockState.createError;
+    const state = getMapLibreMockState();
+    if (state.shouldThrowOnCreate) {
+      throw state.createError;
     }
-    return createMockMapInstance(options);
+    return createMockMapInstance(options, state);
   }),
   NavigationControl: vi.fn((options?: Record<string, unknown>) => ({
     kind: "NavigationControl",
@@ -151,20 +49,25 @@ async function flushAsyncImports(): Promise<void> {
   });
 }
 
+function mockElementDimensions(element: Element, width: number, height: number): void {
+  Object.defineProperty(element, "clientWidth", { configurable: true, value: width });
+  Object.defineProperty(element, "clientHeight", { configurable: true, value: height });
+}
+
 describe("AutobahnMap via AppShell seam (#89)", () => {
   const harness = createComponentTestHarness();
   let container: HTMLDivElement;
   let resizeCallbacks: Array<() => void>;
   let disconnectSpy: ReturnType<typeof vi.fn>;
+  let resizeObserveError: Error | null;
 
   beforeEach(() => {
     harness.setup();
     container = harness.container;
-    maplibreMockState.instances = [];
-    maplibreMockState.shouldThrowOnCreate = false;
-    maplibreMockState.createError = new Error("Failed to initialize WebGL");
+    getMapLibreMockState().reset();
     resizeCallbacks = [];
     disconnectSpy = vi.fn();
+    resizeObserveError = null;
 
     class MockResizeObserver {
       private readonly callback: () => void;
@@ -174,6 +77,9 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
       }
 
       observe() {
+        if (resizeObserveError) {
+          throw resizeObserveError;
+        }
         resizeCallbacks.push(this.callback);
       }
 
@@ -192,6 +98,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
   });
 
   it("renders SSR and hydrates with zero mismatches, initializes token-free OpenFreeMap Positron strictly post-mount, wires ResizeObserver, and cleans up safely under React Strict Mode", async () => {
+    const mockState = getMapLibreMockState();
     const element = (
       <I18nProvider>
         <AppShell />
@@ -199,7 +106,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     );
 
     const ssrHtml = renderToString(element);
-    expect(maplibreMockState.instances).toHaveLength(0);
+    expect(mockState.instances).toHaveLength(0);
     expect(ssrHtml).toContain(
       "Plan a trip or select an Autobahn to display live route conditions.",
     );
@@ -214,12 +121,13 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(onRecoverableError).not.toHaveBeenCalled();
 
-    expect(maplibreMockState.instances).toHaveLength(1);
-    const map = maplibreMockState.instances[0]!;
+    expect(mockState.instances).toHaveLength(1);
+    const map = mockState.instances[0]!;
     expect(map.options.style).toBe("https://tiles.openfreemap.org/styles/positron");
     expect(String(map.options.style)).not.toMatch(/token|key=/i);
     expect(map.options.attributionControl).not.toBe(false);
     expect(map.options.container).toBeInstanceOf(HTMLElement);
+    expect(map.listeners.get("error")?.size).toBe(1);
 
     // ResizeObserver triggers map.resize() on container layout changes
     expect(resizeCallbacks.length).toBeGreaterThanOrEqual(1);
@@ -230,13 +138,15 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     });
     expect(map.resize).toHaveBeenCalledTimes(1);
 
-    // Unmount cleans up MapLibre instance and ResizeObserver
+    // Unmount cleans up MapLibre instance, listeners, and ResizeObserver
     harness.unmount();
     expect(map.remove).toHaveBeenCalledTimes(1);
+    expect(map.listeners.get("load")?.size ?? 0).toBe(0);
+    expect(map.listeners.get("error")?.size ?? 0).toBe(0);
     expect(disconnectSpy).toHaveBeenCalled();
 
     // React Strict Mode double-mount/unmount never leaks map instances
-    maplibreMockState.instances = [];
+    mockState.instances = [];
     harness.render(
       <StrictMode>
         <AppShell />
@@ -244,14 +154,15 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     );
     await flushAsyncImports();
 
-    const activeMaps = maplibreMockState.instances.filter((instance) => !instance.removed);
+    const activeMaps = mockState.instances.filter((instance) => !instance.removed);
     expect(activeMaps).toHaveLength(1);
 
     harness.unmount();
-    expect(maplibreMockState.instances.every((instance) => instance.removed)).toBe(true);
+    expect(mockState.instances.every((instance) => instance.removed)).toBe(true);
   });
 
   it("preserves AppShell custom renderMap override without initializing MapLibre", async () => {
+    const mockState = getMapLibreMockState();
     harness.render(
       <AppShell
         renderMap={({ requestState }) => (
@@ -264,10 +175,11 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(container.querySelector('[data-testid="custom-map-override"]')?.textContent).toBe(
       "override:idle",
     );
-    expect(maplibreMockState.instances).toHaveLength(0);
+    expect(mockState.instances).toHaveLength(0);
   });
 
   it("renders Trip Mode monochrome route polyline, origin circle and destination square endpoints, filters invalid coordinates, and auto-fits camera bounds", async () => {
+    const mockState = getMapLibreMockState();
     const tripPlan = createSampleTripResponse({
       route: {
         mode: "trip",
@@ -299,8 +211,8 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: tripPlan }} />);
     await flushAsyncImports();
 
-    expect(maplibreMockState.instances).toHaveLength(1);
-    const map = maplibreMockState.instances[0]!;
+    expect(mockState.instances).toHaveLength(1);
+    const map = mockState.instances[0]!;
 
     act(() => {
       map.emit("load");
@@ -382,7 +294,6 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     const squareImage = squareAsset?.image as { width: number; height: number; data: Uint8Array };
     expect(squareImage.width).toBe(squareImage.height);
     expect(squareImage.width).toBeGreaterThanOrEqual(16);
-    // Outer corner pixel is white halo (#ffffff), center pixel is black fill (#000000)
     expect([
       squareImage.data[0],
       squareImage.data[1],
@@ -416,8 +327,90 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(fitOptions.maxZoom).toBeLessThanOrEqual(14);
   });
 
+  it("clamps fitBounds padding for narrow containers and reserves mobile bottom-sheet clearance for routes and controls", async () => {
+    const mockState = getMapLibreMockState();
+    const tripPlan = createSampleTripResponse();
+
+    // 1. Narrow non-zero desktop container clamps horizontal and vertical padding safely
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: false,
+        media: "",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: tripPlan }} />);
+    await flushAsyncImports();
+
+    const narrowCanvas = container.querySelector('[data-map-canvas="true"]')!;
+    mockElementDimensions(narrowCanvas, 100, 140);
+
+    const desktopMap = mockState.instances[0]!;
+    act(() => {
+      desktopMap.emit("load");
+    });
+
+    const narrowPadding = (
+      desktopMap.fitBounds.mock.calls[0]?.[1] as {
+        padding: { top: number; right: number; bottom: number; left: number };
+      }
+    ).padding;
+    expect(narrowPadding.left).toBe(30);
+    expect(narrowPadding.right).toBe(30);
+    expect(narrowPadding.left + narrowPadding.right).toBeLessThanOrEqual(100 - 40);
+    expect(narrowPadding.top + narrowPadding.bottom).toBeLessThanOrEqual(140 - 40);
+    expect(narrowPadding.top).toBeGreaterThan(0);
+    expect(narrowPadding.bottom).toBeGreaterThan(0);
+
+    // 2. Mobile viewport (< 1024px) reserves bottom clearance above collapsed bottom sheet
+    harness.unmount();
+    mockState.reset();
+
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(max-width: 1023px)",
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: tripPlan }} />);
+    await flushAsyncImports();
+
+    const mobileCanvas = container.querySelector('[data-map-canvas="true"]')!;
+    mockElementDimensions(mobileCanvas, 390, 640);
+
+    const mobileMap = mockState.instances[0]!;
+    act(() => {
+      mobileMap.emit("load");
+    });
+
+    const mobilePadding = (
+      mobileMap.fitBounds.mock.calls[0]?.[1] as {
+        padding: { top: number; right: number; bottom: number; left: number };
+      }
+    ).padding;
+    expect(mobilePadding.bottom).toBe(172);
+    expect(mobilePadding.top).toBe(88);
+    expect(mobilePadding.left).toBe(48);
+    expect(mobilePadding.right).toBe(48);
+
+    // 3. Global stylesheet offsets MapLibre bottom controls above collapsed mobile sheet (< 1024px)
+    const globalsCss = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf8");
+    expect(globalsCss).toContain("@media (max-width: 1023px)");
+    expect(globalsCss).toContain('[data-map-canvas="true"] .maplibregl-ctrl-bottom-right');
+    expect(globalsCss).toContain("bottom: 116px;");
+  });
+
   it("omits synthetic route polyline in Corridor Mode and frames multi-point bounds, single-point center, and empty Germany overview while ignoring invalid coordinates", async () => {
-    // 1. Multi-point Corridor plan (closures, roadworks, warnings, active EV stops, weather + invalid coords)
+    const mockState = getMapLibreMockState();
+
+    // 1. Multi-point Corridor plan
     const multiPointCorridor = createSampleCorridorResponse({
       autobahn: {
         roadsQueried: ["A3"],
@@ -445,7 +438,6 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
         roadworks: [],
         parking: [
           {
-            // Parking is out-of-scope for map layers and must not distort corridor camera framing
             id: "pk-far",
             roadId: "A3",
             kind: "parking",
@@ -463,7 +455,6 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
         isDemoPrices: false,
         fuelStops: [
           {
-            // Inactive stop bucket when vehicleType === "ev"
             id: "fuel-inactive",
             name: "Inactive fuel",
             brand: "Test",
@@ -519,7 +510,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     );
     await flushAsyncImports();
 
-    const multiMap = maplibreMockState.instances[0]!;
+    const multiMap = mockState.instances[0]!;
     act(() => {
       multiMap.emit("load");
     });
@@ -539,12 +530,11 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
 
     // 2. Single-point Corridor plan centers sensibly without over-zooming
     harness.unmount();
-    maplibreMockState.instances = [];
+    mockState.instances = [];
 
     const singlePointCorridor = createSampleCorridorResponse({
       autobahn: {
-        roadsQueried: ["A3"],
-        closures: [],
+        ...createEmptyAutobahnFeed({ roadsQueried: ["A3"] }),
         warnings: [
           {
             id: "wa-only",
@@ -565,24 +555,6 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
             isBlocked: false,
           },
         ],
-        roadworks: [],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-      stops: {
-        vehicleType: "e10",
-        isDemoPrices: false,
-        fuelStops: [],
-        evStops: [],
-        degradedSources: [],
-      },
-      intelligence: {
-        weatherAlongRoute: [],
-        alerts: [],
-        holidayAdvisories: [],
-        summary: { overallRisk: "low", reasons: ["clear_conditions"] },
-        degradedSources: [],
       },
     });
 
@@ -591,7 +563,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     );
     await flushAsyncImports();
 
-    const singleMap = maplibreMockState.instances[0]!;
+    const singleMap = mockState.instances[0]!;
     act(() => {
       singleMap.emit("load");
     });
@@ -611,38 +583,16 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
 
     // 3. Empty Corridor plan falls back calmly to Germany overview
     harness.unmount();
-    maplibreMockState.instances = [];
+    mockState.instances = [];
 
     const emptyCorridor = createSampleCorridorResponse({
-      autobahn: {
-        roadsQueried: ["A99"],
-        closures: [],
-        warnings: [],
-        roadworks: [],
-        parking: [],
-        evStations: [],
-        degradedSources: [],
-      },
-      stops: {
-        vehicleType: "diesel",
-        isDemoPrices: false,
-        fuelStops: [],
-        evStops: [],
-        degradedSources: [],
-      },
-      intelligence: {
-        weatherAlongRoute: [],
-        alerts: [],
-        holidayAdvisories: [],
-        summary: { overallRisk: "low", reasons: ["clear_conditions"] },
-        degradedSources: [],
-      },
+      autobahn: createEmptyAutobahnFeed({ roadsQueried: ["A99"] }),
     });
 
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: emptyCorridor }} />);
     await flushAsyncImports();
 
-    const emptyMap = maplibreMockState.instances[0]!;
+    const emptyMap = mockState.instances[0]!;
     act(() => {
       emptyMap.emit("load");
     });
@@ -661,7 +611,8 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(overviewCamera.zoom).toBeLessThanOrEqual(6.5);
   });
 
-  it("handles idle, loading, ready, and error transitions without unmounting the map canvas and translates overlays live between EN and DE", async () => {
+  it("handles idle, loading, ready, ready->loading preservation, and ready->error Germany reset without unmounting the map canvas and translates overlays live between EN and DE", async () => {
+    const mockState = getMapLibreMockState();
     let deferred = createDeferred<TripPlanResponse>();
 
     harness.render(
@@ -694,8 +645,8 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     );
     await flushAsyncImports();
 
-    expect(maplibreMockState.instances).toHaveLength(1);
-    const map = maplibreMockState.instances[0]!;
+    expect(mockState.instances).toHaveLength(1);
+    const map = mockState.instances[0]!;
     const canvasEl = container.querySelector('[data-map-canvas="true"]');
     expect(canvasEl).not.toBeNull();
 
@@ -705,18 +656,20 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
 
     const mapRegion = () => container.querySelector('[aria-label="Interactive Autobahn map"]');
 
-    // 1. Idle state: non-blocking empty prompt shown
+    // 1. Idle state: non-blocking empty prompt shown, no spurious overview animation
     expect(mapRegion()?.textContent).toContain(
       "Plan a trip or select an Autobahn to display live route conditions.",
     );
+    expect(map.easeTo).not.toHaveBeenCalled();
 
     // 2. Loading state: floating role="status" pill shown without unmounting canvas
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="start-trip"]')?.click();
     });
-    const loadingStatus = mapRegion()?.querySelector('[role="status"]');
-    expect(loadingStatus?.textContent).toBe("Loading interactive map…");
-    expect(maplibreMockState.instances).toHaveLength(1);
+    expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Loading interactive map…",
+    );
+    expect(mockState.instances).toHaveLength(1);
     expect(map.remove).not.toHaveBeenCalled();
     expect(container.querySelector('[data-map-canvas="true"]')).toBe(canvasEl);
 
@@ -730,7 +683,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
       container.querySelector('[aria-label="Interaktive Autobahnkarte"] [role="status"]')
         ?.textContent,
     ).toBe("Interaktive Karte wird geladen…");
-    expect(maplibreMockState.instances).toHaveLength(1);
+    expect(mockState.instances).toHaveLength(1);
 
     // 3. Ready Trip state: route drawn, accessible DE routeReady announcement shown
     await act(async () => {
@@ -758,6 +711,9 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
       (map.sources.get("autobahn-route")?.data as GeoJSON.FeatureCollection).features,
     ).toHaveLength(1);
     expect(
+      (map.sources.get("autobahn-route-endpoints")?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(2);
+    expect(
       container.querySelector('[aria-label="Interaktive Autobahnkarte"] [role="status"]')
         ?.textContent,
     ).toBe("Aktive Route geladen: 118 km, 1 Std. 35 Min.");
@@ -771,13 +727,25 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe(
       "Active route loaded: 118 km, 1 h 35 min",
     );
-    expect(maplibreMockState.instances).toHaveLength(1);
+    expect(mockState.instances).toHaveLength(1);
     expect(map.remove).not.toHaveBeenCalled();
 
-    // 4. Error state: clears route/endpoint sources and restores calm empty prompt without unmounting
+    // 4. Ready -> Loading transition preserves existing route and endpoints until request resolves or fails
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="start-trip"]')?.click();
     });
+    expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Loading interactive map…",
+    );
+    expect(
+      (map.sources.get("autobahn-route")?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(1);
+    expect(
+      (map.sources.get("autobahn-route-endpoints")?.data as GeoJSON.FeatureCollection).features,
+    ).toHaveLength(2);
+    expect(map.easeTo).not.toHaveBeenCalled();
+
+    // 5. Loading -> Error clears route/endpoints and resets camera to Germany overview
     await act(async () => {
       deferred.reject(new Error("Upstream failure"));
       await Promise.resolve();
@@ -789,14 +757,23 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(
       (map.sources.get("autobahn-route-endpoints")?.data as GeoJSON.FeatureCollection).features,
     ).toHaveLength(0);
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    const resetCamera = map.easeTo.mock.calls[0]?.[0] as {
+      center: [number, number];
+      zoom: number;
+    };
+    expect(resetCamera.center[0]).toBeCloseTo(10.4515, 2);
+    expect(resetCamera.center[1]).toBeCloseTo(51.1657, 2);
+    expect(resetCamera.zoom).toBe(5.5);
+
     expect(mapRegion()?.textContent).toContain(
       "Plan a trip or select an Autobahn to display live route conditions.",
     );
     expect(mapRegion()?.textContent).not.toContain("Active route loaded");
-    expect(maplibreMockState.instances).toHaveLength(1);
+    expect(mockState.instances).toHaveLength(1);
     expect(map.remove).not.toHaveBeenCalled();
 
-    // 5. Ready Corridor state: corridorReady announcement in EN and DE
+    // 6. Ready Corridor state: corridorReady announcement in EN
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="start-corridor"]')?.click();
     });
@@ -807,11 +784,11 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe(
       "Live corridor conditions loaded for A3",
     );
-    expect(maplibreMockState.instances).toHaveLength(1);
+    expect(mockState.instances).toHaveLength(1);
   });
 
-  it("degrades calmly into localized EN/DE monochrome fallback without console errors when WebGL or MapLibre initialization throws, while keeping trip results intact", async () => {
-    maplibreMockState.shouldThrowOnCreate = true;
+  it("degrades calmly into localized EN/DE monochrome fallback without console errors on WebGL failure, pre-load MapLibre error, post-constructor setup failure, and async load failure while absorbing transient post-load errors", async () => {
+    const mockState = getMapLibreMockState();
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const tripPlan = createSampleTripResponse({
@@ -830,18 +807,18 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
       },
     });
 
+    // 1. WebGL / constructor throws -> localized EN/DE fallback, results panel intact
+    mockState.shouldThrowOnCreate = true;
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: tripPlan }} />);
     await flushAsyncImports();
 
     expect(consoleErrorSpy).not.toHaveBeenCalled();
-
     const fallbackEl = container.querySelector('[data-map-fallback="webgl"]');
     expect(fallbackEl).not.toBeNull();
     expect(fallbackEl?.textContent).toContain("Interactive map unavailable");
     expect(fallbackEl?.textContent).toContain("WebGL is not available in this browser");
     expect(fallbackEl?.textContent).toContain("Active route loaded: 220 km, 2 h 20 min");
 
-    // Trip results panel remains intact and usable alongside the fallback map
     const resultsRegion = container.querySelector('[aria-label="Trip results"]');
     expect(resultsRegion?.textContent).toContain("Route overview");
     expect(resultsRegion?.textContent).toContain("220 km");
@@ -853,15 +830,90 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
         .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
         ?.click();
     });
-
     const deFallback = container.querySelector('[data-map-fallback="webgl"]');
     expect(deFallback?.textContent).toContain("Interaktive Karte nicht verfügbar");
     expect(deFallback?.textContent).toContain("WebGL ist in diesem Browser nicht verfügbar");
     expect(deFallback?.textContent).toContain("Aktive Route geladen: 220 km, 2 Std. 20 Min.");
     expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+    // 2. Pre-load MapLibre "error" event (e.g., Positron style fetch fails offline) -> destroys map & shows fallback
+    harness.unmount();
+    window.localStorage.clear();
+    mockState.reset();
+
+    harness.render(<AppShell initialRequestState={{ status: "loading", requestMode: "trip" }} />);
+    await flushAsyncImports();
+
+    const failingStyleMap = mockState.instances[0]!;
+    act(() => {
+      failingStyleMap.emit("error", { error: new Error("Failed to fetch style") });
+    });
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    expect(failingStyleMap.remove).toHaveBeenCalledTimes(1);
+    const preLoadFallback = container.querySelector('[data-map-fallback="webgl"]');
+    expect(preLoadFallback).not.toBeNull();
+    expect(preLoadFallback?.textContent).toContain("Interactive map unavailable");
+    // Loading copy inside fallback card is request-scoped rather than contradicting "map unavailable"
+    expect(preLoadFallback?.textContent).toContain("Planning trip…");
+    expect(preLoadFallback?.textContent).not.toContain("Loading interactive map…");
+
+    // 3. Post-load transient MapLibre "error" event (e.g., single tile timeout) -> absorbed silently, live map stays up
+    harness.unmount();
+    mockState.reset();
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: tripPlan }} />);
+    await flushAsyncImports();
+
+    const liveMap = mockState.instances[0]!;
+    act(() => {
+      liveMap.emit("load");
+      liveMap.emit("error", { error: new Error("Transient tile 503") });
+    });
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    expect(liveMap.remove).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-map-fallback="webgl"]')).toBeNull();
+    expect(container.querySelector('[data-map-canvas="true"]')).not.toBeNull();
+
+    // 4. Post-constructor setup failure (ResizeObserver.observe throws) -> cleans up created map & switches to fallback
+    harness.unmount();
+    mockState.reset();
+    resizeObserveError = new Error("ResizeObserver failure");
+
+    harness.render(<AppShell />);
+    await flushAsyncImports();
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    expect(mockState.instances).toHaveLength(1);
+    expect(mockState.instances[0]?.remove).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-map-fallback="webgl"]')).not.toBeNull();
+    resizeObserveError = null;
+
+    // 5. Async load-time layer setup failure -> cleans up map & switches to fallback without console error
+    harness.unmount();
+    mockState.reset();
+    mockState.configureInstance = (instance) => {
+      instance.addLayer.mockImplementation(() => {
+        throw new Error("WebGL shader compile failed");
+      });
+    };
+
+    harness.render(<AppShell />);
+    await flushAsyncImports();
+
+    const brokenLayerMap = mockState.instances[0]!;
+    act(() => {
+      brokenLayerMap.emit("load");
+    });
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    expect(brokenLayerMap.remove).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-map-fallback="webgl"]')).not.toBeNull();
   });
 
   it("respects prefers-reduced-motion by disabling camera animation duration", async () => {
+    const mockState = getMapLibreMockState();
     vi.stubGlobal(
       "matchMedia",
       vi.fn((query: string) => ({
@@ -876,7 +928,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: tripPlan }} />);
     await flushAsyncImports();
 
-    const map = maplibreMockState.instances[0]!;
+    const map = mockState.instances[0]!;
     act(() => {
       map.emit("load");
     });

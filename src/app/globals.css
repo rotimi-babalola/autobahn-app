@@ -67,3 +67,13 @@
     outline-offset: 2px;
   }
 }
+
+/* Keep MapLibre NavigationControl and OpenFreeMap/OSM AttributionControl clear of the
+   collapsed mobile bottom sheet below the lg (1024px) desktop sidebar breakpoint.
+   Unlayered intentionally so it overrides unlayered maplibre-gl.css bottom: 0 rules. */
+@media (max-width: 1023px) {
+  [data-map-canvas="true"] .maplibregl-ctrl-bottom-left,
+  [data-map-canvas="true"] .maplibregl-ctrl-bottom-right {
+    bottom: 116px;
+  }
+}

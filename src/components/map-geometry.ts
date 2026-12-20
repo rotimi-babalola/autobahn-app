@@ -11,6 +11,11 @@ export const GERMANY_OVERVIEW_CAMERA = {
 export const SINGLE_POINT_FOCUS_ZOOM = 11;
 export const ROUTE_FIT_MAX_ZOOM = 13;
 
+// Matches Tailwind's `lg` breakpoint (1024px) where AppShell switches from the mobile bottom sheet
+// to the desktop left sidebar. Keep in sync with the mobile control offset in `src/app/globals.css`.
+export const MOBILE_VIEWPORT_BREAKPOINT_PX = 1024;
+export const MOBILE_BOTTOM_SHEET_CLEARANCE_PX = 116;
+
 export const ROUTE_FIT_PADDING = {
   top: 88,
   right: 48,
@@ -52,12 +57,18 @@ export type MapCameraTarget =
     }
   | {
       readonly kind: "overview";
-      readonly center: readonly [number, number];
+      readonly center: LngLatTuple;
       readonly zoom: number;
     };
 
 export interface RouteEndpointProperties {
   readonly role: "origin" | "destination";
+}
+
+export interface PreparedMapPlan {
+  readonly route: GeoJSON.FeatureCollection<GeoJSON.LineString>;
+  readonly endpoints: GeoJSON.FeatureCollection<GeoJSON.Point, RouteEndpointProperties>;
+  readonly camera: MapCameraTarget;
 }
 
 export function createEmptyFeatureCollection<
@@ -70,76 +81,105 @@ export function createEmptyFeatureCollection<
   };
 }
 
-export function toLngLat(point: GeoPoint | null | undefined): LngLatTuple | null {
+function createOverviewCameraTarget(): MapCameraTarget {
+  return {
+    kind: "overview",
+    center: [GERMANY_OVERVIEW_CAMERA.center[0], GERMANY_OVERVIEW_CAMERA.center[1]],
+    zoom: GERMANY_OVERVIEW_CAMERA.zoom,
+  };
+}
+
+function toLngLat(point: GeoPoint | null | undefined): LngLatTuple | null {
   if (!point || !isValidGeoPoint(point)) {
     return null;
   }
   return [point.lon, point.lat];
 }
 
-export function filterValidGeoPoints(points: readonly GeoPoint[]): GeoPoint[] {
-  const valid: GeoPoint[] = [];
-  for (const point of points) {
-    if (isValidGeoPoint(point)) {
-      valid.push(point);
+class BoundsAccumulator {
+  private minLon = Number.POSITIVE_INFINITY;
+  private maxLon = Number.NEGATIVE_INFINITY;
+  private minLat = Number.POSITIVE_INFINITY;
+  private maxLat = Number.NEGATIVE_INFINITY;
+  private validCount = 0;
+
+  addGeoPoint(point: GeoPoint | null | undefined): LngLatTuple | null {
+    const tuple = toLngLat(point);
+    if (!tuple) {
+      return null;
     }
+
+    const [lon, lat] = tuple;
+    this.validCount += 1;
+    if (lon < this.minLon) this.minLon = lon;
+    if (lon > this.maxLon) this.maxLon = lon;
+    if (lat < this.minLat) this.minLat = lat;
+    if (lat > this.maxLat) this.maxLat = lat;
+    return tuple;
   }
-  return valid;
+
+  toCameraTarget(): MapCameraTarget {
+    if (this.validCount === 0) {
+      return createOverviewCameraTarget();
+    }
+
+    if (this.minLon === this.maxLon && this.minLat === this.maxLat) {
+      return {
+        kind: "center",
+        center: [this.minLon, this.minLat],
+        zoom: SINGLE_POINT_FOCUS_ZOOM,
+      };
+    }
+
+    return {
+      kind: "bounds",
+      bounds: [
+        [this.minLon, this.minLat],
+        [this.maxLon, this.maxLat],
+      ],
+    };
+  }
 }
 
-export function buildTripRouteGeoJson(
-  plan: TripPlanResponse,
-): GeoJSON.FeatureCollection<GeoJSON.LineString> {
-  if (plan.route.mode !== "trip") {
-    return createEmptyFeatureCollection<GeoJSON.LineString>();
-  }
-
+function prepareTripPlan(plan: TripPlanResponse): PreparedMapPlan {
+  const bounds = new BoundsAccumulator();
   const coordinates: LngLatTuple[] = [];
+
   for (const point of plan.route.geometry) {
-    const tuple = toLngLat(point);
+    const tuple = bounds.addGeoPoint(point);
     if (tuple) {
       coordinates.push(tuple);
     }
   }
 
-  if (coordinates.length < 2) {
-    return createEmptyFeatureCollection<GeoJSON.LineString>();
-  }
+  const explicitOrigin = bounds.addGeoPoint(plan.route.origin?.point);
+  const explicitDestination = bounds.addGeoPoint(plan.route.destination?.point);
 
-  return {
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: {},
-        geometry: {
-          type: "LineString",
-          coordinates,
-        },
-      },
-    ],
-  };
-}
-
-export function buildTripEndpointsGeoJson(
-  plan: TripPlanResponse,
-): GeoJSON.FeatureCollection<GeoJSON.Point, RouteEndpointProperties> {
-  if (plan.route.mode !== "trip") {
-    return createEmptyFeatureCollection<GeoJSON.Point, RouteEndpointProperties>();
-  }
-
-  const validGeometry = filterValidGeoPoints(plan.route.geometry);
-  const originCoord =
-    toLngLat(plan.route.origin?.point) ??
-    (validGeometry.length > 0 ? toLngLat(validGeometry[0]) : null);
+  const originCoord = explicitOrigin ?? coordinates[0] ?? null;
   const destinationCoord =
-    toLngLat(plan.route.destination?.point) ??
-    (validGeometry.length >= 2 ? toLngLat(validGeometry[validGeometry.length - 1]) : null);
+    explicitDestination ?? (coordinates.length >= 2 ? coordinates[coordinates.length - 1]! : null);
 
-  const features: Array<GeoJSON.Feature<GeoJSON.Point, RouteEndpointProperties>> = [];
+  const route: GeoJSON.FeatureCollection<GeoJSON.LineString> =
+    coordinates.length >= 2
+      ? {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: {},
+              geometry: {
+                type: "LineString",
+                coordinates,
+              },
+            },
+          ],
+        }
+      : createEmptyFeatureCollection<GeoJSON.LineString>();
+
+  const endpointFeatures: Array<GeoJSON.Feature<GeoJSON.Point, RouteEndpointProperties>> = [];
 
   if (originCoord) {
-    features.push({
+    endpointFeatures.push({
       type: "Feature",
       properties: { role: "origin" },
       geometry: {
@@ -150,7 +190,7 @@ export function buildTripEndpointsGeoJson(
   }
 
   if (destinationCoord) {
-    features.push({
+    endpointFeatures.push({
       type: "Feature",
       properties: { role: "destination" },
       geometry: {
@@ -161,92 +201,54 @@ export function buildTripEndpointsGeoJson(
   }
 
   return {
-    type: "FeatureCollection",
-    features,
+    route,
+    endpoints: {
+      type: "FeatureCollection",
+      features: endpointFeatures,
+    },
+    camera: bounds.toCameraTarget(),
   };
 }
 
-export function computeBoundsOrCenter(points: readonly GeoPoint[]): MapCameraTarget {
-  let minLon = Number.POSITIVE_INFINITY;
-  let maxLon = Number.NEGATIVE_INFINITY;
-  let minLat = Number.POSITIVE_INFINITY;
-  let maxLat = Number.NEGATIVE_INFINITY;
-  let validCount = 0;
-
-  for (const point of points) {
-    if (!isValidGeoPoint(point)) {
-      continue;
-    }
-    validCount += 1;
-    if (point.lon < minLon) minLon = point.lon;
-    if (point.lon > maxLon) maxLon = point.lon;
-    if (point.lat < minLat) minLat = point.lat;
-    if (point.lat > maxLat) maxLat = point.lat;
-  }
-
-  if (validCount === 0) {
-    return {
-      kind: "overview",
-      center: GERMANY_OVERVIEW_CAMERA.center,
-      zoom: GERMANY_OVERVIEW_CAMERA.zoom,
-    };
-  }
-
-  if (minLon === maxLon && minLat === maxLat) {
-    return {
-      kind: "center",
-      center: [minLon, minLat],
-      zoom: SINGLE_POINT_FOCUS_ZOOM,
-    };
-  }
-
-  return {
-    kind: "bounds",
-    bounds: [
-      [minLon, minLat],
-      [maxLon, maxLat],
-    ],
-  };
-}
-
-export function collectCorridorValidPoints(plan: TripPlanResponse): GeoPoint[] {
-  const candidates: GeoPoint[] = [];
+function prepareCorridorPlan(plan: TripPlanResponse): PreparedMapPlan {
+  const bounds = new BoundsAccumulator();
 
   for (const item of plan.autobahn.closures) {
-    candidates.push(item.point);
+    bounds.addGeoPoint(item.point);
   }
   for (const item of plan.autobahn.warnings) {
-    candidates.push(item.point);
+    bounds.addGeoPoint(item.point);
   }
   for (const item of plan.autobahn.roadworks) {
-    candidates.push(item.point);
+    bounds.addGeoPoint(item.point);
   }
 
   const activeStops = plan.stops.vehicleType === "ev" ? plan.stops.evStops : plan.stops.fuelStops;
   for (const stop of activeStops) {
-    candidates.push(stop.point);
+    bounds.addGeoPoint(stop.point);
   }
 
   for (const segment of plan.intelligence.weatherAlongRoute) {
-    candidates.push(segment.point);
+    bounds.addGeoPoint(segment.point);
   }
 
-  return filterValidGeoPoints(candidates);
+  return {
+    route: createEmptyFeatureCollection<GeoJSON.LineString>(),
+    endpoints: createEmptyFeatureCollection<GeoJSON.Point, RouteEndpointProperties>(),
+    camera: bounds.toCameraTarget(),
+  };
 }
 
-export function computeMapCameraTarget(plan: TripPlanResponse): MapCameraTarget {
-  if (plan.route.mode === "trip") {
-    const tripPoints: GeoPoint[] = [...plan.route.geometry];
-    if (plan.route.origin?.point) {
-      tripPoints.push(plan.route.origin.point);
-    }
-    if (plan.route.destination?.point) {
-      tripPoints.push(plan.route.destination.point);
-    }
-    return computeBoundsOrCenter(tripPoints);
+export function prepareMapPlan(plan: TripPlanResponse | null): PreparedMapPlan {
+  if (plan === null) {
+    return {
+      route: createEmptyFeatureCollection<GeoJSON.LineString>(),
+      endpoints: createEmptyFeatureCollection<GeoJSON.Point, RouteEndpointProperties>(),
+      camera: createOverviewCameraTarget(),
+    };
   }
 
-  return computeBoundsOrCenter(collectCorridorValidPoints(plan));
+  return plan.route.mode === "trip" ? prepareTripPlan(plan) : prepareCorridorPlan(plan);
 }
 
 export function createDestinationSquareImage(): {

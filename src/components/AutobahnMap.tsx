@@ -1,12 +1,85 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { useI18n } from "@/i18n/provider";
+import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import type { AppShellSlotProps } from "./app-shell-types";
 import { createMapEngine, type AutobahnMapEngine } from "./map-engine";
+import type { PlanRequestState } from "./usePlanRequest";
 
 export type AutobahnMapProps = AppShellSlotProps;
+
+function formatReadyAnnouncement(
+  requestState: PlanRequestState,
+  format: I18nContextValue["format"],
+  t: I18nContextValue["t"],
+): string | null {
+  if (requestState.status !== "ready") {
+    return null;
+  }
+
+  const { route } = requestState.plan;
+  if (route.mode === "corridor") {
+    const road = route.autobahnIds.length > 0 ? route.autobahnIds.join(", ") : t("app.none");
+    return t("map.corridorReady", { road });
+  }
+
+  return t("map.routeReady", {
+    distance: format.distanceKm(route.distanceKm),
+    duration: format.durationMinutes(route.durationMinutes),
+  });
+}
+
+interface WebGlFallbackSurfaceProps {
+  readonly requestState: PlanRequestState;
+  readonly readyAnnouncement: string | null;
+  readonly t: I18nContextValue["t"];
+}
+
+function WebGlFallbackSurface({
+  requestState,
+  readyAnnouncement,
+  t,
+}: WebGlFallbackSurfaceProps) {
+  return (
+    <div
+      data-map-fallback="webgl"
+      className="flex h-full w-full items-center justify-center bg-surface-subtle p-6 pb-32 text-center lg:pb-6"
+    >
+      <div className="flex max-w-sm flex-col gap-3 rounded-card border border-surface-pressed bg-canvas p-6 shadow-float">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-display text-base font-bold text-ink">
+            {t("map.webglFallbackTitle")}
+          </h2>
+          <p className="text-sm leading-5 text-ink-body">{t("map.webglFallbackDescription")}</p>
+        </div>
+
+        <div className="border-t border-surface-pressed pt-3">
+          {requestState.status === "loading" ? (
+            <p role="status" aria-live="polite" className="text-sm font-medium text-ink">
+              {requestState.requestMode === "corridor"
+                ? t("corridorForm.submitting")
+                : t("tripForm.submitting")}
+            </p>
+          ) : requestState.status === "ready" ? (
+            <div className="flex flex-col gap-1">
+              {requestState.plan.route.autobahnIds.length > 0 ? (
+                <p className="font-display tabular-nums text-sm font-bold text-ink">
+                  {requestState.plan.route.autobahnIds.join(" · ")}
+                </p>
+              ) : null}
+              <p role="status" aria-live="polite" className="tabular-nums text-sm text-ink-body">
+                {readyAnnouncement}
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm leading-5 text-ink-body">{t("map.empty")}</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnMapProps) {
   const { format, t } = useI18n();
@@ -24,24 +97,36 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     }
 
     const controller = new AbortController();
+    const enterFallback = () => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      engineRef.current = null;
+      setIsFallback(true);
+    };
 
     void createMapEngine({
       container,
       signal: controller.signal,
-    }).then((engine) => {
-      if (controller.signal.aborted) {
-        engine?.destroy();
-        return;
-      }
+      onFatalError: enterFallback,
+    })
+      .then((engine) => {
+        if (controller.signal.aborted) {
+          engine?.destroy();
+          return;
+        }
 
-      if (!engine) {
-        setIsFallback(true);
-        return;
-      }
+        if (!engine) {
+          enterFallback();
+          return;
+        }
 
-      engineRef.current = engine;
-      engine.syncPlan(latestSyncedPlanRef.current);
-    });
+        engineRef.current = engine;
+        engine.syncPlan(latestSyncedPlanRef.current);
+      })
+      .catch(() => {
+        enterFallback();
+      });
 
     return () => {
       controller.abort();
@@ -59,57 +144,15 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     engineRef.current?.syncPlan(nextPlan);
   }, [requestState]);
 
-  const readyAnnouncement =
-    requestState.status === "ready"
-      ? requestState.plan.route.mode === "corridor"
-        ? t("map.corridorReady", {
-            road:
-              requestState.plan.route.autobahnIds.length > 0
-                ? requestState.plan.route.autobahnIds.join(", ")
-                : t("app.none"),
-          })
-        : t("map.routeReady", {
-            distance: format.distanceKm(requestState.plan.route.distanceKm),
-            duration: format.durationMinutes(requestState.plan.route.durationMinutes),
-          })
-      : null;
+  const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
   if (isFallback) {
     return (
-      <div
-        data-map-fallback="webgl"
-        className="flex h-full w-full items-center justify-center bg-surface-subtle p-6 text-center"
-      >
-        <div className="flex max-w-sm flex-col gap-3 rounded-card border border-surface-pressed bg-canvas p-6 shadow-float">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-display text-base font-bold text-ink">
-              {t("map.webglFallbackTitle")}
-            </h2>
-            <p className="text-sm leading-5 text-ink-body">{t("map.webglFallbackDescription")}</p>
-          </div>
-
-          <div className="border-t border-surface-pressed pt-3">
-            {requestState.status === "loading" ? (
-              <p role="status" aria-live="polite" className="text-sm font-medium text-ink">
-                {t("map.loading")}
-              </p>
-            ) : requestState.status === "ready" ? (
-              <div className="flex flex-col gap-1">
-                {requestState.plan.route.autobahnIds.length > 0 ? (
-                  <p className="font-display tabular-nums text-sm font-bold text-ink">
-                    {requestState.plan.route.autobahnIds.join(" · ")}
-                  </p>
-                ) : null}
-                <p role="status" aria-live="polite" className="tabular-nums text-sm text-ink-body">
-                  {readyAnnouncement}
-                </p>
-              </div>
-            ) : (
-              <p className="text-sm leading-5 text-ink-body">{t("map.empty")}</p>
-            )}
-          </div>
-        </div>
-      </div>
+      <WebGlFallbackSurface
+        requestState={requestState}
+        readyAnnouncement={readyAnnouncement}
+        t={t}
+      />
     );
   }
 
@@ -130,7 +173,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
       ) : null}
 
       {requestState.status === "idle" || requestState.status === "error" ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 text-center">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pb-32 text-center lg:pb-6">
           <p className="max-w-sm rounded-card border border-surface-pressed bg-canvas/95 px-5 py-4 text-sm leading-5 text-ink-body shadow-float">
             {t("map.empty")}
           </p>

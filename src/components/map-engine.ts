@@ -3,14 +3,14 @@
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import {
-  buildTripEndpointsGeoJson,
-  buildTripRouteGeoJson,
-  computeMapCameraTarget,
   createDestinationSquareImage,
   createEmptyFeatureCollection,
   DESTINATION_SQUARE_IMAGE_ID,
   GERMANY_OVERVIEW_CAMERA,
+  MOBILE_BOTTOM_SHEET_CLEARANCE_PX,
+  MOBILE_VIEWPORT_BREAKPOINT_PX,
   OPENFREEMAP_POSITRON_STYLE_URL,
+  prepareMapPlan,
   ROUTE_CASING_LAYER_ID,
   ROUTE_DESTINATION_LAYER_ID,
   ROUTE_ENDPOINTS_SOURCE_ID,
@@ -20,20 +20,22 @@ import {
   ROUTE_SOURCE_ID,
   ROUTE_STROKE_LAYER_ID,
   ROUTE_STYLE,
+  type MapCameraTarget,
 } from "./map-geometry";
 
 export interface AutobahnMapEngine {
   syncPlan(plan: TripPlanResponse | null): void;
-  resize(): void;
   destroy(): void;
 }
 
 export interface CreateMapEngineOptions {
   readonly container: HTMLElement;
   readonly signal: AbortSignal;
+  readonly onFatalError?: () => void;
 }
 
 const CAMERA_ANIMATION_DURATION_MS = 600;
+const MIN_FIT_VIEWPORT_SPAN_PX = 40;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -42,35 +44,70 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function isMobileViewport(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia(`(max-width: ${MOBILE_VIEWPORT_BREAKPOINT_PX - 1}px)`).matches;
+  }
+  return (
+    typeof window.innerWidth === "number" &&
+    window.innerWidth > 0 &&
+    window.innerWidth < MOBILE_VIEWPORT_BREAKPOINT_PX
+  );
+}
+
+function clampAxisPadding(start: number, end: number, span: number): readonly [number, number] {
+  const available = Math.max(0, span - MIN_FIT_VIEWPORT_SPAN_PX);
+  const total = start + end;
+  if (total <= available) {
+    return [start, end];
+  }
+  if (total === 0 || available === 0) {
+    return [0, 0];
+  }
+  const scale = available / total;
+  return [Math.floor(start * scale), Math.floor(end * scale)];
+}
+
 function resolveFitPadding(container: HTMLElement): {
   top: number;
   right: number;
   bottom: number;
   left: number;
 } {
+  const desiredBottom =
+    ROUTE_FIT_PADDING.bottom + (isMobileViewport() ? MOBILE_BOTTOM_SHEET_CLEARANCE_PX : 0);
   const width = container.clientWidth;
   const height = container.clientHeight;
   if (width <= 0 || height <= 0) {
-    return { ...ROUTE_FIT_PADDING };
+    return {
+      top: ROUTE_FIT_PADDING.top,
+      right: ROUTE_FIT_PADDING.right,
+      bottom: desiredBottom,
+      left: ROUTE_FIT_PADDING.left,
+    };
   }
 
-  const maxHorizontal = Math.max(0, Math.floor((width - 40) / 2));
-  const maxVertical = Math.max(0, Math.floor((height - 40) / 2));
+  const [left, right] = clampAxisPadding(ROUTE_FIT_PADDING.left, ROUTE_FIT_PADDING.right, width);
+  const [top, bottom] = clampAxisPadding(ROUTE_FIT_PADDING.top, desiredBottom, height);
 
-  return {
-    top: Math.min(ROUTE_FIT_PADDING.top, maxVertical),
-    right: Math.min(ROUTE_FIT_PADDING.right, maxHorizontal),
-    bottom: Math.min(ROUTE_FIT_PADDING.bottom, maxVertical),
-    left: Math.min(ROUTE_FIT_PADDING.left, maxHorizontal),
-  };
+  return { top, right, bottom, left };
+}
+
+function isGeoJsonSource(source: unknown): source is GeoJSONSource {
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    "setData" in source &&
+    typeof source.setData === "function"
+  );
 }
 
 function getGeoJsonSource(map: MapLibreMap, sourceId: string): GeoJSONSource | null {
   const source = map.getSource(sourceId);
-  if (!source || typeof (source as GeoJSONSource).setData !== "function") {
-    return null;
-  }
-  return source as GeoJSONSource;
+  return isGeoJsonSource(source) ? source : null;
 }
 
 function ensureBaseRouteLayers(map: MapLibreMap): void {
@@ -156,9 +193,36 @@ function ensureBaseRouteLayers(map: MapLibreMap): void {
   }
 }
 
+function applyCameraTarget(
+  map: MapLibreMap,
+  container: HTMLElement,
+  cameraTarget: MapCameraTarget,
+): void {
+  const duration = prefersReducedMotion() ? 0 : CAMERA_ANIMATION_DURATION_MS;
+
+  try {
+    if (cameraTarget.kind === "bounds") {
+      map.fitBounds(cameraTarget.bounds, {
+        padding: resolveFitPadding(container),
+        maxZoom: ROUTE_FIT_MAX_ZOOM,
+        duration,
+      });
+    } else {
+      map.easeTo({
+        center: cameraTarget.center,
+        zoom: cameraTarget.zoom,
+        duration,
+      });
+    }
+  } catch {
+    // Guard against transient zero-size or detached viewport states
+  }
+}
+
 export async function createMapEngine({
   container,
   signal,
+  onFatalError,
 }: CreateMapEngineOptions): Promise<AutobahnMapEngine | null> {
   if (signal.aborted) {
     return null;
@@ -188,106 +252,42 @@ export async function createMapEngine({
     return null;
   }
 
-  if (typeof maplibre.NavigationControl === "function") {
-    try {
-      map.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
-    } catch {
-      // Non-fatal if control attachment fails
-    }
-  }
-
   let destroyed = false;
   let styleReady = false;
   let pendingPlan: TripPlanResponse | null = null;
   let hadActivePlan = false;
+  let resizeObserver: ResizeObserver | null = null;
 
   const applyPlanToMap = (plan: TripPlanResponse | null) => {
     if (destroyed || !styleReady) {
       return;
     }
 
-    ensureBaseRouteLayers(map);
+    const prepared = prepareMapPlan(plan);
+    getGeoJsonSource(map, ROUTE_SOURCE_ID)?.setData(prepared.route);
+    getGeoJsonSource(map, ROUTE_ENDPOINTS_SOURCE_ID)?.setData(prepared.endpoints);
 
-    const routeSource = getGeoJsonSource(map, ROUTE_SOURCE_ID);
-    const endpointsSource = getGeoJsonSource(map, ROUTE_ENDPOINTS_SOURCE_ID);
+    const shouldUpdateCamera = plan !== null || hadActivePlan;
+    hadActivePlan = plan !== null;
 
-    if (plan === null) {
-      routeSource?.setData(createEmptyFeatureCollection<GeoJSON.LineString>());
-      endpointsSource?.setData(createEmptyFeatureCollection<GeoJSON.Point>());
-      if (hadActivePlan) {
-        hadActivePlan = false;
-        try {
-          map.easeTo({
-            center: [GERMANY_OVERVIEW_CAMERA.center[0], GERMANY_OVERVIEW_CAMERA.center[1]],
-            zoom: GERMANY_OVERVIEW_CAMERA.zoom,
-            duration: prefersReducedMotion() ? 0 : CAMERA_ANIMATION_DURATION_MS,
-          });
-        } catch {
-          // Guard against transient viewport states
-        }
-      }
-      return;
-    }
-
-    hadActivePlan = true;
-    routeSource?.setData(buildTripRouteGeoJson(plan));
-    endpointsSource?.setData(buildTripEndpointsGeoJson(plan));
-
-    const cameraTarget = computeMapCameraTarget(plan);
-    const duration = prefersReducedMotion() ? 0 : CAMERA_ANIMATION_DURATION_MS;
-
-    if (cameraTarget.kind === "bounds") {
-      try {
-        map.fitBounds(cameraTarget.bounds, {
-          padding: resolveFitPadding(container),
-          maxZoom: ROUTE_FIT_MAX_ZOOM,
-          duration,
-        });
-      } catch {
-        // Guard against transient zero-size viewport layout states
-      }
-    } else {
-      try {
-        map.easeTo({
-          center: [cameraTarget.center[0], cameraTarget.center[1]],
-          zoom: cameraTarget.zoom,
-          duration,
-        });
-      } catch {
-        // Guard against transient viewport states
-      }
+    if (shouldUpdateCamera) {
+      applyCameraTarget(map, container, prepared.camera);
     }
   };
 
-  const handleLoad = () => {
-    if (destroyed) {
-      return;
-    }
+  const initializeLoadedStyle = () => {
     styleReady = true;
     ensureBaseRouteLayers(map);
     applyPlanToMap(pendingPlan);
   };
 
-  if (typeof map.isStyleLoaded === "function" && map.isStyleLoaded()) {
-    handleLoad();
-  } else {
-    map.on("load", handleLoad);
-  }
-
-  let resizeObserver: ResizeObserver | null = null;
-  if (typeof ResizeObserver !== "undefined") {
-    resizeObserver = new ResizeObserver(() => {
-      if (destroyed) {
-        return;
-      }
-      try {
-        map.resize();
-      } catch {
-        // Ignore resize errors on detached canvas
-      }
-    });
-    resizeObserver.observe(container);
-  }
+  const runSafeCleanup = (cleanup: () => void) => {
+    try {
+      cleanup();
+    } catch {
+      // Ignore cleanup errors during teardown
+    }
+  };
 
   const destroy = () => {
     if (destroyed) {
@@ -296,16 +296,69 @@ export async function createMapEngine({
     destroyed = true;
     resizeObserver?.disconnect();
     resizeObserver = null;
+    runSafeCleanup(() => map.off("load", handleLoad));
+    runSafeCleanup(() => map.off("error", handleError));
+    runSafeCleanup(() => map.remove());
+  };
+
+  const triggerFatalError = () => {
+    if (destroyed) {
+      return;
+    }
+    destroy();
+    onFatalError?.();
+  };
+
+  const handleLoad = () => {
+    if (destroyed) {
+      return;
+    }
     try {
-      map.off("load", handleLoad);
-      map.remove();
+      initializeLoadedStyle();
     } catch {
-      // Ignore cleanup errors during teardown
+      triggerFatalError();
     }
   };
 
-  if (signal.aborted) {
+  const handleError = () => {
+    if (destroyed || styleReady) {
+      return;
+    }
+    triggerFatalError();
+  };
+
+  try {
+    map.on("error", handleError);
+
+    if (typeof maplibre.NavigationControl === "function") {
+      map.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
+    }
+
+    if (typeof map.isStyleLoaded === "function" && map.isStyleLoaded()) {
+      initializeLoadedStyle();
+    } else {
+      map.on("load", handleLoad);
+    }
+
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => {
+        if (destroyed) {
+          return;
+        }
+        try {
+          map.resize();
+        } catch {
+          // Ignore resize errors on detached canvas
+        }
+      });
+      resizeObserver.observe(container);
+    }
+  } catch {
     destroy();
+    return null;
+  }
+
+  if (destroyed) {
     return null;
   }
 
@@ -314,11 +367,6 @@ export async function createMapEngine({
       pendingPlan = plan;
       if (styleReady) {
         applyPlanToMap(plan);
-      }
-    },
-    resize() {
-      if (!destroyed) {
-        map.resize();
       }
     },
     destroy,
