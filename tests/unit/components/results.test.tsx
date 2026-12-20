@@ -722,3 +722,640 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     );
   });
 });
+
+describe("Fuel & EV Stop Cards, Demo Price Transparency Badge, and Map-Focus Sync (#79)", () => {
+  const harness = createComponentTestHarness();
+
+  beforeEach(() => {
+    harness.setup();
+  });
+
+  afterEach(() => {
+    harness.teardown();
+  });
+
+  it("renders the monochrome Demo Price Transparency Badge strictly when isDemoPrices is true in combustion modes and omits it for live fuel prices or EV mode", () => {
+    for (const fuelType of ["e10", "e5", "diesel"] as const) {
+      const demoPlan = createSampleTripResponse({
+        stops: {
+          vehicleType: fuelType,
+          isDemoPrices: true,
+          fuelStops: [],
+          evStops: [],
+          degradedSources: [],
+        },
+      });
+
+      harness.render(<AppShell initialRequestState={{ status: "ready", plan: demoPlan }} />);
+
+      const badgeRegion = harness.container.querySelector<HTMLElement>("[data-demo-prices-badge]");
+      expect(badgeRegion, `Demo badge must render for ${fuelType}`).not.toBeNull();
+      expect(badgeRegion?.textContent).toContain("Demo prices");
+      expect(badgeRegion?.textContent).toContain("Tankerkönig demo prices active");
+      expect(badgeRegion?.textContent).toContain("TANKERKOENIG_API_KEY");
+      expect(badgeRegion?.textContent).toContain(".env.local");
+
+      // Strict Uber monochrome tokens (no chromatic status classes anywhere inside the badge)
+      const pill = badgeRegion?.querySelector<HTMLElement>("[data-demo-prices-pill]");
+      expect(pill).not.toBeNull();
+      expect(pill?.textContent?.trim()).toBe("Demo prices");
+      expect(pill?.className).toContain("rounded-pill");
+      expect(pill?.className).toContain("bg-surface-soft");
+      expect(pill?.className).toContain("border-surface-pressed");
+      expect(pill?.className).toContain("text-ink");
+      expect(pill?.className).toContain("font-medium");
+      expect(badgeRegion?.innerHTML).not.toMatch(/status-(closure|warning|roadwork|go|webcam)/);
+      expect(badgeRegion?.className).not.toMatch(/status-(closure|warning|roadwork|go|webcam)/);
+
+      harness.unmount();
+    }
+
+    // Live combustion fuel prices (isDemoPrices: false) -> completely omitted
+    const liveFuelPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "e10",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [],
+        degradedSources: [],
+      },
+    });
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: liveFuelPlan }} />);
+    expect(harness.container.querySelector("[data-demo-prices-badge]")).toBeNull();
+    expect(harness.container.textContent).not.toContain("Demo prices");
+    expect(harness.container.textContent).not.toContain("TANKERKOENIG_API_KEY");
+
+    // EV mode (both isDemoPrices: false and defensive isDemoPrices: true) -> completely omitted
+    for (const isDemoPrices of [false, true]) {
+      harness.unmount();
+      const evPlan = createSampleTripResponse({
+        stops: {
+          vehicleType: "ev",
+          isDemoPrices,
+          fuelStops: [],
+          evStops: [],
+          degradedSources: [],
+        },
+      });
+      harness.render(<AppShell initialRequestState={{ status: "ready", plan: evPlan }} />);
+      expect(harness.container.querySelector("[data-demo-prices-badge]")).toBeNull();
+      expect(harness.container.textContent).not.toContain("Demo prices");
+      expect(harness.container.textContent).not.toContain("TANKERKOENIG_API_KEY");
+    }
+  });
+
+  it("renders combustion Fuel Stop cards with route average, non-redundant brand, EN/DE tabular prices, strict positive emerald savings gating, off-route distance, trip route progress, and empty state", () => {
+    const fuelPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "e10",
+        isDemoPrices: false,
+        routeAveragePriceEur: 1.869,
+        fuelStops: [
+          {
+            id: "fuel-savings",
+            name: "JET Offenbach Südring",
+            brand: "JET",
+            street: "Südring 14",
+            postCode: "63069",
+            place: "Offenbach",
+            point: { lat: 50.052, lon: 8.765 },
+            priceEur: 1.729,
+            fuelType: "e10",
+            isOpen: true,
+            distanceFromRouteKm: 1.4,
+            routeProgressKm: 210,
+            savingsVsRouteAvgCents: 14,
+          },
+          {
+            id: "fuel-zero-savings",
+            name: "ARAL",
+            brand: "aral",
+            street: "BAB A3 km 186",
+            postCode: "63110",
+            place: "Rodgau",
+            point: { lat: 50.031, lon: 8.752 },
+            priceEur: 1.869,
+            fuelType: "e10",
+            isOpen: false,
+            distanceFromRouteKm: 0.4,
+            routeProgressKm: 0,
+            savingsVsRouteAvgCents: 0,
+          },
+          {
+            id: "fuel-negative-savings",
+            name: "Shell Autohof",
+            brand: "Shell",
+            street: "Autohofstr. 1",
+            postCode: "97076",
+            place: "Würzburg",
+            point: { lat: 49.79, lon: 9.95 },
+            priceEur: 1.934,
+            fuelType: "e10",
+            isOpen: true,
+            distanceFromRouteKm: 2.1,
+            routeProgressKm: 320,
+            savingsVsRouteAvgCents: -6.5,
+          },
+          {
+            id: "fuel-undefined-savings",
+            name: "HEM Hanau",
+            brand: "   ",
+            street: "Frankfurter Str. 88",
+            postCode: "63450",
+            place: "Hanau",
+            point: { lat: 50.13, lon: 8.91 },
+            priceEur: 1.859,
+            fuelType: "e10",
+            isOpen: true,
+            distanceFromRouteKm: 1.8,
+            routeProgressKm: 145,
+          },
+        ],
+        evStops: [],
+        degradedSources: [],
+      },
+    });
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: fuelPlan }} />);
+
+    const stopsSection = harness.container.querySelector<HTMLElement>(
+      'section[aria-label="Off-exit fuel stops"]',
+    );
+    expect(stopsSection).not.toBeNull();
+    expect(stopsSection?.textContent).toContain("Off-exit fuel stops");
+    expect(stopsSection?.textContent).toContain("E10");
+    expect(stopsSection?.textContent).toContain("Route avg 1.869 €/L");
+    expect(
+      Array.from(stopsSection?.querySelectorAll(".tabular-nums") ?? []).some((el) =>
+        el.textContent?.includes("1.869 €/L"),
+      ),
+    ).toBe(true);
+
+    const cards = Array.from(
+      stopsSection?.querySelectorAll<HTMLElement>('[data-stop-card="fuel_stop"]') ?? [],
+    );
+    expect(cards).toHaveLength(4);
+
+    // Card 1: positive savings, distinct brand, open, off-route distance, trip route progress
+    const card1 = cards[0]!;
+    expect(card1.className).toContain("rounded-card");
+    expect(card1.className).toContain("bg-canvas");
+    expect(card1.className).toContain("border-surface-pressed");
+    expect(card1.textContent).toContain("JET Offenbach Südring");
+    expect(card1.querySelector("[data-stop-brand]")?.textContent?.trim()).toBe("JET");
+    expect(card1.textContent).toContain("Südring 14, 63069 Offenbach");
+    expect(card1.textContent).toContain("Open");
+    expect(card1.textContent).toContain("1.729 €/L");
+    expect(
+      Array.from(card1.querySelectorAll(".tabular-nums")).some((el) =>
+        el.textContent?.includes("1.729 €/L"),
+      ),
+    ).toBe(true);
+    expect(card1.textContent).toContain("1.4 km off route");
+    expect(card1.textContent).toContain("At 210 km");
+
+    const savingsBadge = card1.querySelector<HTMLElement>("[data-savings-badge]");
+    expect(savingsBadge).not.toBeNull();
+    expect(savingsBadge?.textContent?.trim()).toBe("-14 ct/L vs avg");
+    expect(savingsBadge?.className).toContain("bg-status-go-bg");
+    expect(savingsBadge?.className).toContain("text-status-go-text");
+    expect(savingsBadge?.className).toContain("tabular-nums");
+
+    // Card 2: redundant brand ("aral" vs "ARAL") omitted, closed badge, routeProgressKm === 0 omitted, savings === 0 omitted
+    const card2 = cards[1]!;
+    expect(card2.querySelector("[data-stop-brand]")).toBeNull();
+    expect(card2.textContent).toContain("Closed");
+    expect(card2.textContent).not.toContain("At 0 km");
+    expect(card2.querySelector("[data-savings-badge]")).toBeNull();
+    expect(card2.textContent).not.toContain("vs avg");
+
+    // Card 3: negative savings omitted
+    const card3 = cards[2]!;
+    expect(card3.querySelector("[data-savings-badge]")).toBeNull();
+    expect(card3.textContent).not.toContain("vs avg");
+
+    // Card 4: undefined savings and blank brand omitted
+    const card4 = cards[3]!;
+    expect(card4.querySelector("[data-stop-brand]")).toBeNull();
+    expect(card4.querySelector("[data-savings-badge]")).toBeNull();
+
+    // Live EN -> DE switch formats 3-decimal comma prices, route average, savings, and badges
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+
+    const deStopsSection = harness.container.querySelector<HTMLElement>(
+      'section[aria-label="Günstige Tankstopps abseits der Autobahn"]',
+    );
+    expect(deStopsSection).not.toBeNull();
+    expect(deStopsSection?.textContent).toContain("Routen-Ø 1,869 €/L");
+    expect(deStopsSection?.textContent).toContain("1,729 €/L");
+    expect(deStopsSection?.textContent).toContain("-14 ct/L vs. Routen-Ø");
+    expect(deStopsSection?.textContent).toContain("1,4 km abseits der Route");
+    expect(deStopsSection?.textContent).toContain("Bei 210 km");
+    expect(deStopsSection?.textContent).toContain("Geöffnet");
+    expect(deStopsSection?.textContent).toContain("Geschlossen");
+
+    // Empty fuel stops state + omitted routeAveragePriceEur
+    harness.unmount();
+    const emptyFuelPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "diesel",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [],
+        degradedSources: [],
+      },
+    });
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: emptyFuelPlan }} />);
+    const deEmptySection = harness.container.querySelector<HTMLElement>(
+      'section[aria-label="Günstige Tankstopps abseits der Autobahn"]',
+    );
+    expect(deEmptySection?.textContent).toContain(
+      "Keine geöffneten Tankstellen entlang dieser Route gefunden.",
+    );
+    expect(deEmptySection?.textContent).not.toContain("Routen-Ø");
+
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Sprache auf Englisch umstellen"]')
+        ?.click();
+    });
+    const enEmptySection = harness.container.querySelector<HTMLElement>(
+      'section[aria-label="Off-exit fuel stops"]',
+    );
+    expect(enEmptySection?.textContent).toContain("No open petrol stations found near this route.");
+    expect(enEmptySection?.textContent).not.toContain("Route avg");
+  });
+
+  it("renders EV Stop cards with Autobahn roadId badge, tabular maxPowerKw, subtitle/description lines, off-route distance, trip progress, corridor behavior, and empty state", () => {
+    const evPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "ev",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [
+          {
+            id: "ev-wuerzburg",
+            roadId: "A3",
+            title: "Raststätte Würzburg Nord",
+            subtitle: "Ionity / EnBW Schnellladepark",
+            description: ["Betreiber: EnBW mobility+ AG", "Ladepunkt 1: CCS 300 kW", "   "],
+            point: { lat: 49.765, lon: 9.935 },
+            maxPowerKw: 300,
+            distanceFromRouteKm: 0.3,
+            routeProgressKm: 245,
+          },
+          {
+            id: "ev-no-power",
+            roadId: "A7",
+            title: "Autohof Marktheidenfeld",
+            description: [],
+            point: { lat: 49.852, lon: 9.548 },
+            distanceFromRouteKm: 1.2,
+            routeProgressKm: 0,
+          },
+        ],
+        degradedSources: [],
+      },
+    });
+
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: evPlan }} />);
+
+    const evSection = harness.container.querySelector<HTMLElement>(
+      'section[aria-label="Motorway EV charging stops"]',
+    );
+    expect(evSection).not.toBeNull();
+    expect(evSection?.textContent).toContain("Motorway EV charging stops");
+    expect(harness.container.querySelector("[data-demo-prices-badge]")).toBeNull();
+
+    const cards = Array.from(
+      evSection?.querySelectorAll<HTMLElement>('[data-stop-card="ev_stop"]') ?? [],
+    );
+    expect(cards).toHaveLength(2);
+
+    const card1 = cards[0]!;
+    expect(card1.className).toContain("rounded-card");
+    expect(card1.className).toContain("bg-canvas");
+    expect(card1.querySelector('[data-ev-road-badge="A3"]')?.textContent?.trim()).toBe("A3");
+    expect(card1.textContent).toContain("Raststätte Würzburg Nord");
+    expect(card1.textContent).toContain("Ionity / EnBW Schnellladepark");
+    expect(card1.textContent).toContain("Betreiber: EnBW mobility+ AG");
+    expect(card1.textContent).toContain("Ladepunkt 1: CCS 300 kW");
+    expect(card1.textContent).toContain("Max power");
+    expect(card1.textContent).toContain("300 kW");
+    expect(
+      Array.from(card1.querySelectorAll(".tabular-nums")).some((el) =>
+        el.textContent?.includes("300 kW"),
+      ),
+    ).toBe(true);
+    expect(card1.textContent).toContain("0.3 km off route");
+    expect(card1.textContent).toContain("At 245 km");
+
+    // Card 2: no maxPowerKw, no subtitle, no description, routeProgressKm === 0 omitted
+    const card2 = cards[1]!;
+    expect(card2.querySelector('[data-ev-road-badge="A7"]')?.textContent?.trim()).toBe("A7");
+    expect(card2.textContent).toContain("Autohof Marktheidenfeld");
+    expect(card2.textContent).not.toContain("Max power");
+    expect(card2.textContent).not.toContain("kW");
+    expect(card2.textContent).toContain("1.2 km off route");
+    expect(card2.textContent).not.toContain("At 0 km");
+
+    // Corridor mode omits route progress and avoids misleading 0 km off-route placeholder
+    harness.unmount();
+    const corridorEvPlan = createSampleCorridorResponse({
+      stops: {
+        vehicleType: "ev",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [
+          {
+            id: "ev-corridor",
+            roadId: "A3",
+            title: "Raststätte Spessart",
+            description: ["CCS 150 kW"],
+            point: { lat: 49.9, lon: 9.4 },
+            maxPowerKw: 150,
+            distanceFromRouteKm: 0,
+            routeProgressKm: 0,
+          },
+        ],
+        degradedSources: [],
+      },
+    });
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: corridorEvPlan }} />);
+    const corridorCard = harness.container.querySelector<HTMLElement>('[data-stop-card="ev_stop"]');
+    expect(corridorCard?.textContent).toContain("Raststätte Spessart");
+    expect(corridorCard?.textContent).toContain("150 kW");
+    expect(corridorCard?.textContent).not.toContain("0 km");
+
+    // Empty EV state in EN and DE
+    harness.unmount();
+    const emptyEvPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "ev",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [],
+        degradedSources: [],
+      },
+    });
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: emptyEvPlan }} />);
+    expect(
+      harness.container.querySelector('section[aria-label="Motorway EV charging stops"]')
+        ?.textContent,
+    ).toContain("No Autobahn EV charging hubs found along this route.");
+
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector('section[aria-label="Schnellladestopps an der Autobahn"]')
+        ?.textContent,
+    ).toContain("Keine Autobahn-Ladestationen entlang dieser Route gefunden.");
+  });
+
+  it("renders deterministic Google Maps and Apple Maps navigation links as non-nested siblings of click-to-focus controls and synchronizes map focus across fuel and EV stops in EN and DE", () => {
+    const observed: { mapSlot: AppShellMapSlotProps | null } = { mapSlot: null };
+    const renderMap = (props: AppShellMapSlotProps) => {
+      observed.mapSlot = props;
+      return (
+        <output data-testid="map-focus-probe">
+          {props.focusedItem ? `${props.focusedItem.kind}:${props.focusedItem.id}` : "none"}
+        </output>
+      );
+    };
+
+    const fuelPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "diesel",
+        isDemoPrices: true,
+        routeAveragePriceEur: 1.759,
+        fuelStops: [
+          {
+            id: "fuel-1",
+            name: "JET Offenbach",
+            brand: "JET",
+            street: "Südring 14",
+            postCode: "63069",
+            place: "Offenbach",
+            point: { lat: 50.052, lon: 8.765 },
+            priceEur: 1.689,
+            fuelType: "diesel",
+            isOpen: true,
+            distanceFromRouteKm: 1.4,
+            routeProgressKm: 120,
+            savingsVsRouteAvgCents: 7,
+          },
+          {
+            id: "fuel-2",
+            name: "HEM Hanau",
+            brand: "HEM",
+            street: "Frankfurter Str. 88",
+            postCode: "63450",
+            place: "Hanau",
+            point: { lat: 50.13, lon: 8.91 },
+            priceEur: 1.719,
+            fuelType: "diesel",
+            isOpen: true,
+            distanceFromRouteKm: 1.8,
+            routeProgressKm: 145,
+            savingsVsRouteAvgCents: 4,
+          },
+        ],
+        evStops: [],
+        degradedSources: [],
+      },
+    });
+
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: fuelPlan }} renderMap={renderMap} />,
+    );
+
+    const card1 = harness.container.querySelector<HTMLElement>('[data-stop-id="fuel-1"]');
+    const card2 = harness.container.querySelector<HTMLElement>('[data-stop-id="fuel-2"]');
+    expect(card1).not.toBeNull();
+    expect(card2).not.toBeNull();
+
+    const googleLink = card1?.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Navigate to JET Offenbach with Google Maps"]',
+    );
+    const appleLink = card1?.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Navigate to JET Offenbach with Apple Maps"]',
+    );
+    const focusButton1 = card1?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Show on map: JET Offenbach"]',
+    );
+    const focusButton2 = card2?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Show on map: HEM Hanau"]',
+    );
+
+    expect(googleLink).not.toBeNull();
+    expect(appleLink).not.toBeNull();
+    expect(focusButton1).not.toBeNull();
+    expect(focusButton2).not.toBeNull();
+
+    // Exact URLs, safety attributes, 999px pill & >= 44px touch target
+    expect(googleLink?.href).toBe(
+      "https://www.google.com/maps/dir/?api=1&destination=50.052,8.765",
+    );
+    expect(appleLink?.href).toBe("https://maps.apple.com/?daddr=50.052,8.765&dirflg=d");
+    for (const link of [googleLink!, appleLink!]) {
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toBe("noopener noreferrer");
+      expect(link.className).toContain("rounded-pill");
+      expect(link.className).toContain("min-h-[44px]");
+    }
+
+    // Strict non-nested sibling architecture: focus button is NEVER an ancestor or descendant of nav links
+    expect(focusButton1?.contains(googleLink!)).toBe(false);
+    expect(focusButton1?.contains(appleLink!)).toBe(false);
+    expect(googleLink?.contains(focusButton1!)).toBe(false);
+    expect(appleLink?.contains(focusButton1!)).toBe(false);
+    expect(focusButton1?.parentElement).toBe(googleLink?.parentElement);
+    expect(focusButton1?.parentElement).toBe(appleLink?.parentElement);
+    expect(focusButton1?.className).toContain("min-h-[44px]");
+    expect(focusButton1?.getAttribute("aria-pressed")).toBe("false");
+
+    // Clicking external navigation links must NOT trigger map focus (cancel happy-dom default navigation at container boundary after bubbling)
+    const preventOfflineNavigation = (event: Event) => {
+      event.preventDefault();
+    };
+    harness.container.addEventListener("click", preventOfflineNavigation);
+    try {
+      act(() => {
+        googleLink?.click();
+        appleLink?.click();
+      });
+    } finally {
+      harness.container.removeEventListener("click", preventOfflineNavigation);
+    }
+    expect(harness.container.querySelector('[data-testid="map-focus-probe"]')?.textContent).toBe(
+      "none",
+    );
+    expect(focusButton1?.getAttribute("aria-pressed")).toBe("false");
+
+    // Clicking focus button emits { kind: "fuel_stop", id, point } and highlights the active card
+    act(() => {
+      focusButton1?.click();
+    });
+    expect(harness.container.querySelector('[data-testid="map-focus-probe"]')?.textContent).toBe(
+      "fuel_stop:fuel-1",
+    );
+    expect(observed.mapSlot?.focusedItem).toEqual({
+      kind: "fuel_stop",
+      id: "fuel-1",
+      point: { lat: 50.052, lon: 8.765 },
+    });
+    expect(focusButton1?.getAttribute("aria-pressed")).toBe("true");
+    expect(card1?.getAttribute("data-focused")).toBe("true");
+    expect(card1?.className).toContain("border-ink");
+    expect(focusButton2?.getAttribute("aria-pressed")).toBe("false");
+    expect(card2?.getAttribute("data-focused")).toBe("false");
+    expect(card2?.className).toContain("border-surface-pressed");
+
+    // Live EN -> DE switch updates Demo Price badge, nav aria-labels, and focus button labels while preserving focus
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    expect(harness.container.querySelector("[data-demo-prices-badge]")?.textContent).toContain(
+      "Demopreise",
+    );
+    expect(
+      card1?.querySelector('a[aria-label="Zu JET Offenbach mit Google Maps navigieren"]'),
+    ).not.toBeNull();
+    expect(
+      card1?.querySelector('a[aria-label="Zu JET Offenbach mit Apple Maps navigieren"]'),
+    ).not.toBeNull();
+    const deFocusButton1 = card1?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Auf Karte zeigen: JET Offenbach"]',
+    );
+    expect(deFocusButton1).not.toBeNull();
+    expect(deFocusButton1?.getAttribute("aria-pressed")).toBe("true");
+
+    // Bidirectional sync: focusing stop 2 from map slot highlights card 2
+    act(() => {
+      observed.mapSlot?.onFocusItem({
+        kind: "fuel_stop",
+        id: "fuel-2",
+        point: { lat: 50.13, lon: 8.91 },
+      });
+    });
+    expect(card1?.getAttribute("data-focused")).toBe("false");
+    expect(card2?.getAttribute("data-focused")).toBe("true");
+
+    // EV stop card navigation links and focus emission ({ kind: "ev_stop", id, point })
+    harness.unmount();
+    window.localStorage.clear();
+    const evPlan = createSampleTripResponse({
+      stops: {
+        vehicleType: "ev",
+        isDemoPrices: false,
+        fuelStops: [],
+        evStops: [
+          {
+            id: "ev-1",
+            roadId: "A3",
+            title: "Raststätte Würzburg Nord",
+            description: [],
+            point: { lat: 49.765, lon: 9.935 },
+            maxPowerKw: 300,
+            distanceFromRouteKm: 0.3,
+            routeProgressKm: 245,
+          },
+        ],
+        degradedSources: [],
+      },
+    });
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: evPlan }} renderMap={renderMap} />,
+    );
+
+    const evCard = harness.container.querySelector<HTMLElement>('[data-stop-id="ev-1"]');
+    const evGoogleLink = evCard?.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Navigate to Raststätte Würzburg Nord with Google Maps"]',
+    );
+    const evAppleLink = evCard?.querySelector<HTMLAnchorElement>(
+      'a[aria-label="Navigate to Raststätte Würzburg Nord with Apple Maps"]',
+    );
+    const evFocusButton = evCard?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Show on map: Raststätte Würzburg Nord"]',
+    );
+
+    expect(evGoogleLink?.href).toBe(
+      "https://www.google.com/maps/dir/?api=1&destination=49.765,9.935",
+    );
+    expect(evAppleLink?.href).toBe("https://maps.apple.com/?daddr=49.765,9.935&dirflg=d");
+    expect(evFocusButton?.contains(evGoogleLink!)).toBe(false);
+    expect(evFocusButton?.parentElement).toBe(evGoogleLink?.parentElement);
+
+    harness.container.addEventListener("click", preventOfflineNavigation);
+    try {
+      act(() => {
+        evGoogleLink?.click();
+        evAppleLink?.click();
+      });
+    } finally {
+      harness.container.removeEventListener("click", preventOfflineNavigation);
+    }
+    expect(observed.mapSlot?.focusedItem).toBeNull();
+
+    act(() => {
+      evFocusButton?.click();
+    });
+    expect(observed.mapSlot?.focusedItem).toEqual({
+      kind: "ev_stop",
+      id: "ev-1",
+      point: { lat: 49.765, lon: 9.935 },
+    });
+    expect(evFocusButton?.getAttribute("aria-pressed")).toBe("true");
+    expect(evCard?.getAttribute("data-focused")).toBe("true");
+    expect(evCard?.className).toContain("border-ink");
+  });
+});
