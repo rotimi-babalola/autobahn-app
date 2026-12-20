@@ -104,6 +104,8 @@ export const de = {
       "Der Kartenstil konnte derzeit nicht geladen werden. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
     toggleLayerShow: "{layer} auf der Karte anzeigen",
     toggleLayerHide: "{layer} auf der Karte ausblenden",
+    popupLabel: "Ausgewähltes Kartenelement: {title}",
+    popupClose: "Details schließen",
     layers: {
       closures: "Sperrungen",
       warnings: "Warnungen",

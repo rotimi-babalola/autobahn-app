@@ -1,11 +1,16 @@
 "use client";
 
 import type { AddLayerObject, Map as MapLibreMap } from "maplibre-gl";
+import type { MapLayerKey } from "@/lib/domain";
 import {
+  FOCUSED_MARKER_RING_LAYER_ID,
+  FOCUSED_MARKER_SOURCE_ID,
   ROUTE_CASING_LAYER_ID,
   ROUTE_DESTINATION_LAYER_ID,
   ROUTE_ENDPOINTS_SOURCE_ID,
   ROUTE_ORIGIN_LAYER_ID,
+  ROUTE_SELECTED_LAYER_ID,
+  ROUTE_SELECTED_SOURCE_ID,
   ROUTE_SOURCE_ID,
   ROUTE_STROKE_LAYER_ID,
   ROUTE_STYLE,
@@ -17,11 +22,11 @@ import {
   MAP_ICON_IDS,
 } from "./map-icons";
 import {
-  CLUSTERED_LAYER_INTERACTION_ORDER,
   createEmptyFeatureCollection,
   getMapLayerMapLibreIds,
   MAP_CLUSTER_CONFIG,
   MAP_LAYER_IDS,
+  MAP_LAYER_INTERACTION_ORDER,
   MAP_LAYER_KEYS,
   MAP_LAYER_RENDER_ORDER,
   MAP_LAYER_SOURCE_IDS,
@@ -74,23 +79,53 @@ const CLUSTERED_LAYER_SPECS: Readonly<Record<ClusteredMapLayerKey, ClusteredLaye
   },
 };
 
-export interface ClusterLayerMetadata {
-  readonly key: ClusteredMapLayerKey;
-  readonly sourceId: string;
-  readonly clusterLayerId: string;
-  readonly priority: number;
+export type InteractiveLayerMetadata =
+  | {
+      readonly role: "cluster";
+      readonly key: ClusteredMapLayerKey;
+      readonly sourceId: string;
+      readonly layerId: string;
+      readonly priority: number;
+    }
+  | {
+      readonly role: "marker";
+      readonly key: MapLayerKey;
+      readonly sourceId: string;
+      readonly layerId: string;
+      readonly priority: number;
+    };
+
+function buildTopDownInteractiveLayers(): readonly InteractiveLayerMetadata[] {
+  const entries: InteractiveLayerMetadata[] = [];
+  let priority = 0;
+
+  for (const key of MAP_LAYER_INTERACTION_ORDER) {
+    const sourceId = MAP_LAYER_SOURCE_IDS[key];
+    if (key === "weather") {
+      const ids = MAP_LAYER_IDS.weather;
+      entries.push(
+        { role: "marker", key, sourceId, layerId: ids.icons, priority: priority++ },
+        { role: "marker", key, sourceId, layerId: ids.points, priority: priority++ },
+      );
+      continue;
+    }
+    const ids = MAP_LAYER_IDS[key];
+    entries.push(
+      { role: "cluster", key, sourceId, layerId: ids.clusterCount, priority: priority++ },
+      { role: "cluster", key, sourceId, layerId: ids.clusters, priority: priority++ },
+      { role: "marker", key, sourceId, layerId: ids.icons, priority: priority++ },
+      { role: "marker", key, sourceId, layerId: ids.points, priority: priority++ },
+    );
+  }
+
+  return entries;
 }
 
-export const TOP_DOWN_CLUSTER_LAYERS: readonly ClusterLayerMetadata[] =
-  CLUSTERED_LAYER_INTERACTION_ORDER.map((key, priority) => ({
-    key,
-    sourceId: MAP_LAYER_SOURCE_IDS[key],
-    clusterLayerId: MAP_LAYER_IDS[key].clusters,
-    priority,
-  }));
+export const TOP_DOWN_INTERACTIVE_LAYERS: readonly InteractiveLayerMetadata[] =
+  buildTopDownInteractiveLayers();
 
-export const CLUSTER_LAYER_BY_ID: ReadonlyMap<string, ClusterLayerMetadata> = new Map(
-  TOP_DOWN_CLUSTER_LAYERS.map((entry) => [entry.clusterLayerId, entry]),
+export const INTERACTIVE_LAYER_BY_ID: ReadonlyMap<string, InteractiveLayerMetadata> = new Map(
+  TOP_DOWN_INTERACTIVE_LAYERS.map((entry) => [entry.layerId, entry]),
 );
 
 export function ensureBaseRouteLayers(map: MapLibreMap): void {
@@ -102,6 +137,13 @@ export function ensureBaseRouteLayers(map: MapLibreMap): void {
 
   if (!map.getSource(ROUTE_SOURCE_ID)) {
     map.addSource(ROUTE_SOURCE_ID, {
+      type: "geojson",
+      data: createEmptyFeatureCollection<GeoJSON.LineString>(),
+    });
+  }
+
+  if (!map.getSource(ROUTE_SELECTED_SOURCE_ID)) {
+    map.addSource(ROUTE_SELECTED_SOURCE_ID, {
       type: "geojson",
       data: createEmptyFeatureCollection<GeoJSON.LineString>(),
     });
@@ -142,6 +184,22 @@ export function ensureBaseRouteLayers(map: MapLibreMap): void {
       paint: {
         "line-color": ROUTE_STYLE.strokeColor,
         "line-width": ROUTE_STYLE.strokeWidth,
+      },
+    });
+  }
+
+  if (!map.getLayer(ROUTE_SELECTED_LAYER_ID)) {
+    map.addLayer({
+      id: ROUTE_SELECTED_LAYER_ID,
+      type: "line",
+      source: ROUTE_SELECTED_SOURCE_ID,
+      layout: {
+        "line-cap": "round",
+        "line-join": "round",
+      },
+      paint: {
+        "line-color": ROUTE_STYLE.selectedColor,
+        "line-width": ROUTE_STYLE.selectedWidth,
       },
     });
   }
@@ -342,6 +400,27 @@ export function ensureMarkerLayers(map: MapLibreMap, visibility: MapLayerVisibil
       continue;
     }
     ensureClusteredLayer(map, CLUSTERED_LAYER_SPECS[key], mapVisibility);
+  }
+
+  if (!map.getSource(FOCUSED_MARKER_SOURCE_ID)) {
+    map.addSource(FOCUSED_MARKER_SOURCE_ID, {
+      type: "geojson",
+      data: createEmptyFeatureCollection<GeoJSON.Point>(),
+    });
+  }
+
+  if (!map.getLayer(FOCUSED_MARKER_RING_LAYER_ID)) {
+    map.addLayer({
+      id: FOCUSED_MARKER_RING_LAYER_ID,
+      type: "circle",
+      source: FOCUSED_MARKER_SOURCE_ID,
+      paint: {
+        "circle-radius": ROUTE_STYLE.focusedMarkerRadius,
+        "circle-color": ROUTE_STYLE.focusedMarkerFillColor,
+        "circle-stroke-color": ROUTE_STYLE.focusedMarkerStrokeColor,
+        "circle-stroke-width": ROUTE_STYLE.focusedMarkerStrokeWidth,
+      },
+    });
   }
 }
 

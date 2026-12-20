@@ -4,11 +4,26 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { MapLayerKey } from "@/lib/domain";
 import type { TripPlanResponse } from "@/types/trip-plan";
-import type { AppShellSlotProps } from "./app-shell-types";
-import { createMapEngine, type AutobahnMapEngine, type MapFallbackReason } from "./map-engine";
-import { prepareMapPlan, type PreparedMapPlan } from "./map-geometry";
-import { DEFAULT_MAP_LAYER_VISIBILITY, type MapLayerVisibility } from "./map-markers";
+import type { AppShellSlotProps, MapFocusTarget } from "./app-shell-types";
+import {
+  createMapEngine,
+  type AutobahnMapEngine,
+  type MapFallbackReason,
+  type MapFocusSyncPayload,
+} from "./map-engine";
+import {
+  buildFocusedMarkerFeatureCollection,
+  buildSelectedRouteSegment,
+  prepareMapPlan,
+  type PreparedMapPlan,
+} from "./map-geometry";
+import {
+  DEFAULT_MAP_LAYER_VISIBILITY,
+  getMapLayerForFocusKind,
+  type MapLayerVisibility,
+} from "./map-markers";
 import { MapLayerToggles } from "./MapLayerToggles";
+import { MapSelectionPopup, resolveMapSelection } from "./MapSelectionPopup";
 import type { PlanRequestState } from "./usePlanRequest";
 
 export type AutobahnMapProps = AppShellSlotProps;
@@ -91,7 +106,11 @@ function MapFallbackSurface({
   );
 }
 
-export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnMapProps) {
+export const AutobahnMap = memo(function AutobahnMap({
+  requestState,
+  focusedItem,
+  onFocusItem,
+}: AutobahnMapProps) {
   const { format, t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AutobahnMapEngine | null>(null);
@@ -101,6 +120,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   const [lastResolvedPlan, setLastResolvedPlan] = useState<TripPlanResponse | null>(() =>
     requestState.status === "ready" ? requestState.plan : null,
   );
+  const [lastHandledFocus, setLastHandledFocus] = useState<MapFocusTarget | null>(focusedItem);
 
   const activePlan =
     requestState.status === "ready"
@@ -116,9 +136,67 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
   const preparedPlan = useMemo(() => prepareMapPlan(activePlan), [activePlan]);
   const syncedPlan = activePlan === null ? null : preparedPlan;
 
+  const resolvedSelection = useMemo(
+    () => resolveMapSelection(activePlan, focusedItem),
+    [activePlan, focusedItem],
+  );
+
+  if (focusedItem !== lastHandledFocus) {
+    setLastHandledFocus(focusedItem);
+    if (resolvedSelection !== null) {
+      const requiredLayer = getMapLayerForFocusKind(resolvedSelection.kind);
+      if (!layerVisibility[requiredLayer]) {
+        setLayerVisibility((prev) =>
+          prev[requiredLayer] ? prev : { ...prev, [requiredLayer]: true },
+        );
+      }
+    }
+  }
+
+  const canonicalFocusTarget = useMemo<MapFocusTarget | null>(
+    () =>
+      resolvedSelection === null
+        ? null
+        : {
+            kind: resolvedSelection.kind,
+            id: resolvedSelection.id,
+            point: resolvedSelection.point,
+          },
+    [resolvedSelection],
+  );
+
+  const focusSyncPayload = useMemo<MapFocusSyncPayload>(
+    () => ({
+      target: canonicalFocusTarget,
+      selectedSegment: buildSelectedRouteSegment(
+        activePlan,
+        canonicalFocusTarget,
+        preparedPlan.routePolyline,
+      ),
+      focusedMarker: buildFocusedMarkerFeatureCollection(canonicalFocusTarget),
+    }),
+    [activePlan, canonicalFocusTarget, preparedPlan.routePolyline],
+  );
+
+  const latestActivePlanRef = useRef<TripPlanResponse | null>(activePlan);
   const latestSyncedPlanRef = useRef<PreparedMapPlan | null>(syncedPlan);
   const latestVisibilityRef = useRef<MapLayerVisibility>(layerVisibility);
+  const latestFocusedItemRef = useRef<MapFocusTarget | null>(focusedItem);
+  const latestFocusPayloadRef = useRef<MapFocusSyncPayload>(focusSyncPayload);
+  const onFocusItemRef = useRef(onFocusItem);
   const [fallbackReason, setFallbackReason] = useState<MapFallbackReason | null>(null);
+
+  useEffect(() => {
+    onFocusItemRef.current = onFocusItem;
+  }, [onFocusItem]);
+
+  useEffect(() => {
+    latestActivePlanRef.current = activePlan;
+  }, [activePlan]);
+
+  useEffect(() => {
+    latestFocusedItemRef.current = focusedItem;
+  }, [focusedItem]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -139,6 +217,23 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
       container,
       signal: controller.signal,
       onFatalError: enterFallback,
+      onMarkerSelect: (target) => {
+        const resolved = resolveMapSelection(latestActivePlanRef.current, target);
+        onFocusItemRef.current(
+          resolved === null
+            ? null
+            : {
+                kind: resolved.kind,
+                id: resolved.id,
+                point: resolved.point,
+              },
+        );
+      },
+      onEmptyMapClick: () => {
+        if (latestFocusedItemRef.current !== null) {
+          onFocusItemRef.current(null);
+        }
+      },
     })
       .then((engine) => {
         if (controller.signal.aborted) {
@@ -154,6 +249,7 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
         engineRef.current = engine;
         engine.syncLayerVisibility(latestVisibilityRef.current);
         engine.syncPlan(latestSyncedPlanRef.current);
+        engine.syncFocus(latestFocusPayloadRef.current);
       })
       .catch(() => {
         enterFallback("webgl");
@@ -176,12 +272,33 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
     engineRef.current?.syncLayerVisibility(layerVisibility);
   }, [layerVisibility]);
 
+  useEffect(() => {
+    latestFocusPayloadRef.current = focusSyncPayload;
+    engineRef.current?.syncFocus(focusSyncPayload);
+  }, [focusSyncPayload]);
+
   const handleToggleLayer = useCallback((layer: MapLayerKey) => {
-    setLayerVisibility((prev) => ({
-      ...prev,
-      [layer]: !prev[layer],
-    }));
+    const nextVisible = !latestVisibilityRef.current[layer];
+    latestVisibilityRef.current = {
+      ...latestVisibilityRef.current,
+      [layer]: nextVisible,
+    };
+    setLayerVisibility((prev) =>
+      prev[layer] === nextVisible ? prev : { ...prev, [layer]: nextVisible },
+    );
+    const currentFocus = latestFocusedItemRef.current;
+    if (
+      !nextVisible &&
+      currentFocus !== null &&
+      getMapLayerForFocusKind(currentFocus.kind) === layer
+    ) {
+      onFocusItemRef.current(null);
+    }
   }, []);
+
+  const handleClosePopup = useCallback(() => {
+    onFocusItem(null);
+  }, [onFocusItem]);
 
   const readyAnnouncement = formatReadyAnnouncement(requestState, format, t);
 
@@ -227,6 +344,8 @@ export const AutobahnMap = memo(function AutobahnMap({ requestState }: AutobahnM
           </p>
         </div>
       ) : null}
+
+      <MapSelectionPopup selection={resolvedSelection} onClose={handleClosePopup} />
 
       {readyAnnouncement ? (
         <p role="status" aria-live="polite" className="sr-only">

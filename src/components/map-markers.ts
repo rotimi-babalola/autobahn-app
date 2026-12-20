@@ -3,6 +3,7 @@ import { isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { WeatherSegment } from "@/modules/trip-intelligence/types";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import type { MapFocusKind } from "./app-shell-types";
 
 export type LngLatTuple = [number, number];
 
@@ -40,13 +41,6 @@ export const MAP_LAYER_KEYS = [
 
 export type ClusteredMapLayerKey = Exclude<MapLayerKey, "weather">;
 
-export const CLUSTERED_MAP_LAYER_KEYS = [
-  "closures",
-  "warnings",
-  "roadworks",
-  "stops",
-] as const satisfies readonly ClusteredMapLayerKey[];
-
 // Bottom-to-top cartographic stacking so critical closures remain visible over lower-severity layers.
 export const MAP_LAYER_RENDER_ORDER = [
   "weather",
@@ -56,13 +50,31 @@ export const MAP_LAYER_RENDER_ORDER = [
   "closures",
 ] as const satisfies readonly MapLayerKey[];
 
-// Top-to-bottom interactive hit-test priority for clustered layers (reverse of MAP_LAYER_RENDER_ORDER).
-export const CLUSTERED_LAYER_INTERACTION_ORDER = [
+// Top-to-bottom interactive hit-test priority for all layers (reverse of MAP_LAYER_RENDER_ORDER).
+export const MAP_LAYER_INTERACTION_ORDER = [
   "closures",
   "warnings",
   "roadworks",
   "stops",
-] as const satisfies readonly ClusteredMapLayerKey[];
+  "weather",
+] as const satisfies readonly MapLayerKey[];
+
+const FOCUS_KIND_TO_LAYER: Readonly<Record<MapFocusKind, MapLayerKey>> = {
+  closure: "closures",
+  warning: "warnings",
+  roadwork: "roadworks",
+  fuel_stop: "stops",
+  ev_stop: "stops",
+  weather_segment: "weather",
+};
+
+export function isMapFocusKind(value: unknown): value is MapFocusKind {
+  return typeof value === "string" && Object.hasOwn(FOCUS_KIND_TO_LAYER, value);
+}
+
+export function getMapLayerForFocusKind(kind: MapFocusKind): MapLayerKey {
+  return FOCUS_KIND_TO_LAYER[kind];
+}
 
 export type MapLayerVisibility = Readonly<Record<MapLayerKey, boolean>>;
 export type MapLayerCounts = Readonly<Record<MapLayerKey, number>>;

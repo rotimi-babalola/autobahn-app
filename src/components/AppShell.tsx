@@ -429,6 +429,17 @@ export function AppShell({
   });
 
   const { focusedItem, handleFocusItem } = useFocusedMapItem(requestState);
+  const isReady = requestState.status === "ready";
+
+  const handleResultsFocusItem = useCallback(
+    (target: MapFocusTarget | null) => {
+      handleFocusItem(target);
+      if (target !== null && isReady) {
+        setMobileView("map");
+      }
+    },
+    [handleFocusItem, isReady],
+  );
 
   const isSheetExpanded = mobileView === "list";
 
@@ -492,7 +503,7 @@ export function AppShell({
             <ResultsSlotBoundary
               requestState={requestState}
               focusedItem={focusedItem}
-              onFocusItem={handleFocusItem}
+              onFocusItem={handleResultsFocusItem}
               renderResults={renderResults}
             />
           </div>

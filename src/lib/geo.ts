@@ -13,6 +13,7 @@ export interface PreparedPolyline {
   project(point: GeoPoint): PolylineProjection;
   distanceTo(point: GeoPoint): number;
   pointAtFraction(fraction: number): GeoPoint | undefined;
+  sliceByKm(startKm: number, endKm: number): GeoPoint[];
 }
 
 interface Vec3 {
@@ -40,6 +41,7 @@ interface PreparedSegment {
 const EARTH_RADIUS_KM = 6371.0088;
 const DEG_TO_RAD = Math.PI / 180;
 const DISTANCE_TIE_EPSILON_KM = 1e-9;
+const SLICE_EPSILON_KM = 1e-6;
 const MAX_POLE_SIN = 1 - 1e-12;
 
 function toUnitVector(point: GeoPoint): Vec3 {
@@ -244,7 +246,51 @@ const EMPTY_PREPARED_POLYLINE: PreparedPolyline = {
   }),
   distanceTo: () => Number.POSITIVE_INFINITY,
   pointAtFraction: () => undefined,
+  sliceByKm: () => [],
 };
+
+function interpolateSegmentsAtKm(
+  segments: readonly PreparedSegment[],
+  first: GeoPoint,
+  last: GeoPoint,
+  totalKm: number,
+  targetKm: number,
+): GeoPoint {
+  if (totalKm <= 0 || targetKm <= 0) {
+    return first;
+  }
+  if (targetKm >= totalKm) {
+    return last;
+  }
+
+  for (const segment of segments) {
+    const endKm = segment.cumulativeStartKm + segment.lengthKm;
+    if (endKm >= targetKm) {
+      const ratio =
+        segment.lengthKm > 0 ? (targetKm - segment.cumulativeStartKm) / segment.lengthKm : 1;
+      if (ratio <= 1e-12) {
+        return segment.startPoint;
+      }
+      if (ratio >= 1 - 1e-12) {
+        return segment.endPoint;
+      }
+      return {
+        lat: segment.startPoint.lat + (segment.endPoint.lat - segment.startPoint.lat) * ratio,
+        lon: segment.startPoint.lon + (segment.endPoint.lon - segment.startPoint.lon) * ratio,
+      };
+    }
+  }
+
+  return last;
+}
+
+function appendUniqueGeoPoint(points: GeoPoint[], next: GeoPoint): void {
+  const prev = points.at(-1);
+  if (prev && prev.lat === next.lat && prev.lon === next.lon) {
+    return;
+  }
+  points.push(next);
+}
 
 export function preparePolyline(polyline: readonly GeoPoint[]): PreparedPolyline {
   const first = polyline[0];
@@ -261,6 +307,7 @@ export function preparePolyline(polyline: readonly GeoPoint[]): PreparedPolyline
       }),
       distanceTo: (point) => haversineDistanceKm(point, first),
       pointAtFraction: () => first,
+      sliceByKm: () => [],
     };
   }
 
@@ -299,19 +346,44 @@ export function preparePolyline(polyline: readonly GeoPoint[]): PreparedPolyline
       if (fraction >= 1) {
         return last;
       }
-      const targetKm = cumulativeKm * fraction;
+      return interpolateSegmentsAtKm(segments, first, last, cumulativeKm, cumulativeKm * fraction);
+    },
+    sliceByKm: (rawStartKm, rawEndKm) => {
+      if (
+        cumulativeKm <= SLICE_EPSILON_KM ||
+        !Number.isFinite(rawStartKm) ||
+        !Number.isFinite(rawEndKm)
+      ) {
+        return [];
+      }
+
+      const clampedStartKm = Math.max(0, Math.min(cumulativeKm, rawStartKm));
+      const clampedEndKm = Math.max(clampedStartKm, Math.min(cumulativeKm, rawEndKm));
+      const startKm = clampedStartKm <= SLICE_EPSILON_KM ? 0 : clampedStartKm;
+      const endKm = clampedEndKm >= cumulativeKm - SLICE_EPSILON_KM ? cumulativeKm : clampedEndKm;
+
+      if (endKm - startKm <= SLICE_EPSILON_KM) {
+        return [];
+      }
+
+      const result: GeoPoint[] = [];
+      appendUniqueGeoPoint(
+        result,
+        interpolateSegmentsAtKm(segments, first, last, cumulativeKm, startKm),
+      );
+
       for (const segment of segments) {
-        const endKm = segment.cumulativeStartKm + segment.lengthKm;
-        if (endKm >= targetKm) {
-          const ratio =
-            segment.lengthKm > 0 ? (targetKm - segment.cumulativeStartKm) / segment.lengthKm : 1;
-          return {
-            lat: segment.startPoint.lat + (segment.endPoint.lat - segment.startPoint.lat) * ratio,
-            lon: segment.startPoint.lon + (segment.endPoint.lon - segment.startPoint.lon) * ratio,
-          };
+        const km = segment.cumulativeStartKm;
+        if (km > startKm + SLICE_EPSILON_KM && km < endKm - SLICE_EPSILON_KM) {
+          appendUniqueGeoPoint(result, segment.startPoint);
         }
       }
-      return last;
+
+      appendUniqueGeoPoint(
+        result,
+        interpolateSegmentsAtKm(segments, first, last, cumulativeKm, endKm),
+      );
+      return result.length >= 2 ? result : [];
     },
   };
 }

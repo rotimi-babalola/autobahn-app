@@ -275,6 +275,51 @@ describe("PreparedPolyline.pointAtFraction", () => {
   });
 });
 
+describe("PreparedPolyline.sliceByKm", () => {
+  it("returns empty for empty, single-point, zero-length, non-finite, or degenerate ranges", () => {
+    expect(preparePolyline([]).sliceByKm(0, 10)).toEqual([]);
+    expect(preparePolyline([MUNICH]).sliceByKm(0, 10)).toEqual([]);
+    expect(preparePolyline([MUNICH, MUNICH]).sliceByKm(0, 10)).toEqual([]);
+
+    const line = preparePolyline([
+      { lat: 50.0, lon: 8.0 },
+      { lat: 50.0, lon: 9.0 },
+    ]);
+    expect(line.sliceByKm(Number.NaN, 10)).toEqual([]);
+    expect(line.sliceByKm(0, Number.POSITIVE_INFINITY)).toEqual([]);
+    expect(line.sliceByKm(20, 20)).toEqual([]);
+    expect(line.sliceByKm(30, 10)).toEqual([]);
+    expect(line.sliceByKm(-10, -5)).toEqual([]);
+    expect(line.sliceByKm(line.totalLengthKm + 1, line.totalLengthKm + 10)).toEqual([]);
+  });
+
+  it("slices a multi-segment polyline accurately, preserves interior vertices, and clamps out-of-range bounds", () => {
+    const p0: GeoPoint = { lat: 50.0, lon: 8.5 };
+    const p1 = offsetPointByKm(p0, 10, 0);
+    const p2 = offsetPointByKm(p1, 0, 10);
+    const line = preparePolyline([p0, p1, p2]);
+
+    // Full clamped slice preserves all vertices
+    expect(line.sliceByKm(-5, line.totalLengthKm + 5)).toEqual([p0, p1, p2]);
+
+    // Interior slice across bend includes interpolated start, bend vertex p1, and interpolated end
+    const acrossBend = line.sliceByKm(5, 15);
+    expect(acrossBend).toHaveLength(3);
+    expect(acrossBend[0]!.lat).toBeCloseTo(offsetPointByKm(p0, 5, 0).lat, 3);
+    expect(acrossBend[0]!.lon).toBeCloseTo(p0.lon, 5);
+    expect(acrossBend[1]).toEqual(p1);
+    expect(acrossBend[2]!.lat).toBeCloseTo(p1.lat, 5);
+    expect(acrossBend[2]!.lon).toBeCloseTo(offsetPointByKm(p1, 0, 5).lon, 3);
+
+    // Sub-slice within a single segment returns exactly 2 interpolated points
+    const singleSeg = line.sliceByKm(2, 7);
+    expect(singleSeg).toHaveLength(2);
+    expect(singleSeg[0]!.lat).toBeLessThan(singleSeg[1]!.lat);
+    expect(singleSeg[0]!.lat).toBeGreaterThan(p0.lat);
+    expect(singleSeg[1]!.lat).toBeLessThan(p1.lat);
+  });
+});
+
 describe("roundToDecimals", () => {
   it("rounds to the requested precision and normalizes -0 to 0", () => {
     expect(roundToDecimals(1.7456, 3)).toBe(1.746);

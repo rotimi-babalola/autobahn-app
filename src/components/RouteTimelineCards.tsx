@@ -196,16 +196,12 @@ export function TimelineEmptyState({ message }: { readonly message: string }) {
   );
 }
 
-export const RoadEventCard = memo(function RoadEventCard({
+export function RoadEventDetails({
   item,
   categoryKind,
-  isFocused,
-  onFocusItem,
 }: {
   readonly item: AutobahnItem;
   readonly categoryKind: RoadEventCategory;
-  readonly isFocused: boolean;
-  readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }) {
   const { format, t } = useI18n();
   const badgeLabel =
@@ -223,16 +219,7 @@ export const RoadEventCard = memo(function RoadEventCard({
   const descriptionLines = getTrimmedNonEmptyLines(item.description);
 
   return (
-    <TimelineCardFrame
-      cardKind={categoryKind}
-      cardId={item.id}
-      focusAction={{
-        target: { kind: categoryKind, id: item.id, point: item.point },
-        isFocused,
-        ariaLabel: t("timeline.focusItemLabel", { title: item.title }),
-        onFocusItem,
-      }}
-    >
+    <>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <StatusBadge
           style={ROAD_EVENT_BADGE_STYLES[categoryKind]}
@@ -287,6 +274,35 @@ export const RoadEventCard = memo(function RoadEventCard({
           ))}
         </ul>
       ) : null}
+    </>
+  );
+}
+
+export const RoadEventCard = memo(function RoadEventCard({
+  item,
+  categoryKind,
+  isFocused,
+  onFocusItem,
+}: {
+  readonly item: AutobahnItem;
+  readonly categoryKind: RoadEventCategory;
+  readonly isFocused: boolean;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <TimelineCardFrame
+      cardKind={categoryKind}
+      cardId={item.id}
+      focusAction={{
+        target: { kind: categoryKind, id: item.id, point: item.point },
+        isFocused,
+        ariaLabel: t("timeline.focusItemLabel", { title: item.title }),
+        onFocusItem,
+      }}
+    >
+      <RoadEventDetails item={item} categoryKind={categoryKind} />
     </TimelineCardFrame>
   );
 });
@@ -374,39 +390,34 @@ export const HolidayCard = memo(function HolidayCard({
   );
 });
 
-export const WeatherSegmentCard = memo(function WeatherSegmentCard({
+export function WeatherSegmentDetails({
   segment,
-  isFocused,
-  onFocusItem,
+  headingAs = "span",
+  headerLayout = "between",
 }: {
   readonly segment: WeatherSegment;
-  readonly isFocused: boolean;
-  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+  readonly headingAs?: "span" | "h3";
+  readonly headerLayout?: "between" | "start";
 }) {
   const { locale, format, t } = useI18n();
-  const focusId = String(segment.waypointIndex);
   const formattedEta = format.etaTime(segment.etaIso);
   const conditionLabel = translateWeatherCondition(locale, segment.condition);
   const hazards = getUniqueHazards(segment.hazards);
+  const ConditionTag = headingAs;
 
   return (
-    <TimelineCardFrame
-      cardKind="weather_segment"
-      cardId={focusId}
-      focusAction={{
-        target: { kind: "weather_segment", id: focusId, point: segment.point },
-        isFocused,
-        ariaLabel: t("timeline.focusWeatherLabel", { eta: formattedEta }),
-        onFocusItem,
-      }}
-    >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <>
+      <div
+        className={`flex min-w-0 flex-wrap items-center gap-2 ${
+          headerLayout === "between" ? "justify-between" : ""
+        }`}
+      >
         <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
           {t("weather.etaLabel")} {formattedEta}
         </span>
-        <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-bold text-ink">
+        <ConditionTag className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-bold text-ink">
           {conditionLabel}
-        </span>
+        </ConditionTag>
       </div>
 
       <dl className="mt-3 grid grid-cols-2 gap-2">
@@ -441,6 +452,35 @@ export const WeatherSegmentCard = memo(function WeatherSegmentCard({
           ))}
         </div>
       ) : null}
+    </>
+  );
+}
+
+export const WeatherSegmentCard = memo(function WeatherSegmentCard({
+  segment,
+  isFocused,
+  onFocusItem,
+}: {
+  readonly segment: WeatherSegment;
+  readonly isFocused: boolean;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+}) {
+  const { format, t } = useI18n();
+  const focusId = String(segment.waypointIndex);
+  const formattedEta = format.etaTime(segment.etaIso);
+
+  return (
+    <TimelineCardFrame
+      cardKind="weather_segment"
+      cardId={focusId}
+      focusAction={{
+        target: { kind: "weather_segment", id: focusId, point: segment.point },
+        isFocused,
+        ariaLabel: t("timeline.focusWeatherLabel", { eta: formattedEta }),
+        onFocusItem,
+      }}
+    >
+      <WeatherSegmentDetails segment={segment} />
     </TimelineCardFrame>
   );
 });
