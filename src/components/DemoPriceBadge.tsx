@@ -15,7 +15,8 @@ export const DemoPriceBadge = memo(function DemoPriceBadge({ isDemoPrices }: Dem
   }
 
   return (
-    <aside
+    <div
+      role="note"
       aria-label={t("demoPrices.title")}
       data-demo-prices-badge="true"
       className="min-w-0 rounded-card-sm border border-surface-pressed bg-surface-subtle p-3.5"
@@ -35,6 +36,6 @@ export const DemoPriceBadge = memo(function DemoPriceBadge({ isDemoPrices }: Dem
       <p className="mt-1 break-words text-xs leading-5 text-ink-body">
         {t("demoPrices.setupHint")}
       </p>
-    </aside>
+    </div>
   );
 });

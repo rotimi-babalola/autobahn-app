@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { useI18n } from "@/i18n/provider";
 import type { GeoPoint } from "@/lib/geo";
 import { buildAppleMapsDirectionsUrl, buildGoogleMapsDirectionsUrl } from "@/lib/navigation-links";
@@ -9,11 +9,32 @@ import type { RouteContext } from "@/modules/route-engine/types";
 import type { MapFocusTarget } from "./app-shell-types";
 import { DemoPriceBadge } from "./DemoPriceBadge";
 
+export const MAX_EV_DESCRIPTION_LINES = 3;
+
+const NAV_LINK_CLASS =
+  "inline-flex min-h-[44px] items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft";
+
 export interface StopCardListProps {
   readonly stops: FuelEvStopsResult;
   readonly routeMode: RouteContext["mode"];
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
+}
+
+type StopKind = "fuel_stop" | "ev_stop";
+
+interface StopCardFrameProps {
+  readonly kind: StopKind;
+  readonly id: string;
+  readonly stopName: string;
+  readonly point: GeoPoint;
+  readonly routeMode: RouteContext["mode"];
+  readonly distanceFromRouteKm: number;
+  readonly routeProgressKm: number;
+  readonly isFocused: boolean;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+  readonly leadingMeta?: ReactNode;
+  readonly children: ReactNode;
 }
 
 function getDistinctBrand(name: string, brand: string): string | null {
@@ -33,114 +54,127 @@ function formatFuelAddress(stop: Pick<FuelStop, "street" | "postCode" | "place">
   return [street, cityLine].filter(Boolean).join(", ");
 }
 
-function getPositiveSavingsCents(savings: number | undefined): number | null {
-  if (typeof savings === "number" && Number.isFinite(savings) && Math.round(savings * 10) > 0) {
-    return savings;
-  }
-  return null;
-}
-
-function getPositivePowerKw(maxPowerKw: number | undefined): number | null {
-  if (typeof maxPowerKw === "number" && Number.isFinite(maxPowerKw) && maxPowerKw > 0) {
-    return maxPowerKw;
-  }
-  return null;
-}
-
-function getNonEmptyLines(lines: readonly string[]): string[] {
+function getConciseDescriptionLines(lines: readonly string[]): string[] {
   const result: string[] = [];
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (line.length > 0) {
       result.push(line);
+      if (result.length >= MAX_EV_DESCRIPTION_LINES) {
+        break;
+      }
     }
   }
   return result;
 }
 
-function shouldShowOffRouteDistance(
-  routeMode: RouteContext["mode"],
-  distanceFromRouteKm: number,
-): boolean {
-  return Number.isFinite(distanceFromRouteKm) && (routeMode === "trip" || distanceFromRouteKm > 0);
-}
-
-function shouldShowRouteProgress(
-  routeMode: RouteContext["mode"],
-  routeProgressKm: number,
-): boolean {
-  return routeMode === "trip" && Number.isFinite(routeProgressKm) && routeProgressKm > 0;
-}
-
-function isStopFocused(
-  focusedItem: MapFocusTarget | null,
-  kind: "fuel_stop" | "ev_stop",
-  id: string,
-): boolean {
-  return focusedItem !== null && focusedItem.kind === kind && focusedItem.id === id;
-}
-
-function StopCardActions({
+function StopCardFrame({
+  kind,
+  id,
   stopName,
   point,
+  routeMode,
+  distanceFromRouteKm,
+  routeProgressKm,
   isFocused,
-  onFocus,
-}: {
-  readonly stopName: string;
-  readonly point: GeoPoint;
-  readonly isFocused: boolean;
-  readonly onFocus: () => void;
-}) {
-  const { t } = useI18n();
+  onFocusItem,
+  leadingMeta,
+  children,
+}: StopCardFrameProps) {
+  const { format, t } = useI18n();
+  const showOffRoute =
+    Number.isFinite(distanceFromRouteKm) &&
+    (routeMode === "trip" ? distanceFromRouteKm >= 0 : distanceFromRouteKm > 0);
+  const showProgress =
+    routeMode === "trip" && Number.isFinite(routeProgressKm) && routeProgressKm > 0;
+  const showMetaRow = leadingMeta !== undefined || showOffRoute || showProgress;
+
+  const googleMapsUrl = buildGoogleMapsDirectionsUrl(point);
+  const appleMapsUrl = buildAppleMapsDirectionsUrl(point);
   const googleProvider = t("stops.googleMaps");
   const appleProvider = t("stops.appleMaps");
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-surface-pressed pt-3">
-      <button
-        type="button"
-        aria-pressed={isFocused}
-        aria-label={t("stops.focusStopLabel", { name: stopName })}
-        onClick={onFocus}
-        className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors ${
-          isFocused
-            ? "bg-uber-black text-canvas"
-            : "bg-surface-soft text-ink hover:bg-surface-pressed"
-        }`}
-      >
-        {t("stops.focusOnMap")}
-      </button>
+    <article
+      data-stop-card={kind}
+      data-stop-id={id}
+      data-focused={isFocused ? "true" : "false"}
+      className={`min-w-0 rounded-card border bg-canvas p-4 transition-colors ${
+        isFocused ? "border-ink ring-1 ring-ink" : "border-surface-pressed"
+      }`}
+    >
+      {children}
 
-      <a
-        href={buildGoogleMapsDirectionsUrl(point)}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t("stops.navigateWithProvider", {
-          name: stopName,
-          provider: googleProvider,
-        })}
-        className="inline-flex min-h-[44px] items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft"
-      >
-        {googleProvider}
-      </a>
+      {showMetaRow ? (
+        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          {leadingMeta}
+          {showOffRoute ? (
+            <span className="tabular-nums text-xs text-ink-body">
+              {t("stops.offRouteDistance", {
+                distance: format.distanceKm(distanceFromRouteKm),
+              })}
+            </span>
+          ) : null}
+          {showProgress ? (
+            <span className="tabular-nums text-xs text-ink-body">
+              {t("stops.routeProgress", {
+                distance: format.distanceKm(routeProgressKm),
+              })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
-      <a
-        href={buildAppleMapsDirectionsUrl(point)}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t("stops.navigateWithProvider", {
-          name: stopName,
-          provider: appleProvider,
-        })}
-        className="inline-flex min-h-[44px] items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft"
-      >
-        {appleProvider}
-      </a>
-    </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-surface-pressed pt-3">
+        <button
+          type="button"
+          aria-pressed={isFocused}
+          aria-label={t("stops.focusStopLabel", { name: stopName })}
+          onClick={() => onFocusItem({ kind, id, point })}
+          className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors ${
+            isFocused
+              ? "bg-uber-black text-canvas"
+              : "bg-surface-soft text-ink hover:bg-surface-pressed"
+          }`}
+        >
+          {t("stops.focusOnMap")}
+        </button>
+
+        {googleMapsUrl !== null ? (
+          <a
+            href={googleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("stops.navigateWithProvider", {
+              name: stopName,
+              provider: googleProvider,
+            })}
+            className={NAV_LINK_CLASS}
+          >
+            {googleProvider}
+          </a>
+        ) : null}
+
+        {appleMapsUrl !== null ? (
+          <a
+            href={appleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("stops.navigateWithProvider", {
+              name: stopName,
+              provider: appleProvider,
+            })}
+            className={NAV_LINK_CLASS}
+          >
+            {appleProvider}
+          </a>
+        ) : null}
+      </div>
+    </article>
   );
 }
 
-function FuelStopCard({
+const FuelStopCard = memo(function FuelStopCard({
   stop,
   routeMode,
   isFocused,
@@ -154,18 +188,33 @@ function FuelStopCard({
   const { format, t } = useI18n();
   const distinctBrand = getDistinctBrand(stop.name, stop.brand);
   const address = formatFuelAddress(stop);
-  const savingsCents = getPositiveSavingsCents(stop.savingsVsRouteAvgCents);
-  const showOffRoute = shouldShowOffRouteDistance(routeMode, stop.distanceFromRouteKm);
-  const showProgress = shouldShowRouteProgress(routeMode, stop.routeProgressKm);
+  const savingsCents =
+    typeof stop.savingsVsRouteAvgCents === "number" &&
+    Number.isFinite(stop.savingsVsRouteAvgCents) &&
+    Math.round(stop.savingsVsRouteAvgCents * 10) > 0
+      ? stop.savingsVsRouteAvgCents
+      : null;
 
   return (
-    <article
-      data-stop-card="fuel_stop"
-      data-stop-id={stop.id}
-      data-focused={isFocused ? "true" : "false"}
-      className={`min-w-0 rounded-card border bg-canvas p-4 transition-colors ${
-        isFocused ? "border-ink ring-1 ring-ink" : "border-surface-pressed"
-      }`}
+    <StopCardFrame
+      kind="fuel_stop"
+      id={stop.id}
+      stopName={stop.name}
+      point={stop.point}
+      routeMode={routeMode}
+      distanceFromRouteKm={stop.distanceFromRouteKm}
+      routeProgressKm={stop.routeProgressKm}
+      isFocused={isFocused}
+      onFocusItem={onFocusItem}
+      leadingMeta={
+        <span
+          className={`inline-flex items-center rounded-pill border border-surface-pressed px-2.5 py-0.5 text-xs font-medium ${
+            stop.isOpen ? "bg-surface-soft text-ink" : "bg-surface-subtle text-ink-body"
+          }`}
+        >
+          {stop.isOpen ? t("stops.openBadge") : t("stops.closedBadge")}
+        </span>
+      }
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -199,48 +248,11 @@ function FuelStopCard({
           ) : null}
         </div>
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <span
-          className={`inline-flex items-center rounded-pill border border-surface-pressed px-2.5 py-0.5 text-xs font-medium ${
-            stop.isOpen ? "bg-surface-soft text-ink" : "bg-surface-subtle text-ink-body"
-          }`}
-        >
-          {stop.isOpen ? t("stops.openBadge") : t("stops.closedBadge")}
-        </span>
-        {showOffRoute ? (
-          <span className="tabular-nums text-xs text-ink-body">
-            {t("stops.offRouteDistance", {
-              distance: format.distanceKm(stop.distanceFromRouteKm),
-            })}
-          </span>
-        ) : null}
-        {showProgress ? (
-          <span className="tabular-nums text-xs text-ink-body">
-            {t("stops.routeProgress", {
-              distance: format.distanceKm(stop.routeProgressKm),
-            })}
-          </span>
-        ) : null}
-      </div>
-
-      <StopCardActions
-        stopName={stop.name}
-        point={stop.point}
-        isFocused={isFocused}
-        onFocus={() =>
-          onFocusItem({
-            kind: "fuel_stop",
-            id: stop.id,
-            point: stop.point,
-          })
-        }
-      />
-    </article>
+    </StopCardFrame>
   );
-}
+});
 
-function EvStopCard({
+const EvStopCard = memo(function EvStopCard({
   stop,
   routeMode,
   isFocused,
@@ -254,19 +266,23 @@ function EvStopCard({
   const { format, t } = useI18n();
   const roadId = stop.roadId.trim();
   const subtitle = stop.subtitle?.trim() ?? "";
-  const descriptionLines = getNonEmptyLines(stop.description);
-  const maxPowerKw = getPositivePowerKw(stop.maxPowerKw);
-  const showOffRoute = shouldShowOffRouteDistance(routeMode, stop.distanceFromRouteKm);
-  const showProgress = shouldShowRouteProgress(routeMode, stop.routeProgressKm);
+  const descriptionLines = getConciseDescriptionLines(stop.description);
+  const maxPowerKw =
+    typeof stop.maxPowerKw === "number" && Number.isFinite(stop.maxPowerKw) && stop.maxPowerKw > 0
+      ? stop.maxPowerKw
+      : null;
 
   return (
-    <article
-      data-stop-card="ev_stop"
-      data-stop-id={stop.id}
-      data-focused={isFocused ? "true" : "false"}
-      className={`min-w-0 rounded-card border bg-canvas p-4 transition-colors ${
-        isFocused ? "border-ink ring-1 ring-ink" : "border-surface-pressed"
-      }`}
+    <StopCardFrame
+      kind="ev_stop"
+      id={stop.id}
+      stopName={stop.title}
+      point={stop.point}
+      routeMode={routeMode}
+      distanceFromRouteKm={stop.distanceFromRouteKm}
+      routeProgressKm={stop.routeProgressKm}
+      isFocused={isFocused}
+      onFocusItem={onFocusItem}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -295,7 +311,7 @@ function EvStopCard({
       </div>
 
       {descriptionLines.length > 0 ? (
-        <ul className="mt-2 space-y-1 text-xs leading-4 text-ink-body">
+        <ul data-ev-description="true" className="mt-2 space-y-1 text-xs leading-4 text-ink-body">
           {descriptionLines.map((line, index) => (
             <li key={`${stop.id}-desc-${index}`} className="break-words">
               {line}
@@ -303,41 +319,9 @@ function EvStopCard({
           ))}
         </ul>
       ) : null}
-
-      {showOffRoute || showProgress ? (
-        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          {showOffRoute ? (
-            <span className="tabular-nums text-xs text-ink-body">
-              {t("stops.offRouteDistance", {
-                distance: format.distanceKm(stop.distanceFromRouteKm),
-              })}
-            </span>
-          ) : null}
-          {showProgress ? (
-            <span className="tabular-nums text-xs text-ink-body">
-              {t("stops.routeProgress", {
-                distance: format.distanceKm(stop.routeProgressKm),
-              })}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
-      <StopCardActions
-        stopName={stop.title}
-        point={stop.point}
-        isFocused={isFocused}
-        onFocus={() =>
-          onFocusItem({
-            kind: "ev_stop",
-            id: stop.id,
-            point: stop.point,
-          })
-        }
-      />
-    </article>
+    </StopCardFrame>
   );
-}
+});
 
 export const StopCardList = memo(function StopCardList({
   stops,
@@ -354,6 +338,28 @@ export const StopCardList = memo(function StopCardList({
     Number.isFinite(stops.routeAveragePriceEur)
       ? stops.routeAveragePriceEur
       : null;
+
+  const stopItems = isEvMode
+    ? stops.evStops.map((stop) => (
+        <li key={stop.id} className="min-w-0">
+          <EvStopCard
+            stop={stop}
+            routeMode={routeMode}
+            isFocused={focusedItem?.kind === "ev_stop" && focusedItem.id === stop.id}
+            onFocusItem={onFocusItem}
+          />
+        </li>
+      ))
+    : stops.fuelStops.map((stop) => (
+        <li key={stop.id} className="min-w-0">
+          <FuelStopCard
+            stop={stop}
+            routeMode={routeMode}
+            isFocused={focusedItem?.kind === "fuel_stop" && focusedItem.id === stop.id}
+            onFocusItem={onFocusItem}
+          />
+        </li>
+      ));
 
   return (
     <section aria-label={heading} className="flex min-w-0 flex-col gap-3">
@@ -375,47 +381,14 @@ export const StopCardList = memo(function StopCardList({
         ) : null}
       </div>
 
-      {isEvMode ? (
-        stops.evStops.length === 0 ? (
-          <p className="rounded-card border border-surface-pressed bg-surface-subtle p-4 text-sm leading-5 text-ink-body">
-            {t("stops.emptyEv")}
-          </p>
-        ) : (
-          <ul className="flex min-w-0 flex-col gap-3">
-            {stops.evStops.map((stop) => (
-              <li key={stop.id} className="min-w-0">
-                <EvStopCard
-                  stop={stop}
-                  routeMode={routeMode}
-                  isFocused={isStopFocused(focusedItem, "ev_stop", stop.id)}
-                  onFocusItem={onFocusItem}
-                />
-              </li>
-            ))}
-          </ul>
-        )
+      {!isEvMode ? <DemoPriceBadge isDemoPrices={stops.isDemoPrices} /> : null}
+
+      {stopItems.length === 0 ? (
+        <p className="rounded-card border border-surface-pressed bg-surface-subtle p-4 text-sm leading-5 text-ink-body">
+          {isEvMode ? t("stops.emptyEv") : t("stops.emptyFuel")}
+        </p>
       ) : (
-        <>
-          <DemoPriceBadge isDemoPrices={stops.isDemoPrices} />
-          {stops.fuelStops.length === 0 ? (
-            <p className="rounded-card border border-surface-pressed bg-surface-subtle p-4 text-sm leading-5 text-ink-body">
-              {t("stops.emptyFuel")}
-            </p>
-          ) : (
-            <ul className="flex min-w-0 flex-col gap-3">
-              {stops.fuelStops.map((stop) => (
-                <li key={stop.id} className="min-w-0">
-                  <FuelStopCard
-                    stop={stop}
-                    routeMode={routeMode}
-                    isFocused={isStopFocused(focusedItem, "fuel_stop", stop.id)}
-                    onFocusItem={onFocusItem}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+        <ul className="flex min-w-0 flex-col gap-3">{stopItems}</ul>
       )}
     </section>
   );
