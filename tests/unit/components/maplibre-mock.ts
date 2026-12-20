@@ -9,6 +9,7 @@ export interface MockSourceRecord {
 
 export interface MockMapInstance {
   readonly options: Record<string, unknown>;
+  readonly workerUrlAtCreate: string | null;
   readonly sources: Map<string, MockSourceRecord>;
   readonly layers: Map<string, Record<string, unknown>>;
   readonly images: Map<string, { image: unknown; options?: unknown }>;
@@ -35,6 +36,7 @@ export interface MockMapInstance {
 
 export interface MapLibreMockState {
   instances: MockMapInstance[];
+  workerUrls: string[];
   shouldThrowOnCreate: boolean;
   createError: Error;
   configureInstance: ((instance: MockMapInstance) => void) | null;
@@ -44,11 +46,13 @@ export interface MapLibreMockState {
 export function createMapLibreMockState(): MapLibreMockState {
   const state: MapLibreMockState = {
     instances: [],
+    workerUrls: [],
     shouldThrowOnCreate: false,
     createError: new Error("Failed to initialize WebGL"),
     configureInstance: null,
     reset() {
       state.instances = [];
+      state.workerUrls = [];
       state.shouldThrowOnCreate = false;
       state.createError = new Error("Failed to initialize WebGL");
       state.configureInstance = null;
@@ -69,6 +73,7 @@ export function createMockMapInstance(
 
   const instance: MockMapInstance = {
     options,
+    workerUrlAtCreate: state.workerUrls.at(-1) ?? null,
     sources,
     layers,
     images,

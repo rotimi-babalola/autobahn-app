@@ -39,6 +39,9 @@ vi.mock("maplibre-gl", () => ({
     kind: "NavigationControl",
     options,
   })),
+  setWorkerUrl: vi.fn((url: string) => {
+    getMapLibreMockState().workerUrls.push(url);
+  }),
 }));
 
 async function flushAsyncImports(): Promise<void> {
@@ -153,6 +156,9 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(mockState.instances).toHaveLength(1);
 
     const map = mockState.instances[0]!;
+    expect(mockState.workerUrls).toHaveLength(1);
+    expect(mockState.workerUrls[0]).toContain("maplibre-gl-worker.mjs");
+    expect(map.workerUrlAtCreate).toBe(mockState.workerUrls[0]);
     expect(map.options.style).toBe("https://tiles.openfreemap.org/styles/positron");
     expect(String(map.options.style)).not.toMatch(/token|key=/i);
     expect(map.options.attributionControl).not.toBe(false);

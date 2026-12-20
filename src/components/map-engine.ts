@@ -228,6 +228,12 @@ function isTileOrSourceError(event: unknown): boolean {
   return ("tile" in event && event.tile != null) || ("sourceId" in event && event.sourceId != null);
 }
 
+function configureMapLibreWorker(maplibre: typeof import("maplibre-gl")): void {
+  if ("setWorkerUrl" in maplibre && typeof maplibre.setWorkerUrl === "function") {
+    maplibre.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
+  }
+}
+
 export async function createMapEngine({
   container,
   signal,
@@ -250,6 +256,7 @@ export async function createMapEngine({
 
   let map: MapLibreMap;
   try {
+    configureMapLibreWorker(maplibre);
     map = new maplibre.Map({
       container,
       style: OPENFREEMAP_POSITRON_STYLE_URL,
