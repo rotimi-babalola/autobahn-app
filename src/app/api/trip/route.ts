@@ -1,37 +1,11 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import {
-  DepartureIsoSchema,
-  mapApiError,
-  parseJsonWithSchema,
-  VehicleFuelTypeSchema,
-} from "@/app/api/_lib/bff";
+import { mapApiError, parseJsonWithSchema } from "@/app/api/_lib/bff";
 import { assembleTripPlan } from "@/app/api/_lib/trip-plan";
+import { TripPlanRequestSchema } from "@/lib/api-schemas";
 import { buildTripRoute } from "@/modules/route-engine";
-import type { TripPlanRequest } from "@/types/trip-plan";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
-
-const GeoPointSchema = z.object({
-  lat: z.number().finite().min(-90).max(90),
-  lon: z.number().finite().min(-180).max(180),
-});
-
-const TripPlanRequestSchema = z
-  .object({
-    origin: GeoPointSchema,
-    destination: GeoPointSchema,
-    departureIso: DepartureIsoSchema,
-    vehicleType: VehicleFuelTypeSchema,
-  })
-  .refine(
-    (data) => data.origin.lat !== data.destination.lat || data.origin.lon !== data.destination.lon,
-    {
-      path: ["destination"],
-      message: "Destination coordinates must differ from origin coordinates.",
-    },
-  ) satisfies z.ZodType<TripPlanRequest, z.ZodTypeDef, unknown>;
 
 export async function POST(request: Request) {
   const parsed = await parseJsonWithSchema(request, TripPlanRequestSchema);

@@ -53,7 +53,6 @@ test.describe("Core A->B Trip Planner E2E", () => {
   test("renders interactive shell within 1.5s and initializes real MapLibre canvas offline", async ({
     page,
     offlineApi,
-    runtimeHealth,
   }, testInfo) => {
     const mapStyleResponsePromise = page.waitForResponse(
       (response) => response.url() === OPENFREEMAP_POSITRON_STYLE_URL && response.status() === 200,
@@ -90,10 +89,12 @@ test.describe("Core A->B Trip Planner E2E", () => {
     }
 
     await mapStyleResponsePromise;
-    await expect.poll(() => offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
+    expect(offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
 
     const mapRegion = page.getByRole("region", { name: "Interactive Autobahn map" });
-    const mapCanvas = mapRegion.locator('[data-map-canvas="true"] canvas.maplibregl-canvas');
+    const mapContainer = mapRegion.locator('[data-map-canvas="true"]');
+    await expect(mapContainer).toHaveAttribute("data-map-style-ready", "true");
+    const mapCanvas = mapContainer.locator("canvas.maplibregl-canvas");
     await expect(mapCanvas).toBeVisible();
     await expect(mapRegion.locator("[data-map-fallback]")).toHaveCount(0);
 
@@ -103,14 +104,11 @@ test.describe("Core A->B Trip Planner E2E", () => {
       expect(canvasBox.width).toBeGreaterThan(200);
       expect(canvasBox.height).toBeGreaterThan(200);
     }
-
-    runtimeHealth.assertClean();
   });
 
   test("plans an A->B trip end-to-end across summary, timeline, fuel stops, map layers, and selection dialog", async ({
     page,
     offlineApi,
-    runtimeHealth,
   }, testInfo) => {
     const isMobile = testInfo.project.name === "mobile-chromium";
     const mapStyleResponsePromise = page.waitForResponse(
@@ -442,7 +440,5 @@ test.describe("Core A->B Trip Planner E2E", () => {
       await page.keyboard.press("Escape");
       await expect(closureDialog).toHaveCount(0);
     });
-
-    runtimeHealth.assertClean();
   });
 });

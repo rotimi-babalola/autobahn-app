@@ -357,6 +357,7 @@ export async function createMapEngine({
     destroyed = true;
     cameraActionId += 1;
     pendingExpansionLayer = null;
+    delete container.dataset.mapStyleReady;
     while (cleanups.length > 0) {
       const cleanup = cleanups.pop();
       if (cleanup) {
@@ -520,6 +521,7 @@ export async function createMapEngine({
     ensureBaseRouteLayers(map);
     ensureMarkerLayers(map, pendingVisibility);
     bindMapInteractions();
+    container.dataset.mapStyleReady = "true";
     if (pendingPlan !== null) {
       applyPlanToMap(pendingPlan);
     }

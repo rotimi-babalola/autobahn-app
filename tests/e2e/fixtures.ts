@@ -1,11 +1,13 @@
 import { test as base, expect, type Page, type Route } from "@playwright/test";
-import { z, ZodError } from "zod";
+import { ZodError } from "zod";
 import { OPENFREEMAP_POSITRON_STYLE_URL } from "@/components/map-geometry";
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "@/i18n/types";
-import { normalizeAutobahnId, VEHICLE_FUEL_TYPES, type VehicleFuelType } from "@/lib/domain";
-import { isValidGeoPoint } from "@/lib/geo";
-import { MAX_GEOCODE_QUERY_LENGTH } from "@/lib/trip-api";
-import { tryParseDepartureIso } from "@/modules/route-engine/shared";
+import {
+  CorridorRequestSchema,
+  formatZodIssues,
+  GeocodeQuerySchema,
+  TripPlanRequestSchema,
+} from "@/lib/api-schemas";
+import type { VehicleFuelType } from "@/lib/domain";
 import type { ApiErrorResponse, ApiValidationIssue, TripPlanRequest } from "@/types/trip-plan";
 import {
   buildCorridorPlanFixture,
@@ -27,78 +29,6 @@ const DEFAULT_ALLOWED_LOCAL_ORIGINS: ReadonlySet<string> = new Set([
 
 const HYDRATION_MISMATCH_PATTERN =
   /hydration|did not match|didn't match|server rendered|client rendered|text content does not match|hydrating/i;
-
-const VehicleFuelTypeSchema = z.enum(VEHICLE_FUEL_TYPES, {
-  message: "Vehicle type must be 'e10', 'e5', 'diesel', or 'ev'.",
-});
-
-const DepartureIsoSchema = z
-  .string({ required_error: "Departure timestamp is required." })
-  .trim()
-  .refine((value) => tryParseDepartureIso(value) !== undefined, {
-    message:
-      "Departure timestamp must be a valid ISO-8601 datetime with timezone offset (Z or ±HH:MM).",
-  });
-
-const GeoPointSchema = z
-  .object({
-    lat: z.number(),
-    lon: z.number(),
-  })
-  .refine(isValidGeoPoint, {
-    message: "Coordinates must be finite latitude [-90, 90] and longitude [-180, 180].",
-  });
-
-const TripPlanRequestSchema = z
-  .object({
-    origin: GeoPointSchema,
-    destination: GeoPointSchema,
-    departureIso: DepartureIsoSchema,
-    vehicleType: VehicleFuelTypeSchema,
-  })
-  .refine(
-    (data) => data.origin.lat !== data.destination.lat || data.origin.lon !== data.destination.lon,
-    {
-      path: ["destination"],
-      message: "Destination coordinates must differ from origin coordinates.",
-    },
-  ) satisfies z.ZodType<TripPlanRequest, z.ZodTypeDef, unknown>;
-
-const AutobahnRoadIdSchema = z
-  .string({ required_error: "Road identifier is required." })
-  .transform((value, ctx) => {
-    const normalized = normalizeAutobahnId(value);
-    if (normalized === undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Road identifier must be a valid German Autobahn ID (e.g. A1, A3, A100).",
-      });
-      return z.NEVER;
-    }
-    return normalized;
-  });
-
-const CorridorRequestSchema = z.object({
-  roadId: AutobahnRoadIdSchema,
-  departureIso: DepartureIsoSchema.optional(),
-  vehicleType: VehicleFuelTypeSchema.default("ev"),
-});
-
-const GeocodeQuerySchema = z.object({
-  q: z
-    .string({ required_error: "Query parameter 'q' is required." })
-    .trim()
-    .min(1, "Query parameter 'q' must not be empty.")
-    .max(
-      MAX_GEOCODE_QUERY_LENGTH,
-      `Query parameter 'q' must be at most ${MAX_GEOCODE_QUERY_LENGTH} characters.`,
-    ),
-  lang: z
-    .enum(SUPPORTED_LOCALES, {
-      message: "Query parameter 'lang' must be 'en' or 'de'.",
-    })
-    .default(DEFAULT_LOCALE),
-});
 
 export interface CapturedGeocodeRequest {
   readonly query: string;
@@ -139,13 +69,6 @@ function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
     contentType: "application/json; charset=utf-8",
     body: JSON.stringify(body),
   });
-}
-
-function formatZodIssues(error: ZodError): ApiValidationIssue[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.map(String).join("."),
-    message: issue.message,
-  }));
 }
 
 function fulfillValidationError(
@@ -221,8 +144,8 @@ export async function installOfflineE2EHarness(
     }
 
     if (parsedUrl.origin === OPENFREEMAP_ORIGIN) {
-      mapStyleRequests.push(rawUrl);
-      if (parsedUrl.pathname === OPENFREEMAP_STYLE_PATHNAME) {
+      if (parsedUrl.pathname === OPENFREEMAP_STYLE_PATHNAME && request.method() === "GET") {
+        mapStyleRequests.push(rawUrl);
         await fulfillJson(route, LOCAL_MAPLIBRE_STYLE);
         return;
       }
@@ -260,12 +183,25 @@ export async function installOfflineE2EHarness(
     }
 
     if (pathname === "/api/trip" && request.method() === "POST") {
+      const rawText = request.postData();
+      if (rawText === null) {
+        await fulfillValidationError(route, [
+          { path: "body", message: "Request body must be valid JSON." },
+        ]);
+        return;
+      }
       let rawBody: unknown;
       try {
-        rawBody = request.postDataJSON();
+        rawBody = JSON.parse(rawText);
       } catch {
         await fulfillValidationError(route, [
           { path: "body", message: "Request body must be valid JSON." },
+        ]);
+        return;
+      }
+      if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
+        await fulfillValidationError(route, [
+          { path: "body", message: "Request body must be a JSON object." },
         ]);
         return;
       }

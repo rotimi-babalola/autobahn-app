@@ -8,15 +8,20 @@ const CHROMIUM_WEBGL_LAUNCH_ARGS = [
   "--enable-unsafe-swiftshader",
 ];
 
+const parsedPort = Number(process.env.PLAYWRIGHT_PORT);
+const E2E_PORT =
+  Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 3100;
+const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
+const START_SERVER_COMMAND = `npm run start -- --hostname 127.0.0.1 --port ${E2E_PORT}`;
+
 export default defineConfig({
   testDir: "./tests/e2e",
-  globalSetup: "./tests/e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: E2E_BASE_URL,
     trace: "on-first-retry",
     launchOptions: {
       args: CHROMIUM_WEBGL_LAUNCH_ARGS,
@@ -41,9 +46,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: process.env.CI ? "npm run start" : "npm run dev",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    command: process.env.CI ? START_SERVER_COMMAND : `npm run build && ${START_SERVER_COMMAND}`,
+    url: E2E_BASE_URL,
+    reuseExistingServer: false,
+    timeout: 180_000,
   },
 });

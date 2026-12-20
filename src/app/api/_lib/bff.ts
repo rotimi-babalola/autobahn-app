@@ -1,22 +1,12 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { z, ZodError } from "zod";
-import { VEHICLE_FUEL_TYPES } from "@/lib/domain";
+import { type z, ZodError } from "zod";
+import { DepartureIsoSchema, formatZodIssues, VehicleFuelTypeSchema } from "@/lib/api-schemas";
 import { UpstreamError } from "@/lib/http";
-import { isRouteEngineError, tryParseDepartureIso } from "@/modules/route-engine";
+import { isRouteEngineError } from "@/modules/route-engine";
 import type { ApiErrorCode, ApiErrorResponse, ApiValidationIssue } from "@/types/trip-plan";
 
-export const VehicleFuelTypeSchema = z.enum(VEHICLE_FUEL_TYPES, {
-  message: "Vehicle type must be 'e10', 'e5', 'diesel', or 'ev'.",
-});
-
-export const DepartureIsoSchema = z
-  .string({ required_error: "Departure timestamp is required." })
-  .trim()
-  .refine((value) => tryParseDepartureIso(value) !== undefined, {
-    message:
-      "Departure timestamp must be a valid ISO-8601 datetime with timezone offset (Z or ±HH:MM).",
-  });
+export { DepartureIsoSchema, VehicleFuelTypeSchema };
 
 type HttpApiErrorCode = Exclude<ApiErrorCode, "GEOCODE_EMPTY">;
 
@@ -41,13 +31,6 @@ function jsonError(
     issues && issues.length > 0 ? { code, message, issues: [...issues] } : { code, message };
 
   return NextResponse.json({ error: errorPayload }, { status });
-}
-
-function formatZodIssues(error: ZodError): ApiValidationIssue[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.map(String).join("."),
-    message: issue.message,
-  }));
 }
 
 export function validationErrorResponse(
