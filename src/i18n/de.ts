@@ -97,6 +97,11 @@ export const de = {
     empty: "Plane eine Route oder wähle eine Autobahn, um Live-Bedingungen anzuzeigen.",
     routeReady: "Aktive Route geladen: {distance}, {duration}",
     corridorReady: "Live-Korridorbedingungen für {road} geladen",
+    webglFallbackTitle: "Interaktive Karte nicht verfügbar",
+    webglFallbackDescription:
+      "WebGL ist in diesem Browser nicht verfügbar. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
+    styleFallbackDescription:
+      "Der Kartenstil konnte derzeit nicht geladen werden. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
     toggleLayerShow: "{layer} auf der Karte anzeigen",
     toggleLayerHide: "{layer} auf der Karte ausblenden",
     layers: {

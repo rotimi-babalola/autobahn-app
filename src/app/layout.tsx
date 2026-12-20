@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { I18nProvider } from "@/i18n/provider";
 import "./globals.css";
 

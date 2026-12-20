@@ -108,6 +108,11 @@ export const en = {
     empty: "Plan a trip or select an Autobahn to display live route conditions.",
     routeReady: "Active route loaded: {distance}, {duration}",
     corridorReady: "Live corridor conditions loaded for {road}",
+    webglFallbackTitle: "Interactive map unavailable",
+    webglFallbackDescription:
+      "WebGL is not available in this browser. Live route advisories and fuel or EV stops remain available in the panel.",
+    styleFallbackDescription:
+      "The map style could not be loaded right now. Live route advisories and fuel or EV stops remain available in the panel.",
     toggleLayerShow: "Show {layer} on map",
     toggleLayerHide: "Hide {layer} on map",
     layers: {
