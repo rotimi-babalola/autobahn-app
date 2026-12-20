@@ -1,5 +1,13 @@
 import { defineConfig } from "@playwright/test";
 
+const CHROMIUM_WEBGL_LAUNCH_ARGS = [
+  "--enable-webgl",
+  "--ignore-gpu-blocklist",
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+];
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
@@ -9,6 +17,9 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:3000",
     trace: "on-first-retry",
+    launchOptions: {
+      args: CHROMIUM_WEBGL_LAUNCH_ARGS,
+    },
   },
   projects: [
     {
