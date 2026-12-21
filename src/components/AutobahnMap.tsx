@@ -69,7 +69,7 @@ function MapFallbackSurface({
   return (
     <div
       data-map-fallback={reason}
-      className="flex h-full w-full items-center justify-center bg-surface-subtle p-6 pb-32 text-center lg:pb-6"
+      className="flex h-full w-full items-center justify-center bg-surface-subtle p-6 pb-32 pt-28 text-center lg:p-6"
     >
       <div className="flex max-w-sm flex-col gap-3 rounded-card border border-surface-pressed bg-canvas p-6 shadow-float">
         <div className="flex flex-col gap-1">
@@ -113,6 +113,7 @@ export const AutobahnMap = memo(function AutobahnMap({
 }: AutobahnMapProps) {
   const { format, t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const layerControlsRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AutobahnMapEngine | null>(null);
   const [layerVisibility, setLayerVisibility] = useState<MapLayerVisibility>(
     DEFAULT_MAP_LAYER_VISIBILITY,
@@ -317,7 +318,10 @@ export const AutobahnMap = memo(function AutobahnMap({
     <div className="relative h-full w-full overflow-hidden bg-surface-subtle">
       <div ref={containerRef} data-map-canvas="true" className="h-full w-full" />
 
-      <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-start gap-2 px-3 sm:top-4 sm:px-4">
+      <div
+        ref={layerControlsRef}
+        className="pointer-events-none absolute inset-x-0 top-24 z-20 flex flex-col items-start gap-2 px-3 sm:px-4 lg:top-4"
+      >
         <MapLayerToggles
           visibility={layerVisibility}
           counts={preparedPlan.layerCounts}
@@ -338,14 +342,18 @@ export const AutobahnMap = memo(function AutobahnMap({
       </div>
 
       {requestState.status === "idle" || requestState.status === "error" ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pb-32 text-center lg:pb-6">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pb-32 pt-40 text-center lg:p-6">
           <p className="max-w-sm rounded-card border border-surface-pressed bg-canvas/95 px-5 py-4 text-sm leading-5 text-ink-body shadow-float">
             {t("map.empty")}
           </p>
         </div>
       ) : null}
 
-      <MapSelectionPopup selection={resolvedSelection} onClose={handleClosePopup} />
+      <MapSelectionPopup
+        selection={resolvedSelection}
+        onClose={handleClosePopup}
+        fallbackFocusContainerRef={layerControlsRef}
+      />
 
       {readyAnnouncement ? (
         <p role="status" aria-live="polite" className="sr-only">

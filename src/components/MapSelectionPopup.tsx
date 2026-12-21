@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect } from "react";
+import { memo, type RefObject } from "react";
 import { translateWeatherCondition } from "@/i18n";
 import { useI18n, type I18nContextValue } from "@/i18n/provider";
 import type { GeoPoint } from "@/lib/geo";
@@ -16,6 +16,7 @@ import {
   type RoadEventCategory,
 } from "./RouteTimelineCards";
 import { EvStopDetails, FuelStopDetails, StopNavigationLinks } from "./StopCardList";
+import { useDialogFocusRestore } from "./useDialogFocusRestore";
 
 export type ResolvedMapSelection =
   | {
@@ -142,34 +143,21 @@ function getAccessibleSelectionTitle(
 export interface MapSelectionPopupProps {
   readonly selection: ResolvedMapSelection | null;
   readonly onClose: () => void;
+  readonly fallbackFocusContainerRef?: RefObject<HTMLElement | null>;
 }
 
 export const MapSelectionPopup = memo(function MapSelectionPopup({
   selection,
   onClose,
+  fallbackFocusContainerRef,
 }: MapSelectionPopupProps) {
   const { locale, format, t } = useI18n();
-  const isOpen = selection !== null;
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey) {
-        return;
-      }
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        onClose();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const selectionKey = selection !== null ? `${selection.kind}:${selection.id}` : null;
+  const { dialogRef, dismissAndRestoreFocus } = useDialogFocusRestore({
+    selectionKey,
+    onClose,
+    fallbackFocusContainerRef,
+  });
 
   if (selection === null) {
     return null;
@@ -178,14 +166,16 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
   const accessibleTitle = getAccessibleSelectionTitle(selection, locale, format, t);
 
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-[124px] z-20 flex justify-center sm:inset-x-4 lg:bottom-4 lg:justify-start">
+    <div className="pointer-events-none absolute inset-x-3 bottom-[128px] z-30 flex justify-center sm:inset-x-4 lg:bottom-4 lg:justify-start">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="false"
         aria-label={t("map.popupLabel", { title: accessibleTitle })}
         data-map-popup={selection.kind}
         data-map-popup-id={selection.id}
-        className="pointer-events-auto relative max-h-[calc(100dvh-16rem)] w-full max-w-md min-w-0 overflow-y-auto rounded-card border border-surface-pressed bg-canvas p-4 shadow-card lg:max-h-[calc(100%-6rem)]"
+        className="pointer-events-auto relative max-h-[calc(100dvh-19rem)] w-full max-w-md min-w-0 scroll-py-2 overflow-y-auto rounded-card border border-surface-pressed bg-canvas p-4 shadow-card lg:max-h-[calc(100%-6.5rem)]"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -232,8 +222,8 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
           <button
             type="button"
             aria-label={t("map.popupClose")}
-            onClick={onClose}
-            className="-mr-1 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill text-ink-body transition-colors hover:bg-surface-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+            onClick={dismissAndRestoreFocus}
+            className="-mr-1 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill text-ink-body transition-colors hover:bg-surface-soft hover:text-ink"
           >
             <svg
               aria-hidden="true"

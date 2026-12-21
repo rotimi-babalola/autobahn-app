@@ -7,6 +7,7 @@ import {
   FOCUS_MARKER_MIN_ZOOM,
   GERMANY_OVERVIEW_CAMERA,
   MOBILE_BOTTOM_SHEET_CLEARANCE_PX,
+  MOBILE_TOP_CHROME_CLEARANCE_PX,
   MOBILE_VIEWPORT_BREAKPOINT_PX,
   OPENFREEMAP_POSITRON_STYLE_URL,
   prepareMapPlan,
@@ -110,13 +111,15 @@ function resolveFitPadding(container: HTMLElement): {
   bottom: number;
   left: number;
 } {
+  const isMobile = isMobileViewport();
+  const desiredTop = ROUTE_FIT_PADDING.top + (isMobile ? MOBILE_TOP_CHROME_CLEARANCE_PX : 0);
   const desiredBottom =
-    ROUTE_FIT_PADDING.bottom + (isMobileViewport() ? MOBILE_BOTTOM_SHEET_CLEARANCE_PX : 0);
+    ROUTE_FIT_PADDING.bottom + (isMobile ? MOBILE_BOTTOM_SHEET_CLEARANCE_PX : 0);
   const width = container.clientWidth;
   const height = container.clientHeight;
   if (width <= 0 || height <= 0) {
     return {
-      top: ROUTE_FIT_PADDING.top,
+      top: desiredTop,
       right: ROUTE_FIT_PADDING.right,
       bottom: desiredBottom,
       left: ROUTE_FIT_PADDING.left,
@@ -124,7 +127,7 @@ function resolveFitPadding(container: HTMLElement): {
   }
 
   const [left, right] = clampAxisPadding(ROUTE_FIT_PADDING.left, ROUTE_FIT_PADDING.right, width);
-  const [top, bottom] = clampAxisPadding(ROUTE_FIT_PADDING.top, desiredBottom, height);
+  const [top, bottom] = clampAxisPadding(desiredTop, desiredBottom, height);
 
   return { top, right, bottom, left };
 }

@@ -325,7 +325,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
               key={preset.id}
               type="button"
               onClick={() => handlePresetClick(preset)}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"
+              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"
             >
               {dictionary.tripForm.presets[preset.id]}
             </button>

@@ -126,7 +126,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
             {t("corridorForm.roadLabel")}
           </label>
 
-          <div className="relative flex min-h-[44px] w-full items-center rounded-input bg-surface-subtle focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-uber-black">
+          <div className="relative flex min-h-[44px] w-full items-center">
             <select
               id={roadSelectId}
               value={selectedRoadId ?? ""}
@@ -134,7 +134,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
               disabled={isSelectDisabled}
               aria-invalid={roadError ? "true" : undefined}
               aria-describedby={roadError ? roadErrorId : undefined}
-              className="tabular-nums min-h-[44px] w-full cursor-pointer appearance-none bg-transparent py-2 pr-10 pl-3.5 text-sm font-medium text-ink focus:outline-none disabled:cursor-not-allowed disabled:text-ink-body"
+              className="tabular-nums min-h-[44px] w-full cursor-pointer appearance-none rounded-input bg-surface-subtle py-2 pr-10 pl-3.5 text-sm font-medium text-ink disabled:cursor-not-allowed disabled:text-ink-body"
             >
               <option value="">{t("corridorForm.roadPlaceholder")}</option>
               {roads.map((roadId) => (
@@ -186,7 +186,7 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
               <button
                 type="button"
                 onClick={handleRetryRoads}
-                className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill bg-uber-black px-4 text-xs font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-pill bg-uber-black px-4 text-xs font-medium text-canvas transition-colors hover:bg-uber-black-elevated"
               >
                 {t("corridorForm.retryRoads")}
               </button>

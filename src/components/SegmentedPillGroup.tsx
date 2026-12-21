@@ -38,7 +38,7 @@ export function SegmentedPillGroup<T extends string>({
             aria-pressed={isSelected}
             aria-label={option.ariaLabel}
             onClick={() => onChange(option.value)}
-            className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill text-sm font-medium transition-colors ${optionClassName} ${
+            className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill text-sm font-medium transition-colors ${optionClassName} ${
               isSelected
                 ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                 : "bg-surface-soft text-ink hover:bg-surface-pressed"

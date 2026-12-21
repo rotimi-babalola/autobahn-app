@@ -27,10 +27,10 @@ const RISK_VISUAL_TOKENS: Readonly<Record<RiskLevel, RiskVisualTokens>> = {
     dot: "bg-status-go",
   },
   moderate: {
-    cardBorder: "border-status-roadwork",
+    cardBorder: "border-status-roadwork-text",
     headerSurface: "bg-status-roadwork-bg",
-    pill: "border-status-roadwork bg-status-roadwork-bg text-status-roadwork-text",
-    dot: "bg-status-roadwork",
+    pill: "border-status-roadwork-text bg-status-roadwork-bg text-status-roadwork-text",
+    dot: "bg-status-roadwork-text",
   },
   high: {
     cardBorder: "border-status-closure",

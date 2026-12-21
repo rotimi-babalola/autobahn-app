@@ -68,12 +68,64 @@
   }
 }
 
+/* Keep keyboard focus outlines visually separated on dark #000000 controls
+   without repeating ring utilities on every component or dropping elevation shadows. */
+.bg-uber-black:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--color-canvas),
+    var(--tw-shadow, 0 0 #0000);
+}
+
+/* Replace MapLibre's default blue focus glow with the Uber 2px solid #000000 focus-visible outline,
+   and inset the focus ring on the full-bleed canvas so overflow: hidden never clips it. */
+[data-map-canvas="true"] .maplibregl-canvas:focus-visible {
+  outline: 2px solid var(--color-uber-black);
+  outline-offset: -2px;
+}
+
+[data-map-canvas="true"] .maplibregl-ctrl-attrib-button:focus,
+[data-map-canvas="true"] .maplibregl-ctrl-group button:focus {
+  box-shadow: none;
+}
+
+[data-map-canvas="true"] .maplibregl-ctrl-attrib-button:focus:focus-visible,
+[data-map-canvas="true"] .maplibregl-ctrl-group button:focus:focus-visible {
+  outline: 2px solid var(--color-uber-black);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
 /* Keep MapLibre NavigationControl and OpenFreeMap/OSM AttributionControl clear of the
-   collapsed mobile bottom sheet below the lg (1024px) desktop sidebar breakpoint.
-   Unlayered intentionally so it overrides unlayered maplibre-gl.css bottom: 0 rules. */
+   collapsed mobile bottom sheet below the lg (1024px) desktop sidebar breakpoint,
+   and enforce >= 44x44px touch targets on mobile zoom and attribution buttons.
+   Unlayered intentionally so it overrides unlayered maplibre-gl.css rules. */
 @media (max-width: 1023px) {
   [data-map-canvas="true"] .maplibregl-ctrl-bottom-left,
   [data-map-canvas="true"] .maplibregl-ctrl-bottom-right {
     bottom: 116px;
+  }
+
+  [data-map-canvas="true"] .maplibregl-ctrl-group button,
+  [data-map-canvas="true"] .maplibregl-ctrl-attrib-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  [data-map-canvas="true"] .maplibregl-ctrl-attrib-button {
+    background-repeat: no-repeat;
+    background-position: center;
+    border-radius: 22px;
+  }
+
+  [data-map-canvas="true"] .maplibregl-ctrl-attrib.maplibregl-compact {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 44px 0 0;
+    border-radius: 22px;
+    box-sizing: border-box;
+  }
+
+  [data-map-canvas="true"] .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    padding: 10px 48px 10px 12px;
   }
 }
