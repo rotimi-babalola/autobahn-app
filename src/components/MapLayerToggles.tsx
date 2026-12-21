@@ -61,6 +61,12 @@ export const MapLayerToggles = memo(function MapLayerToggles({
             aria-pressed={isVisible}
             aria-label={actionLabel}
             onClick={() => onToggleLayer(layer)}
+            onFocus={(event) => {
+              // Honor scroll-px-2 in the mobile horizontal overflow bar so the 2px+2px focus ring is not clipped.
+              if (typeof event.currentTarget.scrollIntoView === "function") {
+                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }
+            }}
             className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-pill border px-3.5 py-2 text-xs font-medium shadow-float transition-colors ${
               isVisible
                 ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated"

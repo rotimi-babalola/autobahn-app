@@ -1,0 +1,279 @@
+import { expect, test } from "./fixtures";
+import { expectMapReady, gotoHydratedApp, isMobileProject, waitForApiResponse } from "./helpers";
+
+test.describe("Corridor Explorer (A3) E2E", () => {
+  test("fetches /api/roads, inspects live A3 corridor conditions and EV/fuel stops, and dismisses map details dialog via close button and Escape", async ({
+    page,
+    offlineApi,
+  }, testInfo) => {
+    const isMobile = isMobileProject(testInfo);
+
+    await gotoHydratedApp(page);
+
+    const modeSwitcher = page.getByRole("tablist", { name: "Planning mode" });
+    const corridorTab = modeSwitcher.getByRole("tab", { name: "Corridor Explorer" });
+    const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+    const controlsPanel = page.getByRole("complementary", { name: "Trip planning and results" });
+    const mobileSwitcher = page.getByRole("group", { name: "View mode" });
+
+    await test.step("Switch to Corridor Explorer mode and load Autobahn catalog from /api/roads", async () => {
+      const roadsResponsePromise = waitForApiResponse(page, { path: "/api/roads" });
+
+      await corridorTab.click();
+      await roadsResponsePromise;
+
+      expect(offlineApi.roadsRequests).toBe(1);
+      await expect(corridorTab).toHaveAttribute("aria-selected", "true");
+      await expect(corridorPanel).toBeVisible();
+
+      const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
+      await expect(roadSelect).toBeEnabled();
+      await expect(roadSelect.locator('option[value="A3"]')).toHaveCount(1);
+
+      const quickPicks = corridorPanel.getByRole("group", { name: "Major Autobahnen" });
+      await expect(quickPicks.getByRole("button", { name: "A3", exact: true })).toBeVisible();
+    });
+
+    await test.step("Select A3 and EV vehicle, then fetch /api/corridor/A3", async () => {
+      const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
+      await roadSelect.selectOption("A3");
+      await expect(roadSelect).toHaveValue("A3");
+
+      const quickPicks = corridorPanel.getByRole("group", { name: "Major Autobahnen" });
+      await expect(quickPicks.getByRole("button", { name: "A3", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+
+      const vehicleGroup = corridorPanel.getByRole("radiogroup", {
+        name: "Vehicle fuel / power",
+      });
+      await vehicleGroup.getByRole("radio", { name: "EV", exact: true }).click();
+      await expect(vehicleGroup.getByRole("radio", { name: "EV", exact: true })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+
+      const corridorResponsePromise = waitForApiResponse(page, { path: "/api/corridor/A3" });
+      await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
+      await corridorResponsePromise;
+
+      expect(offlineApi.corridorRequests).toHaveLength(1);
+      expect(offlineApi.corridorRequests[0]).toMatchObject({
+        roadId: "A3",
+        vehicleType: "ev",
+      });
+      expect(offlineApi.corridorRequests[0]?.departureIso).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    });
+
+    await test.step("Verify live A3 corridor summary metrics, events, and EV charging stops", async () => {
+      const summaryBanner = page.getByRole("region", { name: "Trip risk summary" });
+      await expect(summaryBanner).toBeVisible();
+      await expect(summaryBanner).toHaveAttribute("data-risk-level", "moderate");
+      await expect(summaryBanner.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
+      await expect(summaryBanner.getByText("Caution")).toBeVisible();
+      await expect(summaryBanner.getByText("EV", { exact: true })).toBeVisible();
+      await expect(summaryBanner.locator('[data-autobahn-pill="A3"]')).toHaveText(/A3/);
+      await expect(summaryBanner.locator("dt", { hasText: "Closures" }).locator("+ dd")).toHaveText(
+        "1",
+      );
+      await expect(
+        summaryBanner.locator("dt", { hasText: "Roadworks" }).locator("+ dd"),
+      ).toHaveText("1");
+      await expect(summaryBanner.locator("dt", { hasText: "Warnings" }).locator("+ dd")).toHaveText(
+        "1",
+      );
+      await expect(
+        summaryBanner.getByText("Active Autobahn closure along your route"),
+      ).toBeVisible();
+      await expect(
+        summaryBanner.getByText("Multiple roadworks reported along your route"),
+      ).toBeVisible();
+      await expect(
+        summaryBanner.getByText("Live traffic warnings active on traversed Autobahnen"),
+      ).toBeVisible();
+
+      const timelineSection = page.getByRole("region", { name: "Route events & conditions" });
+      const timelineTabs = timelineSection.getByRole("tablist", {
+        name: "Route events & conditions",
+      });
+
+      await expect(timelineTabs.getByRole("tab", { name: /Closures\s+1/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(
+        timelineSection.getByRole("heading", {
+          name: "A3 Köln -> Frankfurt: Exit ramp closed at Bad Honnef",
+        }),
+      ).toBeVisible();
+
+      await timelineTabs.getByRole("tab", { name: /Warnings\s+1/ }).click();
+      await expect(
+        timelineSection.getByRole("heading", {
+          name: "A3 Limburg: Heavy congestion northbound",
+        }),
+      ).toBeVisible();
+
+      await timelineTabs.getByRole("tab", { name: /Roadworks\s+1/ }).click();
+      await expect(
+        timelineSection.getByRole("heading", { name: "A3 Medenbach: Lane reduction" }),
+      ).toBeVisible();
+
+      await timelineTabs.getByRole("tab", { name: /Alerts\s+2/ }).click();
+      await expect(
+        timelineSection.getByRole("heading", { name: "Wind gusts advisory along A3" }),
+      ).toBeVisible();
+      await expect(
+        timelineSection.getByRole("heading", { name: "NINA traffic advisory near A3 Siegburg" }),
+      ).toBeVisible();
+
+      await timelineTabs.getByRole("tab", { name: /Holidays\s+1/ }).click();
+      await expect(
+        timelineSection.getByRole("heading", { name: "Regional travel advisory" }),
+      ).toBeVisible();
+
+      await timelineTabs.getByRole("tab", { name: /Weather\s+1/ }).click();
+      await expect(timelineSection.getByText("9 °C")).toBeVisible();
+      await expect(timelineSection.getByText("18 km/h")).toBeVisible();
+      await expect(timelineSection.getByText("10 km")).toBeVisible();
+
+      const evSection = page.getByRole("region", { name: "Motorway EV charging stops" });
+      await expect(evSection).toBeVisible();
+      const evCard = evSection.locator('[data-stop-id="corridor-a3-ev-1"]');
+      await expect(evCard.getByRole("heading", { name: "Fastned A3 Limburg-Süd" })).toBeVisible();
+      await expect(evCard.getByText("8× CCS 300 kW")).toBeVisible();
+      await expect(evCard.getByText("300 kW", { exact: true })).toBeVisible();
+      await expect(evCard.getByText("0.4 km off route")).toBeVisible();
+    });
+
+    await test.step("Open EV charging stop map selection details dialog and dismiss via close button", async () => {
+      const evSection = page.getByRole("region", { name: "Motorway EV charging stops" });
+      const evCard = evSection.locator('[data-stop-id="corridor-a3-ev-1"]');
+      await evCard.getByRole("button", { name: "Show on map: Fastned A3 Limburg-Süd" }).click();
+
+      if (isMobile) {
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "map");
+      }
+
+      const mapRegion = await expectMapReady(page, offlineApi);
+      await expect(mapRegion.getByRole("status")).toHaveText(
+        "Live corridor conditions loaded for A3",
+      );
+
+      const evDialog = page.getByRole("dialog", {
+        name: "Selected map item: Fastned A3 Limburg-Süd",
+      });
+      await expect(evDialog).toBeVisible();
+      await expect(evDialog.getByText("300 kW", { exact: true })).toBeVisible();
+      await expect(evDialog.getByText("8× CCS 300 kW")).toBeVisible();
+      await expect(evDialog.getByText("Covered drive-through ultra-fast chargers.")).toBeVisible();
+
+      const googleMapsLink = evDialog.getByRole("link", {
+        name: "Navigate to Fastned A3 Limburg-Süd with Google Maps",
+      });
+      await expect(googleMapsLink).toHaveAttribute(
+        "href",
+        "https://www.google.com/maps/dir/?api=1&destination=50.376,8.081",
+      );
+      await expect(googleMapsLink).toHaveAttribute("target", "_blank");
+      await expect(googleMapsLink).toHaveAttribute("rel", "noopener noreferrer");
+
+      const appleMapsLink = evDialog.getByRole("link", {
+        name: "Navigate to Fastned A3 Limburg-Süd with Apple Maps",
+      });
+      await expect(appleMapsLink).toHaveAttribute(
+        "href",
+        "https://maps.apple.com/?daddr=50.376,8.081&dirflg=d",
+      );
+
+      await evDialog.getByRole("button", { name: "Close details" }).click();
+      await expect(evDialog).toHaveCount(0);
+    });
+
+    await test.step("Open A3 road closure details dialog and dismiss cleanly via Escape", async () => {
+      if (isMobile) {
+        await mobileSwitcher.getByRole("button", { name: "List", exact: true }).click();
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "list");
+      }
+
+      const timelineSection = page.getByRole("region", { name: "Route events & conditions" });
+      await timelineSection
+        .getByRole("tablist", { name: "Route events & conditions" })
+        .getByRole("tab", { name: /Closures\s+1/ })
+        .click();
+
+      await timelineSection
+        .getByRole("button", {
+          name: "Show on map: A3 Köln -> Frankfurt: Exit ramp closed at Bad Honnef",
+        })
+        .click();
+
+      if (isMobile) {
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "map");
+      }
+
+      const closureDialog = page.getByRole("dialog", {
+        name: "Selected map item: A3 Köln -> Frankfurt: Exit ramp closed at Bad Honnef",
+      });
+      await expect(closureDialog).toBeVisible();
+      await expect(closureDialog.getByText("Closure", { exact: true })).toBeVisible();
+      await expect(closureDialog.getByText("Blocked", { exact: true })).toBeVisible();
+      await expect(closureDialog.getByText("1.2 km")).toBeVisible();
+      await expect(closureDialog.getByText("Resurfacing works in progress.")).toBeVisible();
+      await expect(closureDialog.getByRole("link")).toHaveCount(0);
+
+      await page.keyboard.press("Escape");
+      await expect(closureDialog).toHaveCount(0);
+    });
+
+    await test.step("Switch A3 corridor to E10 fuel stops and verify fuel stop card & details dialog", async () => {
+      if (isMobile) {
+        await mobileSwitcher.getByRole("button", { name: "List", exact: true }).click();
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "list");
+      }
+
+      const vehicleGroup = corridorPanel.getByRole("radiogroup", {
+        name: "Vehicle fuel / power",
+      });
+      await vehicleGroup.getByRole("radio", { name: "E10", exact: true }).click();
+
+      const fuelCorridorPromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "e10" },
+      });
+      await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
+      await fuelCorridorPromise;
+
+      expect(offlineApi.corridorRequests).toHaveLength(2);
+      expect(offlineApi.corridorRequests[1]).toMatchObject({
+        roadId: "A3",
+        vehicleType: "e10",
+      });
+
+      const fuelSection = page.getByRole("region", { name: "Off-exit fuel stops" });
+      await expect(fuelSection).toBeVisible();
+      const fuelCard = fuelSection.locator('[data-stop-id="corridor-a3-fuel-1"]');
+      await expect(fuelCard.getByRole("heading", { name: "Rasthof A3 Limburg" })).toBeVisible();
+      await expect(fuelCard.locator('[data-stop-brand="true"]')).toHaveText("JET");
+      await expect(fuelCard.getByText("1.689 €/L")).toBeVisible();
+      await expect(fuelCard.getByText("-6 ct/L vs avg")).toBeVisible();
+      await expect(fuelCard.getByText("0.8 km off route")).toBeVisible();
+
+      await fuelCard.getByRole("button", { name: "Show on map: Rasthof A3 Limburg" }).click();
+
+      const fuelDialog = page.getByRole("dialog", {
+        name: "Selected map item: Rasthof A3 Limburg",
+      });
+      await expect(fuelDialog).toBeVisible();
+      await expect(fuelDialog.getByText("1.689 €/L")).toBeVisible();
+      await expect(fuelDialog.locator('[data-popup-demo-prices="true"]')).toBeVisible();
+      await expect(
+        fuelDialog.getByRole("link", { name: "Navigate to Rasthof A3 Limburg with Google Maps" }),
+      ).toHaveAttribute("href", "https://www.google.com/maps/dir/?api=1&destination=50.381,8.075");
+
+      await page.keyboard.press("Escape");
+      await expect(fuelDialog).toHaveCount(0);
+    });
+  });
+});

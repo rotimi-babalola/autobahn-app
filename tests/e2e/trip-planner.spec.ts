@@ -1,62 +1,21 @@
-import type { Locator } from "@playwright/test";
-import { OPENFREEMAP_POSITRON_STYLE_URL } from "@/components/map-geometry";
 import { expect, test } from "./fixtures";
-
-interface ViewportRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-async function selectAutocompletePlace(
-  panel: Locator,
-  fieldLabel: "Origin" | "Destination",
-  query: string,
-  optionLabel: string,
-): Promise<void> {
-  const input = panel.getByRole("combobox", { name: fieldLabel });
-  await input.click();
-  await input.fill(query);
-
-  const listbox = panel.getByRole("listbox", { name: fieldLabel });
-  await expect(listbox).toBeVisible();
-  await listbox.getByRole("option", { name: optionLabel }).click();
-  await expect(input).toHaveValue(optionLabel);
-}
-
-async function expectWithinViewport(
-  locator: Locator,
-  viewport: { readonly width: number; readonly height: number },
-  label: string,
-): Promise<ViewportRect> {
-  const box = await locator.boundingBox();
-  expect(box, `${label} should have a visible bounding box`).not.toBeNull();
-  if (box === null) {
-    throw new Error(`${label} did not produce a bounding box.`);
-  }
-  expect(box.width, `${label} width should be positive`).toBeGreaterThan(0);
-  expect(box.height, `${label} height should be positive`).toBeGreaterThan(0);
-  expect(box.x, `${label} left edge should not clip off-screen`).toBeGreaterThanOrEqual(0);
-  expect(box.y, `${label} top edge should not clip off-screen`).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width, `${label} right edge should stay within viewport`).toBeLessThanOrEqual(
-    viewport.width + 1,
-  );
-  expect(
-    box.y + box.height,
-    `${label} bottom edge should stay within viewport`,
-  ).toBeLessThanOrEqual(viewport.height + 1);
-  return box;
-}
+import {
+  expectMapReady,
+  expectMobileMapLayeringClearance,
+  gotoHydratedApp,
+  isMobileProject,
+  LOCAL_DATETIME_PATTERN,
+  selectAutocompletePlace,
+  waitForApiResponse,
+  waitForMapStyleResponse,
+} from "./helpers";
 
 test.describe("Core A->B Trip Planner E2E", () => {
   test("renders interactive shell within 1.5s and initializes real MapLibre canvas offline", async ({
     page,
     offlineApi,
   }, testInfo) => {
-    const mapStyleResponsePromise = page.waitForResponse(
-      (response) => response.url() === OPENFREEMAP_POSITRON_STYLE_URL && response.status() === 200,
-    );
+    const mapStyleResponsePromise = waitForMapStyleResponse(page);
 
     const startMs = Date.now();
     await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -75,7 +34,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
       expect(corridorTab).toBeEnabled(),
       expect(tripTab).toHaveAttribute("aria-selected", "true"),
       expect(corridorTab).toHaveAttribute("aria-selected", "false"),
-      expect(departureInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+      expect(departureInput).toHaveValue(LOCAL_DATETIME_PATTERN),
     ]);
 
     const readyElapsedMs = Date.now() - startMs;
@@ -83,17 +42,15 @@ test.describe("Core A->B Trip Planner E2E", () => {
       1500,
     );
 
-    if (testInfo.project.name === "mobile-chromium") {
+    if (isMobileProject(testInfo)) {
       const mobileSwitcher = page.getByRole("group", { name: "View mode" });
       await mobileSwitcher.getByRole("button", { name: "Map", exact: true }).click();
     }
 
     await mapStyleResponsePromise;
-    expect(offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
 
-    const mapRegion = page.getByRole("region", { name: "Interactive Autobahn map" });
+    const mapRegion = await expectMapReady(page, offlineApi);
     const mapContainer = mapRegion.locator('[data-map-canvas="true"]');
-    await expect(mapContainer).toHaveAttribute("data-map-style-ready", "true");
     const mapCanvas = mapContainer.locator("canvas.maplibregl-canvas");
     await expect(mapCanvas).toBeVisible();
     await expect(mapRegion.locator("[data-map-fallback]")).toHaveCount(0);
@@ -110,15 +67,12 @@ test.describe("Core A->B Trip Planner E2E", () => {
     page,
     offlineApi,
   }, testInfo) => {
-    const isMobile = testInfo.project.name === "mobile-chromium";
-    const mapStyleResponsePromise = page.waitForResponse(
-      (response) => response.url() === OPENFREEMAP_POSITRON_STYLE_URL && response.status() === 200,
-    );
+    const isMobile = isMobileProject(testInfo);
+    const mapStyleResponsePromise = waitForMapStyleResponse(page);
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await gotoHydratedApp(page);
     const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
     const departureInput = tripPanel.getByLabel("Departure");
-    await expect(departureInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 
     const fuelSection = page.getByRole("region", { name: "Off-exit fuel stops" });
     const wertheimCard = fuelSection.locator('[data-stop-id="fuel-a3-wertheim"]');
@@ -145,12 +99,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
         "true",
       );
 
-      const tripResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/trip") &&
-          response.request().method() === "POST" &&
-          response.status() === 200,
-      );
+      const tripResponsePromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
       await tripPanel.getByRole("button", { name: "Plan trip" }).click();
       await tripResponsePromise;
 
@@ -359,39 +308,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
       await expect(roadworksLayerButton).toHaveAttribute("aria-pressed", "true");
 
       if (isMobile) {
-        const viewport = page.viewportSize();
-        expect(viewport).not.toBeNull();
-        if (viewport !== null) {
-          const headerBox = await expectWithinViewport(
-            page.locator("header"),
-            viewport,
-            "Mobile header",
-          );
-          const layerBox = await expectWithinViewport(layerGroup, viewport, "Map layer toggles");
-          const dialogBox = await expectWithinViewport(
-            stopDialog,
-            viewport,
-            "Map selection dialog",
-          );
-          const sheetBox = await expectWithinViewport(
-            controlsPanel,
-            viewport,
-            "Mobile bottom sheet",
-          );
-
-          expect(
-            headerBox.y + headerBox.height,
-            "Mobile header should sit above map layer toggles without overlap",
-          ).toBeLessThanOrEqual(layerBox.y);
-          expect(
-            layerBox.y + layerBox.height,
-            "Map layer toggles should sit above map selection dialog without overlap",
-          ).toBeLessThanOrEqual(dialogBox.y);
-          expect(
-            dialogBox.y + dialogBox.height,
-            "Map selection dialog should sit above collapsed mobile bottom sheet without overlap",
-          ).toBeLessThanOrEqual(sheetBox.y);
-        }
+        await expectMobileMapLayeringClearance(page, stopDialog);
       }
 
       await roadworksLayerButton.click();
