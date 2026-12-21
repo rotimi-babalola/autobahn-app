@@ -230,7 +230,7 @@ export const de = {
     roadworkBadge: "Baustelle",
     blockedBadge: "Gesperrt",
     startLabel: "Beginn",
-    extentLabel: "Länge",
+    extentLabel: "Abschnitt",
     offRouteLabel: "{distance} von der Route",
     focusOnMap: "Auf Karte zeigen",
     focusItemLabel: "Auf Karte zeigen: {title}",

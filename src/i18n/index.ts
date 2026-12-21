@@ -5,6 +5,7 @@ export {
   formatDistanceKm,
   formatDurationMinutes,
   formatEtaTime,
+  formatExtent,
   formatFuelPrice,
   formatNumber,
   formatPowerKw,

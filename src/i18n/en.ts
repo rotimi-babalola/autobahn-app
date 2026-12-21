@@ -241,7 +241,7 @@ export const en = {
     roadworkBadge: "Roadwork",
     blockedBadge: "Blocked",
     startLabel: "Start",
-    extentLabel: "Extent",
+    extentLabel: "Affected stretch",
     offRouteLabel: "{distance} from route",
     focusOnMap: "Show on map",
     focusItemLabel: "Show on map: {title}",

@@ -27,7 +27,7 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
     document.body.style.overflow = "";
   });
 
-  it("renders Closures, Warnings, and Roadworks cards with semantic badges, blocked indicator, bounding-box extent overflow guards, non-ISO German date fallback, tabular distance, description lines, and bidirectional map-focus sync", () => {
+  it("renders Closures, Warnings, and Roadworks cards with semantic badges, blocked indicator, human-readable extent span, non-ISO German date fallback, tabular distance, description lines, and bidirectional map-focus sync", () => {
     const probe = createMapFocusProbe("timeline-map-probe");
     const plan = createSampleTripResponse({
       autobahn: {
@@ -111,8 +111,9 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
     expect(cl1.textContent).toContain("A3 Aschaffenburg Full Closure");
     expect(cl1.textContent).toContain("Direction Würzburg");
     expect(cl1.querySelector('[data-blocked-badge="true"]')?.textContent?.trim()).toBe("Blocked");
-    expect(cl1.textContent).toContain("Extent");
-    expect(cl1.textContent).toContain("9.1400,49.9680,9.1650,49.9800");
+    expect(cl1.textContent).toContain("Affected stretch");
+    expect(cl1.textContent).toContain("~2.2 km");
+    expect(cl1.textContent).not.toContain("9.1400,49.9680,9.1650,49.9800");
     expect(cl1.textContent).toContain("Start");
     expect(cl1.textContent).toContain("20:00");
     expect(cl1.textContent).toContain("0.4 km from route");
@@ -120,9 +121,9 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
     expect(cl1.textContent).toContain("Reopens 05:00");
     expect(cl1.querySelectorAll("ul li")).toHaveLength(2);
 
-    // Unbroken Autobahn bounding-box extent span carries flex-child overflow protection
+    // Extent metadata span carries flex-child overflow protection
     const extentSpan = Array.from(cl1.querySelectorAll<HTMLElement>("span")).find((el) =>
-      el.textContent?.includes("9.1400,49.9680,9.1650,49.9800"),
+      el.textContent?.includes("~2.2 km"),
     );
     expect(extentSpan?.className).toContain("min-w-0");
     expect(extentSpan?.className).toContain("max-w-full");
@@ -221,6 +222,22 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
         )
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
+
+    // Switch back to Closures and toggle EN -> DE to verify localized extent label and span
+    act(() => {
+      tabs[0]?.click();
+    });
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    const deClosureCard = harness.container.querySelector<HTMLElement>(
+      '[data-timeline-card="closure"]',
+    );
+    expect(deClosureCard?.textContent).toContain("Abschnitt");
+    expect(deClosureCard?.textContent).toContain("ca. 2,2 km");
+    expect(deClosureCard?.textContent).not.toContain("9.1400,49.9680,9.1650,49.9800");
   });
 
   it("renders Official NINA & DWD Alerts cards with localized sources, WCAG AA severity tokens, German state name, and tabular effective/expiry times", () => {

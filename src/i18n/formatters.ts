@@ -1,3 +1,4 @@
+import { haversineDistanceKm, isValidGeoPoint, type GeoPoint } from "@/lib/geo";
 import type { Locale } from "./types";
 
 const BCP47_BY_LOCALE: Readonly<Record<Locale, string>> = {
@@ -11,6 +12,21 @@ const DURATION_UNITS_BY_LOCALE: Readonly<
   en: { hour: "h", minute: "min" },
   de: { hour: "Std.", minute: "Min." },
 };
+
+const EXTENT_LABELS_BY_LOCALE: Readonly<
+  Record<Locale, { readonly approxPrefix: string; readonly pointLocation: string }>
+> = {
+  en: { approxPrefix: "~", pointLocation: "Point location" },
+  de: { approxPrefix: "ca. ", pointLocation: "Punktuell" },
+};
+
+const STRICT_NUMBER_STRING_REGEX = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+// Coarse geographic bounds covering Germany (and nearby border motorways)
+const GERMANY_LAT_MIN = 46;
+const GERMANY_LAT_MAX = 56;
+const GERMANY_LON_MIN = 5;
+const GERMANY_LON_MAX = 16;
 
 const DEFAULT_TIME_ZONE = "Europe/Berlin";
 
@@ -211,6 +227,7 @@ export interface LocaleFormatters {
     options?: FormatDateTimeOptions,
   ) => string | null;
   readonly civilDateRange: (startDate: string, endDate: string) => string;
+  readonly extent: (rawExtent: string | undefined, referencePoint?: GeoPoint) => string | null;
 }
 
 export function formatNumber(
@@ -410,6 +427,126 @@ export function formatCivilDateRange(locale: Locale, startDate: string, endDate:
   return `${formattedStart} – ${formattedEnd}`;
 }
 
+type ParsedExtentCoordinates =
+  | { readonly kind: "not_coordinates" }
+  | { readonly kind: "invalid_coordinates" }
+  | { readonly kind: "pair"; readonly start: GeoPoint; readonly end: GeoPoint };
+
+function isWithinGermanyBounds(point: GeoPoint): boolean {
+  return (
+    point.lat >= GERMANY_LAT_MIN &&
+    point.lat <= GERMANY_LAT_MAX &&
+    point.lon >= GERMANY_LON_MIN &&
+    point.lon <= GERMANY_LON_MAX
+  );
+}
+
+function getMidpoint(a: GeoPoint, b: GeoPoint): GeoPoint {
+  return {
+    lat: (a.lat + b.lat) / 2,
+    lon: (a.lon + b.lon) / 2,
+  };
+}
+
+function parseExtentCoordinates(
+  trimmed: string,
+  referencePoint?: GeoPoint,
+): ParsedExtentCoordinates {
+  const parts = trimmed.split(",");
+  if (parts.length !== 4) {
+    return { kind: "not_coordinates" };
+  }
+
+  const numbers: number[] = [];
+  for (const part of parts) {
+    const token = part.trim();
+    if (!STRICT_NUMBER_STRING_REGEX.test(token)) {
+      return { kind: "not_coordinates" };
+    }
+    const parsed = Number(token);
+    if (!Number.isFinite(parsed)) {
+      return { kind: "not_coordinates" };
+    }
+    numbers.push(parsed);
+  }
+
+  const [n1, n2, n3, n4] = numbers;
+  const latLonStart: GeoPoint = { lat: n1, lon: n2 };
+  const latLonEnd: GeoPoint = { lat: n3, lon: n4 };
+  const lonLatStart: GeoPoint = { lat: n2, lon: n1 };
+  const lonLatEnd: GeoPoint = { lat: n4, lon: n3 };
+
+  const latLonValid = isValidGeoPoint(latLonStart) && isValidGeoPoint(latLonEnd);
+  const lonLatValid = isValidGeoPoint(lonLatStart) && isValidGeoPoint(lonLatEnd);
+
+  if (!latLonValid && !lonLatValid) {
+    return { kind: "invalid_coordinates" };
+  }
+  if (latLonValid && !lonLatValid) {
+    return { kind: "pair", start: latLonStart, end: latLonEnd };
+  }
+  if (lonLatValid && !latLonValid) {
+    return { kind: "pair", start: lonLatStart, end: lonLatEnd };
+  }
+
+  if (referencePoint && isValidGeoPoint(referencePoint)) {
+    const latLonDistance = haversineDistanceKm(getMidpoint(latLonStart, latLonEnd), referencePoint);
+    const lonLatDistance = haversineDistanceKm(getMidpoint(lonLatStart, lonLatEnd), referencePoint);
+    return latLonDistance < lonLatDistance
+      ? { kind: "pair", start: latLonStart, end: latLonEnd }
+      : { kind: "pair", start: lonLatStart, end: lonLatEnd };
+  }
+
+  const latLonInGermany = isWithinGermanyBounds(latLonStart) && isWithinGermanyBounds(latLonEnd);
+  const lonLatInGermany = isWithinGermanyBounds(lonLatStart) && isWithinGermanyBounds(lonLatEnd);
+  if (latLonInGermany && !lonLatInGermany) {
+    return { kind: "pair", start: latLonStart, end: latLonEnd };
+  }
+  return { kind: "pair", start: lonLatStart, end: lonLatEnd };
+}
+
+export function formatExtent(
+  locale: Locale,
+  rawExtent: string | undefined,
+  referencePoint?: GeoPoint,
+): string | null {
+  if (typeof rawExtent !== "string") {
+    return null;
+  }
+  const trimmed = rawExtent.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const parsed = parseExtentCoordinates(trimmed, referencePoint);
+  if (parsed.kind === "not_coordinates") {
+    return trimmed;
+  }
+  if (parsed.kind === "invalid_coordinates") {
+    return null;
+  }
+
+  const spanKm = haversineDistanceKm(parsed.start, parsed.end);
+  const spanMeters = spanKm * 1000;
+  const { approxPrefix, pointLocation } = EXTENT_LABELS_BY_LOCALE[locale];
+
+  if (spanMeters < 10) {
+    return pointLocation;
+  }
+  if (spanMeters < 100) {
+    return "< 100 m";
+  }
+  if (spanMeters < 1000) {
+    const roundedMeters = Math.round(spanMeters / 50) * 50;
+    if (roundedMeters >= 1000) {
+      return `${approxPrefix}${formatDistanceKm(locale, 1)}`;
+    }
+    return `${approxPrefix}${NUMBER_FORMATTERS[locale].integer.format(roundedMeters)} m`;
+  }
+
+  return `${approxPrefix}${formatDistanceKm(locale, spanKm)}`;
+}
+
 function buildLocaleFormatters(locale: Locale): LocaleFormatters {
   return {
     number: (value, options) => formatNumber(locale, value, options),
@@ -425,6 +562,7 @@ function buildLocaleFormatters(locale: Locale): LocaleFormatters {
     etaTime: (isoTimestamp, options) => formatEtaTime(locale, isoTimestamp, options),
     dateTime: (rawTimestamp, options) => formatDateTime(locale, rawTimestamp, options),
     civilDateRange: (startDate, endDate) => formatCivilDateRange(locale, startDate, endDate),
+    extent: (rawExtent, referencePoint) => formatExtent(locale, rawExtent, referencePoint),
   };
 }
 
