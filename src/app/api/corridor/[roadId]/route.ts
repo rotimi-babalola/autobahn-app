@@ -1,37 +1,11 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import {
-  DepartureIsoSchema,
-  mapApiError,
-  parseWithSchema,
-  VehicleFuelTypeSchema,
-} from "@/app/api/_lib/bff";
+import { mapApiError, parseWithSchema } from "@/app/api/_lib/bff";
 import { assembleTripPlan } from "@/app/api/_lib/trip-plan";
-import { normalizeAutobahnId } from "@/lib/domain";
+import { CorridorRequestSchema } from "@/lib/api-schemas";
 import { buildCorridorRoute } from "@/modules/route-engine";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
-
-const AutobahnRoadIdSchema = z
-  .string({ required_error: "Road identifier is required." })
-  .transform((value, ctx) => {
-    const normalized = normalizeAutobahnId(value);
-    if (normalized === undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Road identifier must be a valid German Autobahn ID (e.g. A1, A3, A100).",
-      });
-      return z.NEVER;
-    }
-    return normalized;
-  });
-
-const CorridorRequestSchema = z.object({
-  roadId: AutobahnRoadIdSchema,
-  departureIso: DepartureIsoSchema.optional(),
-  vehicleType: VehicleFuelTypeSchema.default("ev"),
-});
 
 interface CorridorRouteContext {
   params: Promise<{ roadId: string }>;
