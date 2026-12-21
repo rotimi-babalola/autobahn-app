@@ -29,14 +29,14 @@ Bilingual (`EN`/`DE`) Autobahn Trip & Fuel/EV Co-Pilot built with Next.js (App R
 
 ### Commands
 ```bash
-Dev:        npm run dev
-Build:      npm run build
-Typecheck:  npm run typecheck          # tsc --noEmit
-Lint:       npm run lint               # eslint .
-Test:       npm test                   # vitest run
-Test Watch: npm run test:watch         # vitest
-Coverage:   npm run test:coverage      # vitest run --coverage
-E2E:        npm run test:e2e           # playwright test
+Dev:        pnpm run dev
+Build:      pnpm run build
+Typecheck:  pnpm run typecheck          # tsc --noEmit
+Lint:       pnpm run lint               # eslint .
+Test:       pnpm test                   # vitest run
+Test Watch: pnpm run test:watch         # vitest
+Coverage:   pnpm run test:coverage      # vitest run --coverage
+E2E:        pnpm run test:e2e           # playwright test
 ```
 
 ### Project Structure
@@ -94,7 +94,7 @@ export async function listAutobahnen(): Promise<string[]> {
   - Validate every incoming API request parameter and external API payload with `zod`.
   - Keep `TANKERKOENIG_API_KEY` server-only (never expose in client bundles or `NEXT_PUBLIC_*` vars).
   - Degrade gracefully per data source (one slow/failing upstream must never crash the whole trip response).
-  - Run `npm run typecheck`, `npm run lint`, and `npm test` before finishing any task.
+  - Run `pnpm run typecheck`, `pnpm run lint`, and `pnpm test` before finishing any task.
 - **Ask first:**
   - Adding a database, authentication, or paid/token-gated external APIs (e.g., Mapbox, Google Maps).
   - Adding major new dependencies outside the declared tech stack.
