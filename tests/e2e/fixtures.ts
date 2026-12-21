@@ -162,6 +162,15 @@ export async function installOfflineE2EHarness(
 
     const { pathname } = parsedUrl;
 
+    if (pathname === "/_vercel/insights/script.js" && request.method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/javascript; charset=utf-8",
+        body: "",
+      });
+      return;
+    }
+
     if (pathname === "/api/geocode" && request.method() === "GET") {
       const parsed = GeocodeQuerySchema.safeParse({
         q: parsedUrl.searchParams.get("q") ?? undefined,

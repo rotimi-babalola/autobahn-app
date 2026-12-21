@@ -93,20 +93,20 @@ See [CAPABILITY-MAP.md](./CAPABILITY-MAP.md) for module boundaries and build ord
 ### Prerequisites
 
 - **Node.js 20.11+** (Node 22 LTS recommended)
-- **npm**
+- **pnpm**
 
 ### Local Setup
 
 1. Install dependencies:
 
    ```bash
-   npm install
+   pnpm install
    ```
 
-2. Install Playwright's Chromium browser (required once before running `npm run test:e2e`):
+2. Install Playwright's Chromium browser (required once before running `pnpm run test:e2e`):
 
    ```bash
-   npx playwright install chromium
+   pnpm exec playwright install chromium
    ```
 
 3. Optionally create `.env.local` from the template if you want live Tankerkönig MTS-K fuel prices or a custom OSRM router:
@@ -118,7 +118,7 @@ See [CAPABILITY-MAP.md](./CAPABILITY-MAP.md) for module boundaries and build ord
 4. Start the local development server:
 
    ```bash
-   npm run dev
+   pnpm run dev
    ```
 
 5. Open `http://localhost:3000` in your browser.
@@ -136,31 +136,31 @@ All environment variables are **optional**, **server-only** (enforced at runtime
 
 ## Scripts & Quality Gates
 
-| Script                  | Description                                                                                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run dev`           | Start the local Next.js development server at `http://localhost:3000`                                                                                                                                              |
-| `npm run build`         | Build the production Next.js bundle                                                                                                                                                                                |
-| `npm run start`         | Start the built production Next.js server                                                                                                                                                                          |
-| `npm run typecheck`     | Generate Next.js route types and run strict TypeScript checks (`next typegen && tsc --noEmit`)                                                                                                                     |
-| `npm run lint`          | Run ESLint across the repository                                                                                                                                                                                   |
-| `npm run format`        | Format repository files with Prettier                                                                                                                                                                              |
-| `npm run format:check`  | Verify Prettier formatting across the repository                                                                                                                                                                   |
-| `npm test`              | Run Vitest unit, contract, component, and accessibility audit tests once (`vitest run`)                                                                                                                            |
-| `npm run test:watch`    | Run Vitest in interactive watch mode                                                                                                                                                                               |
-| `npm run test:coverage` | Run unit tests with V8 coverage and enforce the **`>= 85%` line coverage gate** across domain modules (`src/modules/**`) and shared utilities (`src/lib/**`)                                                       |
-| `npm run test:e2e`      | Run the deterministic offline Playwright E2E suite (mocked `/api/*` responses + local MapLibre style stub) across **desktop (`1440px`, `desktop-chromium`)** and **mobile (`390px`, `mobile-chromium`)** viewports |
+| Script                   | Description                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm run dev`           | Start the local Next.js development server at `http://localhost:3000`                                                                                                                                              |
+| `pnpm run build`         | Build the production Next.js bundle                                                                                                                                                                                |
+| `pnpm run start`         | Start the built production Next.js server                                                                                                                                                                          |
+| `pnpm run typecheck`     | Generate Next.js route types and run strict TypeScript checks (`next typegen && tsc --noEmit`)                                                                                                                     |
+| `pnpm run lint`          | Run ESLint across the repository                                                                                                                                                                                   |
+| `pnpm run format`        | Format repository files with Prettier                                                                                                                                                                              |
+| `pnpm run format:check`  | Verify Prettier formatting across the repository                                                                                                                                                                   |
+| `pnpm test`              | Run Vitest unit, contract, component, and accessibility audit tests once (`vitest run`)                                                                                                                            |
+| `pnpm run test:watch`    | Run Vitest in interactive watch mode                                                                                                                                                                               |
+| `pnpm run test:coverage` | Run unit tests with V8 coverage and enforce the **`>= 85%` line coverage gate** across domain modules (`src/modules/**`) and shared utilities (`src/lib/**`)                                                       |
+| `pnpm run test:e2e`      | Run the deterministic offline Playwright E2E suite (mocked `/api/*` responses + local MapLibre style stub) across **desktop (`1440px`, `desktop-chromium`)** and **mobile (`390px`, `mobile-chromium`)** viewports |
 
 ### Full V1 Release Verification Gate
 
 Run the complete local verification suite before shipping or cutting a release:
 
 ```bash
-npm run format:check
-npm run typecheck
-npm run lint
-npm run test:coverage
-npm run test:e2e
-npm run build
+pnpm run format:check
+pnpm run typecheck
+pnpm run lint
+pnpm run test:coverage
+pnpm run test:e2e
+pnpm run build
 ```
 
 ## Engineering Conventions
