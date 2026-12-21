@@ -62,6 +62,7 @@ export const MapLayerToggles = memo(function MapLayerToggles({
             aria-label={actionLabel}
             onClick={() => onToggleLayer(layer)}
             onFocus={(event) => {
+              // Honor scroll-px-2 in the mobile horizontal overflow bar so the 2px+2px focus ring is not clipped.
               if (typeof event.currentTarget.scrollIntoView === "function") {
                 event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
               }

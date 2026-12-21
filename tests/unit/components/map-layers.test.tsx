@@ -654,8 +654,10 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
     const roadworksBtn = buttons[2]!;
     const weatherBtn = buttons[4]!;
 
-    // All pills are natively focusable buttons with explicit type="button"
+    // All pills are natively focusable buttons with explicit type="button" and scroll into view on focus
     for (const btn of buttons) {
+      const scrollIntoViewMock = vi.fn();
+      btn.scrollIntoView = scrollIntoViewMock;
       expect(btn.tagName).toBe("BUTTON");
       expect(btn.type).toBe("button");
       expect(btn.tabIndex).toBe(0);
@@ -663,6 +665,10 @@ describe("Semantic clustered map markers and floating pill layer toggles via App
         btn.focus();
       });
       expect(document.activeElement).toBe(btn);
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({
+        block: "nearest",
+        inline: "nearest",
+      });
     }
 
     // Raw keydown events for Enter and Space are NOT intercepted/prevented so native browser

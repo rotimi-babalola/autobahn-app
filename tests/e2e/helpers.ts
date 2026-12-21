@@ -1,5 +1,6 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
-import { expect } from "./fixtures";
+import type { Locator, Page, Response, TestInfo } from "@playwright/test";
+import { OPENFREEMAP_POSITRON_STYLE_URL } from "@/components/map-geometry";
+import { type E2EApiRecorder, expect } from "./fixtures";
 
 export interface ViewportRect {
   readonly x: number;
@@ -8,8 +9,93 @@ export interface ViewportRect {
   readonly height: number;
 }
 
+export interface WaitForApiResponseOptions {
+  readonly path: string;
+  readonly method?: "GET" | "POST";
+  readonly query?: Readonly<Record<string, string>>;
+  readonly status?: number;
+}
+
+export const LOCAL_DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
 export function isMobileProject(testInfo: TestInfo): boolean {
   return testInfo.project.name === "mobile-chromium";
+}
+
+export function getRequiredViewport(page: Page): {
+  readonly width: number;
+  readonly height: number;
+} {
+  const viewport = page.viewportSize();
+  expect(viewport, "Playwright viewport size should be defined").not.toBeNull();
+  if (viewport === null) {
+    throw new Error("Playwright viewport size was unexpectedly null.");
+  }
+  return viewport;
+}
+
+/**
+ * Waits for client hydration by checking the departure datetime-local input, which
+ * AppShell populates exclusively inside a client-only useEffect (locale-independent).
+ */
+export async function waitForHydratedApp(page: Page): Promise<void> {
+  await expect(page.locator('input[type="datetime-local"]').first()).toHaveValue(
+    LOCAL_DATETIME_PATTERN,
+  );
+}
+
+export async function gotoHydratedApp(page: Page, path = "/"): Promise<void> {
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  await waitForHydratedApp(page);
+}
+
+export async function reloadHydratedApp(page: Page): Promise<void> {
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForHydratedApp(page);
+}
+
+export function waitForApiResponse(
+  page: Page,
+  { path, method = "GET", query, status = 200 }: WaitForApiResponseOptions,
+): Promise<Response> {
+  return page.waitForResponse((response) => {
+    if (response.request().method() !== method || response.status() !== status) {
+      return false;
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(response.url());
+    } catch {
+      return false;
+    }
+    if (parsedUrl.pathname !== path) {
+      return false;
+    }
+    if (query) {
+      for (const [key, value] of Object.entries(query)) {
+        if (parsedUrl.searchParams.get(key) !== value) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+}
+
+export function waitForMapStyleResponse(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) => response.url() === OPENFREEMAP_POSITRON_STYLE_URL && response.status() === 200,
+  );
+}
+
+export async function expectMapReady(page: Page, offlineApi: E2EApiRecorder): Promise<Locator> {
+  const mapRegion = page.getByRole("region", { name: "Interactive Autobahn map" });
+  await expect(mapRegion.locator('[data-map-canvas="true"]')).toHaveAttribute(
+    "data-map-style-ready",
+    "true",
+  );
+  expect(offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
+  return mapRegion;
 }
 
 async function getRequiredBoundingBox(locator: Locator, label: string): Promise<ViewportRect> {
@@ -57,6 +143,38 @@ export async function expectWithinViewport(
   return box;
 }
 
+export async function expectMobileMapLayeringClearance(
+  page: Page,
+  stopDialog: Locator,
+): Promise<void> {
+  const viewport = getRequiredViewport(page);
+  const headerBox = await expectWithinViewport(page.locator("header"), viewport, "Mobile header");
+  const layerBox = await expectWithinViewport(
+    page.getByRole("group", { name: "Map layers" }),
+    viewport,
+    "Map layer toggles",
+  );
+  const dialogBox = await expectWithinViewport(stopDialog, viewport, "Map selection dialog");
+  const sheetBox = await expectWithinViewport(
+    page.getByRole("complementary", { name: "Trip planning and results" }),
+    viewport,
+    "Mobile bottom sheet",
+  );
+
+  expect(
+    headerBox.y + headerBox.height,
+    "Mobile header must clear map layer toggles without overlap",
+  ).toBeLessThanOrEqual(layerBox.y);
+  expect(
+    layerBox.y + layerBox.height,
+    "Map layer toggles must clear map selection dialog without overlap",
+  ).toBeLessThanOrEqual(dialogBox.y);
+  expect(
+    dialogBox.y + dialogBox.height,
+    "Map selection dialog must clear collapsed mobile bottom sheet without overlap",
+  ).toBeLessThanOrEqual(sheetBox.y);
+}
+
 export async function planStandardTrip(
   page: Page,
   options?: {
@@ -66,7 +184,7 @@ export async function planStandardTrip(
 ): Promise<void> {
   const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
   const departureInput = tripPanel.getByLabel("Departure");
-  await expect(departureInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  await expect(departureInput).toHaveValue(LOCAL_DATETIME_PATTERN);
 
   await selectAutocompletePlace(tripPanel, "Origin", "Frankfurt", "Frankfurt am Main, Hessen");
   await selectAutocompletePlace(tripPanel, "Destination", "Würzburg", "Würzburg, Bayern");
@@ -82,12 +200,7 @@ export async function planStandardTrip(
     await expect(radio).toHaveAttribute("aria-checked", "true");
   }
 
-  const tripResponsePromise = page.waitForResponse(
-    (response) =>
-      response.url().endsWith("/api/trip") &&
-      response.request().method() === "POST" &&
-      response.status() === 200,
-  );
+  const tripResponsePromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
   await tripPanel.getByRole("button", { name: "Plan trip" }).click();
   await tripResponsePromise;
 }
@@ -179,7 +292,7 @@ export async function expectFocusVisibleOutline(locator: Locator, label: string)
     }
 
     const clippingValues = new Set(["hidden", "clip", "auto", "scroll"]);
-    let parent = el.parentElement;
+    let parent = style.position === "fixed" ? null : el.parentElement;
     while (parent && parent !== document.documentElement) {
       const parentStyle = window.getComputedStyle(parent);
       const clipsX = clippingValues.has(parentStyle.overflowX);
@@ -202,6 +315,9 @@ export async function expectFocusVisibleOutline(locator: Locator, label: string)
             `${parent.tagName.toLowerCase()}[overflow-y:${parentStyle.overflowY}](${parentRect.top.toFixed(1)}..${parentRect.bottom.toFixed(1)} vs ${outlineTop.toFixed(1)}..${outlineBottom.toFixed(1)})`,
           );
         }
+      }
+      if (parentStyle.position === "fixed") {
+        break;
       }
       parent = parent.parentElement;
     }

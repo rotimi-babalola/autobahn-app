@@ -1,6 +1,5 @@
-import { OPENFREEMAP_POSITRON_STYLE_URL } from "@/components/map-geometry";
 import { expect, test } from "./fixtures";
-import { isMobileProject } from "./helpers";
+import { expectMapReady, gotoHydratedApp, isMobileProject, waitForApiResponse } from "./helpers";
 
 test.describe("Corridor Explorer (A3) E2E", () => {
   test("fetches /api/roads, inspects live A3 corridor conditions and EV/fuel stops, and dismisses map details dialog via close button and Escape", async ({
@@ -9,7 +8,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
   }, testInfo) => {
     const isMobile = isMobileProject(testInfo);
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await gotoHydratedApp(page);
 
     const modeSwitcher = page.getByRole("tablist", { name: "Planning mode" });
     const corridorTab = modeSwitcher.getByRole("tab", { name: "Corridor Explorer" });
@@ -18,12 +17,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
     const mobileSwitcher = page.getByRole("group", { name: "View mode" });
 
     await test.step("Switch to Corridor Explorer mode and load Autobahn catalog from /api/roads", async () => {
-      const roadsResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/roads") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const roadsResponsePromise = waitForApiResponse(page, { path: "/api/roads" });
 
       await corridorTab.click();
       await roadsResponsePromise;
@@ -60,12 +54,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         "true",
       );
 
-      const corridorResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().includes("/api/corridor/A3") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const corridorResponsePromise = waitForApiResponse(page, { path: "/api/corridor/A3" });
       await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
       await corridorResponsePromise;
 
@@ -167,12 +156,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         await expect(controlsPanel).toHaveAttribute("data-mobile-view", "map");
       }
 
-      const mapRegion = page.getByRole("region", { name: "Interactive Autobahn map" });
-      await expect(mapRegion.locator('[data-map-canvas="true"]')).toHaveAttribute(
-        "data-map-style-ready",
-        "true",
-      );
-      expect(offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
+      const mapRegion = await expectMapReady(page, offlineApi);
       await expect(mapRegion.getByRole("status")).toHaveText(
         "Live corridor conditions loaded for A3",
       );
@@ -254,13 +238,10 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       });
       await vehicleGroup.getByRole("radio", { name: "E10", exact: true }).click();
 
-      const fuelCorridorPromise = page.waitForResponse(
-        (response) =>
-          response.url().includes("/api/corridor/A3") &&
-          response.url().includes("vehicleType=e10") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const fuelCorridorPromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "e10" },
+      });
       await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
       await fuelCorridorPromise;
 

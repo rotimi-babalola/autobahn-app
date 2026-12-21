@@ -1,24 +1,187 @@
-import type { Locator } from "@playwright/test";
-import { OPENFREEMAP_POSITRON_STYLE_URL } from "@/components/map-geometry";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   expectFocusVisibleOutline,
+  expectMapReady,
+  expectMobileMapLayeringClearance,
   expectNoPointerInterception,
   expectTouchTargetAtLeast44,
   expectWithinViewport,
+  getRequiredViewport,
+  gotoHydratedApp,
   isMobileProject,
+  LOCAL_DATETIME_PATTERN,
   planStandardTrip,
   tabUntilFocused,
+  waitForApiResponse,
 } from "./helpers";
 
+async function expectMobileListTouchTargets(page: Page): Promise<void> {
+  const header = page.locator("header");
+  const controlsPanel = page.getByRole("complementary", { name: "Trip planning and results" });
+  const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
+  const savedSection = page.getByRole("region", { name: "Saved trips" });
+  const timelineSection = page.getByRole("region", { name: "Route events & conditions" });
+  const fuelSection = page.getByRole("region", { name: "Off-exit fuel stops" });
+
+  const listControls: ReadonlyArray<readonly [string, Locator]> = [
+    ["Header EN button", header.getByRole("button", { name: "Switch language to English" })],
+    ["Header DE button", header.getByRole("button", { name: "Switch language to German" })],
+    [
+      "Bottom sheet collapse handle",
+      controlsPanel.getByRole("button", { name: "Collapse planning panel" }),
+    ],
+    ["Mobile List button", controlsPanel.getByRole("button", { name: "List", exact: true })],
+    ["Mobile Map button", controlsPanel.getByRole("button", { name: "Map", exact: true })],
+    ["Trip Planner tab", page.getByRole("tab", { name: "Trip Planner" })],
+    ["Corridor Explorer tab", page.getByRole("tab", { name: "Corridor Explorer" })],
+    ["Origin combobox", tripPanel.getByRole("combobox", { name: "Origin" })],
+    [
+      "Origin clear button",
+      tripPanel
+        .getByRole("combobox", { name: "Origin" })
+        .locator("..")
+        .getByRole("button", { name: "Clear field" }),
+    ],
+    ["Destination combobox", tripPanel.getByRole("combobox", { name: "Destination" })],
+    ["Swap button", tripPanel.getByRole("button", { name: "Swap origin and destination" })],
+    ["Departure input", tripPanel.getByLabel("Departure")],
+    ["Departure Now button", tripPanel.getByRole("button", { name: "Now", exact: true })],
+    ["Diesel radio", tripPanel.getByRole("radio", { name: "Diesel", exact: true })],
+    ["EV radio", tripPanel.getByRole("radio", { name: "EV", exact: true })],
+    ["Plan trip button", tripPanel.getByRole("button", { name: "Plan trip" })],
+    ["Preset route button", tripPanel.getByRole("button", { name: "München → Hamburg" })],
+    ["Saved indicator button", savedSection.getByRole("button", { name: "Saved", exact: true })],
+    [
+      "Saved trip reload button",
+      savedSection.getByRole("button", {
+        name: "Reload saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
+      }),
+    ],
+    [
+      "Saved trip remove button",
+      savedSection.getByRole("button", {
+        name: "Remove saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
+      }),
+    ],
+    ["Closures timeline tab", timelineSection.getByRole("tab", { name: /Closures\s+1/ })],
+    ["Roadworks timeline tab", timelineSection.getByRole("tab", { name: /Roadworks\s+2/ })],
+    [
+      "Timeline closure Show on map button",
+      timelineSection.getByRole("button", {
+        name: "Show on map: A3 Frankfurt -> Würzburg: Full closure at Seligenstadt",
+      }),
+    ],
+    [
+      "Stop Show on map button",
+      fuelSection.getByRole("button", { name: "Show on map: Autohof Wertheim" }),
+    ],
+    [
+      "Stop Google Maps link",
+      fuelSection.getByRole("link", {
+        name: "Navigate to Autohof Wertheim with Google Maps",
+      }),
+    ],
+    [
+      "Stop Apple Maps link",
+      fuelSection.getByRole("link", {
+        name: "Navigate to Autohof Wertheim with Apple Maps",
+      }),
+    ],
+  ];
+
+  for (const [label, locator] of listControls) {
+    await expectTouchTargetAtLeast44(locator, label);
+  }
+
+  const roadsPromise = waitForApiResponse(page, { path: "/api/roads" });
+  await page.getByRole("tab", { name: "Corridor Explorer" }).click();
+  await roadsPromise;
+
+  const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+  const corridorControls: ReadonlyArray<readonly [string, Locator]> = [
+    ["Corridor Autobahn select", corridorPanel.getByLabel("Autobahn", { exact: true })],
+    [
+      "Corridor A3 quick-pick button",
+      corridorPanel
+        .getByRole("group", { name: "Major Autobahnen" })
+        .getByRole("button", { name: "A3", exact: true }),
+    ],
+    ["Inspect corridor button", corridorPanel.getByRole("button", { name: "Inspect corridor" })],
+  ];
+
+  for (const [label, locator] of corridorControls) {
+    await expectTouchTargetAtLeast44(locator, label);
+  }
+
+  await page.getByRole("tab", { name: "Trip Planner" }).click();
+}
+
+async function expectMobileMapTouchTargets(page: Page, stopDialog: Locator): Promise<void> {
+  const controlsPanel = page.getByRole("complementary", { name: "Trip planning and results" });
+  const layerGroup = page.getByRole("group", { name: "Map layers" });
+
+  const mapControls: ReadonlyArray<readonly [string, Locator]> = [
+    [
+      "Bottom sheet expand handle",
+      controlsPanel.getByRole("button", { name: "Expand planning panel" }),
+    ],
+    ["Closures map layer pill", layerGroup.getByRole("button", { name: "Hide Closures on map" })],
+    ["Warnings map layer pill", layerGroup.getByRole("button", { name: "Hide Warnings on map" })],
+    ["Roadworks map layer pill", layerGroup.getByRole("button", { name: "Hide Roadworks on map" })],
+    ["Fuel / EV map layer pill", layerGroup.getByRole("button", { name: "Hide Fuel / EV on map" })],
+    ["Weather map layer pill", layerGroup.getByRole("button", { name: "Hide Weather on map" })],
+    ["Dialog Close details button", stopDialog.getByRole("button", { name: "Close details" })],
+    [
+      "Dialog Google Maps link",
+      stopDialog.getByRole("link", {
+        name: "Navigate to Autohof Wertheim with Google Maps",
+      }),
+    ],
+    [
+      "Dialog Apple Maps link",
+      stopDialog.getByRole("link", {
+        name: "Navigate to Autohof Wertheim with Apple Maps",
+      }),
+    ],
+    ["MapLibre Zoom In button", page.getByRole("button", { name: "Zoom in" })],
+    ["MapLibre Zoom Out button", page.getByRole("button", { name: "Zoom out" })],
+  ];
+
+  for (const [label, locator] of mapControls) {
+    await expectTouchTargetAtLeast44(locator, label);
+  }
+}
+
+async function expectDesktopMapLayeringClearance(page: Page, stopDialog: Locator): Promise<void> {
+  const viewport = getRequiredViewport(page);
+  const headerBox = await expectWithinViewport(page.locator("header"), viewport, "Header");
+  const layerBox = await expectWithinViewport(
+    page.getByRole("group", { name: "Map layers" }),
+    viewport,
+    "Map layer toggles",
+  );
+  const dialogBox = await expectWithinViewport(stopDialog, viewport, "Map selection dialog");
+  const panelBox = await expectWithinViewport(
+    page.getByRole("complementary", { name: "Trip planning and results" }),
+    viewport,
+    "Controls panel",
+  );
+
+  expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(layerBox.y);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(layerBox.x + 1);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(dialogBox.x + 1);
+  expect(layerBox.y + layerBox.height).toBeLessThanOrEqual(dialogBox.y);
+}
+
 test.describe("Keyboard navigation, focus continuity, touch targets, and 390px layering E2E", () => {
-  test("exercises all V1 controls via keyboard alone with visible focus continuity and unclipped 2px #000000 outlines", async ({
+  test("navigates header, mobile view switcher, mode tabs, Trip Planner form, and saved trips via keyboard alone", async ({
     page,
     offlineApi,
   }, testInfo) => {
     const isMobile = isMobileProject(testInfo);
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await gotoHydratedApp(page);
 
     const controlsPanel = page.getByRole("complementary", { name: "Trip planning and results" });
     const mapRegion = page.getByRole("region", { name: "Interactive Autobahn map" });
@@ -26,9 +189,6 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
     const tripTab = modeSwitcher.getByRole("tab", { name: "Trip Planner" });
     const corridorTab = modeSwitcher.getByRole("tab", { name: "Corridor Explorer" });
     const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
-    const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
-
-    await expect(tripPanel.getByLabel("Departure")).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 
     await test.step("Header language toggle via keyboard", async () => {
       const switchToDeButton = page
@@ -87,12 +247,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await tabUntilFocused(page, tripTab, { label: "Trip Planner tab" });
       await expectFocusVisibleOutline(tripTab, "Trip Planner tab");
 
-      const roadsResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/roads") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const roadsResponsePromise = waitForApiResponse(page, { path: "/api/roads" });
       await page.keyboard.press("ArrowRight");
       await roadsResponsePromise;
 
@@ -116,7 +271,6 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await page.keyboard.press("Enter");
       await expect(originInput).toHaveValue("Frankfurt am Main, Hessen");
 
-      // Clear button clears the field and restores keyboard focus to the Origin combobox.
       const clearOriginButton = originInput
         .locator("..")
         .getByRole("button", { name: "Clear field" });
@@ -126,14 +280,12 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await expect(originInput).toHaveValue("");
       await expect(originInput).toBeFocused();
 
-      // Re-select Origin via keyboard
       await page.keyboard.type("Frankfurt");
       await expect(originListbox).toBeVisible();
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       await expect(originInput).toHaveValue("Frankfurt am Main, Hessen");
 
-      // Select Destination via keyboard
       const destinationInput = tripPanel.getByRole("combobox", { name: "Destination" });
       await tabUntilFocused(page, destinationInput, { label: "Destination combobox" });
       await expectFocusVisibleOutline(destinationInput, "Destination combobox");
@@ -145,7 +297,6 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await page.keyboard.press("Enter");
       await expect(destinationInput).toHaveValue("Würzburg, Bayern");
 
-      // Swap button swaps and restores via Enter
       const swapButton = tripPanel.getByRole("button", { name: "Swap origin and destination" });
       await tabUntilFocused(page, swapButton, { label: "Swap button" });
       await expectFocusVisibleOutline(swapButton, "Swap button");
@@ -163,7 +314,6 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       const initialDeparture = await departureInput.inputValue();
       await tabUntilFocused(page, departureInput, { label: "Departure input" });
       await expectFocusVisibleOutline(departureInput, "Departure input");
-      // Modify the departure timestamp via keyboard, then confirm the Now button resets it.
       await page.keyboard.press("ArrowUp");
       await expect(departureInput).not.toHaveValue(initialDeparture);
       const modifiedDeparture = await departureInput.inputValue();
@@ -172,7 +322,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await tabUntilFocused(page, nowButton, { label: "Departure Now button" });
       await expectFocusVisibleOutline(nowButton, "Departure Now button");
       await page.keyboard.press("Enter");
-      await expect(departureInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+      await expect(departureInput).toHaveValue(LOCAL_DATETIME_PATTERN);
       await expect(departureInput).not.toHaveValue(modifiedDeparture);
 
       const vehicleGroup = tripPanel.getByRole("radiogroup", { name: "Vehicle fuel / power" });
@@ -190,12 +340,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await tabUntilFocused(page, submitButton, { label: "Plan trip button" });
       await expectFocusVisibleOutline(submitButton, "Plan trip button");
 
-      const tripResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/trip") &&
-          response.request().method() === "POST" &&
-          response.status() === 200,
-      );
+      const tripResponsePromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
       await page.keyboard.press("Enter");
       await tripResponsePromise;
       expect(offlineApi.tripRequests).toHaveLength(1);
@@ -218,12 +363,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await tabUntilFocused(page, reloadSavedButton, { label: "Reload saved trip button" });
       await expectFocusVisibleOutline(reloadSavedButton, "Reload saved trip button");
 
-      const reloadTripPromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/trip") &&
-          response.request().method() === "POST" &&
-          response.status() === 200,
-      );
+      const reloadTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
       await page.keyboard.press("Enter");
       await reloadTripPromise;
       expect(offlineApi.tripRequests).toHaveLength(2);
@@ -237,6 +377,21 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await page.keyboard.press("Enter");
       await expect(savedSection.getByText("No saved trips or corridors yet.")).toBeVisible();
     });
+  });
+
+  test("navigates results timeline, stop details dialog Escape focus restoration, and map layer pills via keyboard alone", async ({
+    page,
+    offlineApi,
+  }, testInfo) => {
+    const isMobile = isMobileProject(testInfo);
+
+    await gotoHydratedApp(page);
+    await planStandardTrip(page, {
+      vehicleLabel: "Diesel",
+      departureLocal: "2026-11-15T10:30",
+    });
+
+    const controlsPanel = page.getByRole("complementary", { name: "Trip planning and results" });
 
     await test.step("Results timeline tabs via keyboard arrows, Home, and End", async () => {
       const timelineSection = page.getByRole("region", { name: "Route events & conditions" });
@@ -267,7 +422,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await expectFocusVisibleOutline(closuresTab, "Closures timeline tab after Home");
     });
 
-    await test.step("Stop cards, map selection details dialog, Escape focus continuity, and map layer toggle pills via keyboard", async () => {
+    await test.step("Stop cards, map selection details dialog, Escape focus continuity, and map layer pills via keyboard", async () => {
       const fuelSection = page.getByRole("region", { name: "Off-exit fuel stops" });
       const wertheimCard = fuelSection.locator('[data-stop-id="fuel-a3-wertheim"]');
       const showOnMapButton = wertheimCard.getByRole("button", {
@@ -276,18 +431,13 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
 
       await tabUntilFocused(page, showOnMapButton, { label: "Stop Show on map button" });
       await expectFocusVisibleOutline(showOnMapButton, "Stop Show on map button");
-
       await page.keyboard.press("Enter");
 
       if (isMobile) {
         await expect(controlsPanel).toHaveAttribute("data-mobile-view", "map");
       }
 
-      await expect(mapRegion.locator('[data-map-canvas="true"]')).toHaveAttribute(
-        "data-map-style-ready",
-        "true",
-      );
-      expect(offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
+      await expectMapReady(page, offlineApi);
 
       const stopDialog = page.getByRole("dialog", {
         name: "Selected map item: Autohof Wertheim",
@@ -311,7 +461,6 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await tabUntilFocused(page, closeDialogButton, { label: "Dialog Close details button" });
       await expectFocusVisibleOutline(closeDialogButton, "Dialog Close details button");
 
-      // Dismiss dialog via Escape and verify clear, visible focus afterward
       await page.keyboard.press("Escape");
       await expect(stopDialog).toHaveCount(0);
 
@@ -347,58 +496,52 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
         layerGroup.getByRole("button", { name: "Hide Roadworks on map" }),
       ).toHaveAttribute("aria-pressed", "true");
     });
+  });
 
-    await test.step("Corridor picker via keyboard", async () => {
-      if (isMobile) {
-        const listButton = page
-          .getByRole("group", { name: "View mode" })
-          .getByRole("button", { name: "List", exact: true });
-        await tabUntilFocused(page, listButton, {
-          direction: "backward",
-          label: "mobile List view button",
-        });
-        await page.keyboard.press("Enter");
-        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "list");
-      }
+  test("navigates Corridor Explorer picker and submits A3 inspection via keyboard alone", async ({
+    page,
+  }) => {
+    await gotoHydratedApp(page);
 
-      await tabUntilFocused(page, tripTab, {
-        direction: "backward",
-        label: "Trip Planner tab",
-      });
-      await page.keyboard.press("ArrowRight");
-      await expect(corridorTab).toHaveAttribute("aria-selected", "true");
+    const modeSwitcher = page.getByRole("tablist", { name: "Planning mode" });
+    const tripTab = modeSwitcher.getByRole("tab", { name: "Trip Planner" });
+    const corridorTab = modeSwitcher.getByRole("tab", { name: "Corridor Explorer" });
+    const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
 
-      const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
-      await tabUntilFocused(page, roadSelect, { label: "Corridor Autobahn select" });
-      await expectFocusVisibleOutline(roadSelect, "Corridor Autobahn select");
-      // Exercise native keyboard type-ahead selection on the Autobahn <select> before quick-picking A3.
-      await page.keyboard.type("A1");
-      await expect(roadSelect).toHaveValue("A1");
+    await tabUntilFocused(page, tripTab, { label: "Trip Planner tab" });
+    await expectFocusVisibleOutline(tripTab, "Trip Planner tab");
 
-      const a3QuickPick = corridorPanel
-        .getByRole("group", { name: "Major Autobahnen" })
-        .getByRole("button", { name: "A3", exact: true });
-      await tabUntilFocused(page, a3QuickPick, { label: "A3 quick-pick button" });
-      await expectFocusVisibleOutline(a3QuickPick, "A3 quick-pick button");
-      await page.keyboard.press("Enter");
-      await expect(a3QuickPick).toHaveAttribute("aria-pressed", "true");
-      await expect(roadSelect).toHaveValue("A3");
+    const roadsResponsePromise = waitForApiResponse(page, { path: "/api/roads" });
+    await page.keyboard.press("ArrowRight");
+    await roadsResponsePromise;
+    await expect(corridorTab).toHaveAttribute("aria-selected", "true");
+    await expectFocusVisibleOutline(corridorTab, "Corridor Explorer tab");
 
-      const inspectButton = corridorPanel.getByRole("button", { name: "Inspect corridor" });
-      await tabUntilFocused(page, inspectButton, { label: "Inspect corridor button" });
-      await expectFocusVisibleOutline(inspectButton, "Inspect corridor button");
+    const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
+    await tabUntilFocused(page, roadSelect, { label: "Corridor Autobahn select" });
+    await expectFocusVisibleOutline(roadSelect, "Corridor Autobahn select");
+    // Exercise native keyboard type-ahead selection on the Autobahn <select> before quick-picking A3.
+    await page.keyboard.type("A1");
+    await expect(roadSelect).toHaveValue("A1");
 
-      const corridorPromise = page.waitForResponse(
-        (response) =>
-          response.url().includes("/api/corridor/A3") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
-      await page.keyboard.press("Enter");
-      await corridorPromise;
+    const a3QuickPick = corridorPanel
+      .getByRole("group", { name: "Major Autobahnen" })
+      .getByRole("button", { name: "A3", exact: true });
+    await tabUntilFocused(page, a3QuickPick, { label: "A3 quick-pick button" });
+    await expectFocusVisibleOutline(a3QuickPick, "A3 quick-pick button");
+    await page.keyboard.press("Enter");
+    await expect(a3QuickPick).toHaveAttribute("aria-pressed", "true");
+    await expect(roadSelect).toHaveValue("A3");
 
-      await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
-    });
+    const inspectButton = corridorPanel.getByRole("button", { name: "Inspect corridor" });
+    await tabUntilFocused(page, inspectButton, { label: "Inspect corridor button" });
+    await expectFocusVisibleOutline(inspectButton, "Inspect corridor button");
+
+    const corridorPromise = waitForApiResponse(page, { path: "/api/corridor/A3" });
+    await page.keyboard.press("Enter");
+    await corridorPromise;
+
+    await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
   });
 
   test("enforces >=44x44px hit areas on mobile controls and zero overlap or pointer interception across viewport layers", async ({
@@ -407,7 +550,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
   }, testInfo) => {
     const isMobile = isMobileProject(testInfo);
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await gotoHydratedApp(page);
     await planStandardTrip(page, {
       vehicleLabel: "Diesel",
       departureLocal: "2026-11-15T10:30",
@@ -415,23 +558,16 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
 
     const header = page.locator("header");
     const controlsPanel = page.getByRole("complementary", { name: "Trip planning and results" });
-    const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
     const savedSection = page.getByRole("region", { name: "Saved trips" });
-    const timelineSection = page.getByRole("region", { name: "Route events & conditions" });
     const fuelSection = page.getByRole("region", { name: "Off-exit fuel stops" });
     const layerGroup = page.getByRole("group", { name: "Map layers" });
 
     // Save the planned trip so saved-entry buttons are also measured.
     await savedSection.getByRole("button", { name: "Save trip" }).click();
 
-    const viewport = page.viewportSize();
-    expect(viewport).not.toBeNull();
-    if (viewport === null) {
-      throw new Error("Playwright viewport size was unexpectedly null.");
-    }
-
     if (isMobile) {
       await test.step("Verify >=44x44px touch targets and non-overlap in mobile List view", async () => {
+        const viewport = getRequiredViewport(page);
         expect(viewport).toEqual({ width: 390, height: 844 });
 
         const headerBox = await expectWithinViewport(header, viewport, "Mobile header");
@@ -454,196 +590,24 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
           "Mobile bottom-sheet Map switcher (List view)",
         );
 
-        const listControls: ReadonlyArray<readonly [string, Locator]> = [
-          ["Header EN button", header.getByRole("button", { name: "Switch language to English" })],
-          ["Header DE button", header.getByRole("button", { name: "Switch language to German" })],
-          [
-            "Bottom sheet collapse handle",
-            controlsPanel.getByRole("button", { name: "Collapse planning panel" }),
-          ],
-          ["Mobile List button", controlsPanel.getByRole("button", { name: "List", exact: true })],
-          ["Mobile Map button", controlsPanel.getByRole("button", { name: "Map", exact: true })],
-          ["Trip Planner tab", page.getByRole("tab", { name: "Trip Planner" })],
-          ["Corridor Explorer tab", page.getByRole("tab", { name: "Corridor Explorer" })],
-          ["Origin combobox", tripPanel.getByRole("combobox", { name: "Origin" })],
-          [
-            "Origin clear button",
-            tripPanel
-              .getByRole("combobox", { name: "Origin" })
-              .locator("..")
-              .getByRole("button", { name: "Clear field" }),
-          ],
-          ["Destination combobox", tripPanel.getByRole("combobox", { name: "Destination" })],
-          ["Swap button", tripPanel.getByRole("button", { name: "Swap origin and destination" })],
-          ["Departure input", tripPanel.getByLabel("Departure")],
-          ["Departure Now button", tripPanel.getByRole("button", { name: "Now", exact: true })],
-          ["Diesel radio", tripPanel.getByRole("radio", { name: "Diesel", exact: true })],
-          ["EV radio", tripPanel.getByRole("radio", { name: "EV", exact: true })],
-          ["Plan trip button", tripPanel.getByRole("button", { name: "Plan trip" })],
-          ["Preset route button", tripPanel.getByRole("button", { name: "München → Hamburg" })],
-          [
-            "Saved indicator button",
-            savedSection.getByRole("button", { name: "Saved", exact: true }),
-          ],
-          [
-            "Saved trip reload button",
-            savedSection.getByRole("button", {
-              name: "Reload saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
-            }),
-          ],
-          [
-            "Saved trip remove button",
-            savedSection.getByRole("button", {
-              name: "Remove saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
-            }),
-          ],
-          ["Closures timeline tab", timelineSection.getByRole("tab", { name: /Closures\s+1/ })],
-          ["Roadworks timeline tab", timelineSection.getByRole("tab", { name: /Roadworks\s+2/ })],
-          [
-            "Timeline closure Show on map button",
-            timelineSection.getByRole("button", {
-              name: "Show on map: A3 Frankfurt -> Würzburg: Full closure at Seligenstadt",
-            }),
-          ],
-          [
-            "Stop Show on map button",
-            fuelSection.getByRole("button", { name: "Show on map: Autohof Wertheim" }),
-          ],
-          [
-            "Stop Google Maps link",
-            fuelSection.getByRole("link", {
-              name: "Navigate to Autohof Wertheim with Google Maps",
-            }),
-          ],
-          [
-            "Stop Apple Maps link",
-            fuelSection.getByRole("link", {
-              name: "Navigate to Autohof Wertheim with Apple Maps",
-            }),
-          ],
-        ];
-
-        for (const [label, locator] of listControls) {
-          await expectTouchTargetAtLeast44(locator, label);
-        }
-
-        // Also check Corridor Explorer mobile controls' touch targets
-        const roadsPromise = page.waitForResponse(
-          (response) =>
-            response.url().endsWith("/api/roads") &&
-            response.request().method() === "GET" &&
-            response.status() === 200,
-        );
-        await page.getByRole("tab", { name: "Corridor Explorer" }).click();
-        await roadsPromise;
-        const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
-        await expectTouchTargetAtLeast44(
-          corridorPanel.getByLabel("Autobahn", { exact: true }),
-          "Corridor Autobahn select",
-        );
-        await expectTouchTargetAtLeast44(
-          corridorPanel
-            .getByRole("group", { name: "Major Autobahnen" })
-            .getByRole("button", { name: "A3", exact: true }),
-          "Corridor A3 quick-pick button",
-        );
-        await expectTouchTargetAtLeast44(
-          corridorPanel.getByRole("button", { name: "Inspect corridor" }),
-          "Inspect corridor button",
-        );
-        await page.getByRole("tab", { name: "Trip Planner" }).click();
+        await expectMobileListTouchTargets(page);
       });
     }
 
     await test.step("Open map selection details dialog and verify non-overlap, pointer hit-testing, and map control touch targets", async () => {
       await fuelSection.getByRole("button", { name: "Show on map: Autohof Wertheim" }).click();
 
-      const mapRegion = page.getByRole("region", { name: "Interactive Autobahn map" });
-      await expect(mapRegion.locator('[data-map-canvas="true"]')).toHaveAttribute(
-        "data-map-style-ready",
-        "true",
-      );
-      expect(offlineApi.mapStyleRequests).toContain(OPENFREEMAP_POSITRON_STYLE_URL);
+      await expectMapReady(page, offlineApi);
 
       const stopDialog = page.getByRole("dialog", {
         name: "Selected map item: Autohof Wertheim",
       });
       await expect(stopDialog).toBeVisible();
 
-      const headerBox = await expectWithinViewport(header, viewport, "Header");
-      const layerBox = await expectWithinViewport(layerGroup, viewport, "Map layer toggles");
-      const dialogBox = await expectWithinViewport(stopDialog, viewport, "Map selection dialog");
-      const panelBox = await expectWithinViewport(controlsPanel, viewport, "Controls panel");
-
       if (isMobile) {
-        expect(
-          headerBox.y + headerBox.height,
-          "Mobile header must clear map layer toggles at 390x844",
-        ).toBeLessThanOrEqual(layerBox.y);
-        expect(
-          layerBox.y + layerBox.height,
-          "Map layer toggles must clear map selection dialog at 390x844",
-        ).toBeLessThanOrEqual(dialogBox.y);
-        expect(
-          dialogBox.y + dialogBox.height,
-          "Map selection dialog must clear collapsed mobile bottom sheet at 390x844",
-        ).toBeLessThanOrEqual(panelBox.y);
+        await expectMobileMapLayeringClearance(page, stopDialog);
 
-        // Verify >=44x44px hit areas on visible map controls, collapsed sheet handle, and dialog controls
-        const mapControls: ReadonlyArray<readonly [string, Locator]> = [
-          [
-            "Bottom sheet expand handle",
-            controlsPanel.getByRole("button", { name: "Expand planning panel" }),
-          ],
-          [
-            "Closures map layer pill",
-            layerGroup.getByRole("button", { name: "Hide Closures on map" }),
-          ],
-          [
-            "Warnings map layer pill",
-            layerGroup.getByRole("button", { name: "Hide Warnings on map" }),
-          ],
-          [
-            "Roadworks map layer pill",
-            layerGroup.getByRole("button", { name: "Hide Roadworks on map" }),
-          ],
-          [
-            "Fuel / EV map layer pill",
-            layerGroup.getByRole("button", { name: "Hide Fuel / EV on map" }),
-          ],
-          [
-            "Weather map layer pill",
-            layerGroup.getByRole("button", { name: "Hide Weather on map" }),
-          ],
-          [
-            "Dialog Close details button",
-            stopDialog.getByRole("button", { name: "Close details" }),
-          ],
-          [
-            "Dialog Google Maps link",
-            stopDialog.getByRole("link", {
-              name: "Navigate to Autohof Wertheim with Google Maps",
-            }),
-          ],
-          [
-            "Dialog Apple Maps link",
-            stopDialog.getByRole("link", {
-              name: "Navigate to Autohof Wertheim with Apple Maps",
-            }),
-          ],
-          ["MapLibre Zoom In button", page.getByRole("button", { name: "Zoom in" })],
-          ["MapLibre Zoom Out button", page.getByRole("button", { name: "Zoom out" })],
-        ];
-
-        for (const [label, locator] of mapControls) {
-          await expectTouchTargetAtLeast44(locator, label);
-        }
-
-        // Scroll the horizontal layer bar back to start so Closures pill is in viewport for hit-test
-        await layerGroup.evaluate((el) => {
-          el.scrollLeft = 0;
-        });
-
+        // Run pointer hit-testing on the untouched post-dialog-open viewport before scrolling through touch-target checks.
         await expectNoPointerInterception(
           header.getByRole("button", { name: "Switch language to German" }),
           "Mobile header DE toggle (Map view)",
@@ -660,12 +624,10 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
           controlsPanel.getByRole("button", { name: "List", exact: true }),
           "Mobile bottom-sheet List switcher (Map view)",
         );
+
+        await expectMobileMapTouchTargets(page, stopDialog);
       } else {
-        // Desktop non-overlap: header above sidebar & map layers; sidebar left of map layers & dialog; layers above dialog
-        expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(layerBox.y);
-        expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(layerBox.x + 1);
-        expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(dialogBox.x + 1);
-        expect(layerBox.y + layerBox.height).toBeLessThanOrEqual(dialogBox.y);
+        await expectDesktopMapLayeringClearance(page, stopDialog);
 
         await expectNoPointerInterception(
           header.getByRole("button", { name: "Switch language to German" }),

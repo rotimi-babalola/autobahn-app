@@ -1,7 +1,13 @@
 import { LOCALE_STORAGE_KEY } from "@/i18n/types";
 import { SAVED_TRIPS_STORAGE_KEY } from "@/lib/saved-trips";
 import { expect, test } from "./fixtures";
-import { isMobileProject, planStandardTrip } from "./helpers";
+import {
+  gotoHydratedApp,
+  isMobileProject,
+  planStandardTrip,
+  reloadHydratedApp,
+  waitForApiResponse,
+} from "./helpers";
 
 test.describe("Bilingual EN <-> DE live translation & reload persistence", () => {
   test("translates UI chrome, risk labels, timeline tabs, stops, demo-price guidance, and <html lang> live and persists across reloads with zero hydration mismatches", async ({
@@ -10,7 +16,7 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
   }, testInfo) => {
     const isMobile = isMobileProject(testInfo);
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await gotoHydratedApp(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
     await planStandardTrip(page, {
@@ -151,7 +157,7 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
     });
 
     await test.step("Reload page and verify DE persists via localStorage with zero hydration warnings", async () => {
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await reloadHydratedApp(page);
 
       await expect(page.locator("html")).toHaveAttribute("lang", "de");
       const deLanguageGroup = page.getByRole("group", { name: "Sprache" });
@@ -170,12 +176,7 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
 
     await test.step("Switch live from DE back to EN with active results, verify complete translation and reload persistence", async () => {
       // Load a trip while in DE so live DE -> EN translation is verified across risk, timeline, stops, and demo prices too.
-      const deTripPromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/trip") &&
-          response.request().method() === "POST" &&
-          response.status() === 200,
-      );
+      const deTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
       await page.getByRole("button", { name: "München → Hamburg" }).click();
       await deTripPromise;
 
@@ -221,7 +222,7 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       await expect(page.getByText("Verzögerungen erwarten", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Demopreise", { exact: true })).toHaveCount(0);
 
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await reloadHydratedApp(page);
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       await expect(
         page
@@ -240,7 +241,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
     page,
     offlineApi,
   }) => {
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await gotoHydratedApp(page);
 
     const savedSection = page.getByRole("region", { name: "Saved trips" });
     await expect(savedSection.getByText("No saved trips or corridors yet.")).toBeVisible();
@@ -268,12 +269,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
     });
 
     await test.step("Inspect and save an A3 EV corridor", async () => {
-      const roadsResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/roads") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const roadsResponsePromise = waitForApiResponse(page, { path: "/api/roads" });
       await page.getByRole("tab", { name: "Corridor Explorer" }).click();
       await roadsResponsePromise;
 
@@ -284,12 +280,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
         .getByRole("radio", { name: "EV", exact: true })
         .click();
 
-      const corridorResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().includes("/api/corridor/A3") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const corridorResponsePromise = waitForApiResponse(page, { path: "/api/corridor/A3" });
       await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
       await corridorResponsePromise;
       expect(offlineApi.corridorRequests).toHaveLength(1);
@@ -309,7 +300,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
     });
 
     await test.step("Reload page and verify both saved entries persist in localStorage", async () => {
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await reloadHydratedApp(page);
 
       const reloadedTripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
       await expect(reloadedTripPanel.getByRole("combobox", { name: "Origin" })).toHaveValue("");
@@ -330,12 +321,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
     });
 
     await test.step("Click saved A->B trip entry to restore form state and trigger a fresh /api/trip fetch", async () => {
-      const freshTripPromise = page.waitForResponse(
-        (response) =>
-          response.url().endsWith("/api/trip") &&
-          response.request().method() === "POST" &&
-          response.status() === 200,
-      );
+      const freshTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
 
       await page
         .getByRole("region", { name: "Saved trips" })
@@ -375,13 +361,10 @@ test.describe("Saved Trips localStorage lifecycle", () => {
     });
 
     await test.step("Click saved corridor entry to restore Corridor Explorer state and trigger a fresh /api/corridor/A3 fetch", async () => {
-      const freshCorridorPromise = page.waitForResponse(
-        (response) =>
-          response.url().includes("/api/corridor/A3") &&
-          response.url().includes("vehicleType=ev") &&
-          response.request().method() === "GET" &&
-          response.status() === 200,
-      );
+      const freshCorridorPromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "ev" },
+      });
 
       await page
         .getByRole("region", { name: "Saved trips" })
@@ -421,7 +404,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
       await expect(savedRegion.getByText("No saved trips or corridors yet.")).toBeVisible();
       await expect(savedRegion.getByRole("button", { name: "Save corridor" })).toBeVisible();
 
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await reloadHydratedApp(page);
 
       const afterReloadSaved = page.getByRole("region", { name: "Saved trips" });
       await expect(afterReloadSaved.getByText("No saved trips or corridors yet.")).toBeVisible();
