@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, type ReactNode } from "react";
+import { memo, useId, useState, type ReactNode } from "react";
 import { translateWeatherCondition, translateWeatherHazard } from "@/i18n";
 import { useI18n } from "@/i18n/provider";
 import type { AlertSeverity, RiskLevel, WeatherHazard } from "@/lib/domain";
@@ -64,6 +64,8 @@ const CONGESTION_RISK_STYLES: Readonly<Record<RiskLevel, SemanticBadgeStyle>> = 
 const FOCUS_BUTTON_BASE_CLASS =
   "inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 py-2 text-xs font-medium transition-colors";
 
+const INLINE_DESCRIPTION_MAX_CHARS = 90;
+
 function getValidDistanceKm(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
@@ -72,13 +74,33 @@ function formatFiniteMetric(value: number | null, formatter: (num: number) => st
   return value !== null && Number.isFinite(value) ? formatter(value) : "--";
 }
 
-function getTrimmedNonEmptyLines(lines: readonly string[]): string[] {
+function getUsefulDescriptionLines(
+  lines: readonly string[],
+  title: string,
+  subtitle: string,
+): string[] {
+  const seen = new Set<string>();
+  const normalizedTitle = title.trim().toLowerCase();
+  const normalizedSubtitle = subtitle.trim().toLowerCase();
+  if (normalizedTitle.length > 0) {
+    seen.add(normalizedTitle);
+  }
+  if (normalizedSubtitle.length > 0) {
+    seen.add(normalizedSubtitle);
+  }
+
   const result: string[] = [];
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
-    if (trimmed.length > 0) {
-      result.push(trimmed);
+    if (trimmed.length === 0) {
+      continue;
     }
+    const normalized = trimmed.toLowerCase();
+    if (seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    result.push(trimmed);
   }
   return result;
 }
@@ -196,14 +218,67 @@ export function TimelineEmptyState({ message }: { readonly message: string }) {
   );
 }
 
+function MapPinIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M8 14.25S3 10.1 3 6.25a5 5 0 1 1 10 0C13 10.1 8 14.25 8 14.25Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="6.25" r="1.75" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon({ expanded }: { readonly expanded: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
+        expanded ? "rotate-180" : ""
+      }`}
+    >
+      <path
+        d="M4 6l4 4 4-4"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function RoadEventDetails({
   item,
   categoryKind,
+  collapsibleDescription = false,
+  headerAction,
 }: {
   readonly item: AutobahnItem;
   readonly categoryKind: RoadEventCategory;
+  readonly collapsibleDescription?: boolean;
+  readonly headerAction?: ReactNode;
 }) {
   const { format, t } = useI18n();
+  const detailsId = useId();
+  const [isExpanded, setIsExpanded] = useState(false);
+
   const badgeLabel =
     categoryKind === "closure"
       ? t("timeline.closureBadge")
@@ -216,41 +291,51 @@ export function RoadEventDetails({
   const formattedExtent = format.extent(item.extent, item.point);
   const formattedStart = format.dateTime(item.startTimestamp);
   const distanceKm = getValidDistanceKm(item.distanceToRouteKm);
-  const descriptionLines = getTrimmedNonEmptyLines(item.description);
+  const descriptionLines = getUsefulDescriptionLines(item.description, item.title, subtitle);
+  const shouldCollapseDescription =
+    collapsibleDescription &&
+    (descriptionLines.length > 1 ||
+      (descriptionLines.length === 1 && descriptionLines[0].length > INLINE_DESCRIPTION_MAX_CHARS));
 
   return (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <StatusBadge
-          style={ROAD_EVENT_BADGE_STYLES[categoryKind]}
-          dataAttrs={{ "data-category-badge": categoryKind }}
-        >
-          {badgeLabel}
-        </StatusBadge>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <StatusBadge
+              style={ROAD_EVENT_BADGE_STYLES[categoryKind]}
+              dataAttrs={{ "data-category-badge": categoryKind }}
+            >
+              {badgeLabel}
+            </StatusBadge>
 
-        {roadId.length > 0 ? (
-          <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
-            {roadId}
-          </span>
-        ) : null}
+            {roadId.length > 0 ? (
+              <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
+                {roadId}
+              </span>
+            ) : null}
 
-        {item.isBlocked ? (
-          <span
-            data-blocked-badge="true"
-            className="inline-flex items-center rounded-pill bg-status-closure-bg px-2.5 py-0.5 text-xs font-medium text-status-closure-text"
-          >
-            {t("timeline.blockedBadge")}
-          </span>
-        ) : null}
+            {item.isBlocked ? (
+              <span
+                data-blocked-badge="true"
+                className="inline-flex items-center rounded-pill bg-status-closure-bg px-2.5 py-0.5 text-xs font-medium text-status-closure-text"
+              >
+                {t("timeline.blockedBadge")}
+              </span>
+            ) : null}
+          </div>
+
+          <h3 className="mt-1.5 break-words text-sm font-bold leading-5 text-ink">{item.title}</h3>
+          {subtitle.length > 0 ? (
+            <p className="mt-0.5 break-words text-xs font-medium text-ink-body">{subtitle}</p>
+          ) : null}
+        </div>
+
+        {headerAction !== undefined ? <div className="shrink-0">{headerAction}</div> : null}
       </div>
 
-      <h3 className="mt-2 break-words text-sm font-bold leading-5 text-ink">{item.title}</h3>
-      {subtitle.length > 0 ? (
-        <p className="mt-0.5 break-words text-xs font-medium text-ink-body">{subtitle}</p>
-      ) : null}
-
       {formattedExtent !== null || formattedStart !== null || distanceKm !== null ? (
-        <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-body">
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-body">
           {formattedExtent !== null ? (
             <MetadataField label={t("timeline.extentLabel")} value={formattedExtent} />
           ) : null}
@@ -266,13 +351,49 @@ export function RoadEventDetails({
       ) : null}
 
       {descriptionLines.length > 0 ? (
-        <ul className="mt-2.5 space-y-1 text-xs leading-4 text-ink-body">
-          {descriptionLines.map((line, index) => (
-            <li key={`${item.id}-desc-${index}`} className="break-words">
-              {line}
-            </li>
-          ))}
-        </ul>
+        shouldCollapseDescription ? (
+          <div className="mt-1">
+            <button
+              type="button"
+              data-details-toggle="true"
+              aria-expanded={isExpanded}
+              aria-controls={detailsId}
+              onClick={() => setIsExpanded((prev) => !prev)}
+              className="-ms-2.5 inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+            >
+              <ChevronDownIcon expanded={isExpanded} />
+              <span>
+                {isExpanded
+                  ? t("timeline.detailsHide")
+                  : t("timeline.detailsShow", { count: format.number(descriptionLines.length) })}
+              </span>
+            </button>
+
+            {isExpanded ? (
+              <ul
+                id={detailsId}
+                data-details-list="true"
+                className="mt-1 space-y-1 border-t border-surface-pressed pt-2 text-xs leading-4 text-ink-body"
+              >
+                {descriptionLines.map((line, index) => (
+                  <li key={`${item.id}-desc-${index}`} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : descriptionLines.length === 1 && collapsibleDescription ? (
+          <p className="mt-2 break-words text-xs leading-4 text-ink-body">{descriptionLines[0]}</p>
+        ) : (
+          <ul className="mt-2.5 space-y-1 text-xs leading-4 text-ink-body">
+            {descriptionLines.map((line, index) => (
+              <li key={`${item.id}-desc-${index}`} className="break-words">
+                {line}
+              </li>
+            ))}
+          </ul>
+        )
       ) : null}
     </>
   );
@@ -290,20 +411,39 @@ export const RoadEventCard = memo(function RoadEventCard({
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }) {
   const { t } = useI18n();
+  const focusLabel = t("timeline.focusItemLabel", { title: item.title });
 
   return (
-    <TimelineCardFrame
-      cardKind={categoryKind}
-      cardId={item.id}
-      focusAction={{
-        target: { kind: categoryKind, id: item.id, point: item.point },
-        isFocused,
-        ariaLabel: t("timeline.focusItemLabel", { title: item.title }),
-        onFocusItem,
-      }}
+    <article
+      data-timeline-card={categoryKind}
+      data-timeline-id={item.id}
+      data-focused={isFocused ? "true" : "false"}
+      className={`min-w-0 rounded-card border bg-canvas p-3.5 transition-colors ${
+        isFocused ? "border-ink ring-1 ring-ink" : "border-surface-pressed"
+      }`}
     >
-      <RoadEventDetails item={item} categoryKind={categoryKind} />
-    </TimelineCardFrame>
+      <RoadEventDetails
+        item={item}
+        categoryKind={categoryKind}
+        collapsibleDescription
+        headerAction={
+          <button
+            type="button"
+            aria-pressed={isFocused}
+            aria-label={focusLabel}
+            title={t("timeline.focusOnMap")}
+            onClick={() => onFocusItem({ kind: categoryKind, id: item.id, point: item.point })}
+            className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
+              isFocused
+                ? "bg-uber-black text-canvas"
+                : "bg-surface-soft text-ink hover:bg-surface-pressed"
+            }`}
+          >
+            <MapPinIcon />
+          </button>
+        }
+      />
+    </article>
   );
 });
 

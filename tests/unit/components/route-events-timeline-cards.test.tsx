@@ -3,6 +3,10 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppShell } from "@/components/AppShell";
 import {
+  INITIAL_VISIBLE_TIMELINE_ITEMS,
+  TIMELINE_PAGE_INCREMENT,
+} from "@/components/RouteEventsTimeline";
+import {
   createComponentTestHarness,
   createMapFocusProbe,
   createSampleTripResponse,
@@ -117,9 +121,23 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
     expect(cl1.textContent).toContain("Start");
     expect(cl1.textContent).toContain("20:00");
     expect(cl1.textContent).toContain("0.4 km from route");
+
+    // Multi-line description starts collapsed behind an accessible Details toggle
+    const clDetailsToggle = cl1.querySelector<HTMLButtonElement>('[data-details-toggle="true"]');
+    expect(clDetailsToggle).not.toBeNull();
+    expect(clDetailsToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(clDetailsToggle?.className).toContain("min-h-[44px]");
+    expect(clDetailsToggle?.textContent).toContain("Details (2)");
+    expect(cl1.querySelector("[data-details-list]")).toBeNull();
+
+    act(() => {
+      clDetailsToggle?.click();
+    });
+    expect(clDetailsToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(clDetailsToggle?.textContent).toContain("Hide details");
     expect(cl1.textContent).toContain("Detour via U14");
     expect(cl1.textContent).toContain("Reopens 05:00");
-    expect(cl1.querySelectorAll("ul li")).toHaveLength(2);
+    expect(cl1.querySelectorAll("[data-details-list] li")).toHaveLength(2);
 
     // Extent metadata span carries flex-child overflow protection
     const extentSpan = Array.from(cl1.querySelectorAll<HTMLElement>("span")).find((el) =>
@@ -601,5 +619,165 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
     expect(seg1.textContent).toContain("5,2 mm");
     expect(seg1.textContent).toContain("Glätte-/Eisgefahr");
     expect(seg2.textContent).toContain("12,4 km");
+  });
+
+  it("batches long roadwork lists with Show more/Show all, filters by Autobahn pills, deduplicates repeated title/subtitle lines, and auto-reveals map-focused items", () => {
+    const probe = createMapFocusProbe("timeline-pagination-probe");
+    const roadworks = Array.from({ length: 25 }, (_, index) => {
+      const roadId = index < 10 ? "A648" : "A3";
+      return createRoadEvent("roadwork", {
+        id: `rw-${index + 1}`,
+        roadId,
+        title: `Bridge works #${index + 1}`,
+        subtitle: `km ${index}.0 -> km ${index + 1}.0`,
+        description: [
+          `Bridge works #${index + 1}`,
+          `km ${index}.0 -> km ${index + 1}.0`,
+          "Narrowed lanes",
+          "Narrowed lanes",
+          "Max width 3.25 m",
+        ],
+        point: { lat: 50.1 + index * 0.01, lon: 8.6 + index * 0.01 },
+      });
+    });
+
+    const plan = createSampleTripResponse({
+      autobahn: {
+        roadsQueried: ["A648", "A3"],
+        closures: [],
+        warnings: [],
+        roadworks,
+        parking: [],
+        evStations: [],
+        degradedSources: [],
+      },
+    });
+
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan }} renderMap={probe.renderMap} />,
+    );
+
+    // 1. Roadworks auto-selected; initially renders INITIAL_VISIBLE_TIMELINE_ITEMS (8) cards
+    const initialCards = harness.container.querySelectorAll<HTMLElement>(
+      '[data-timeline-card="roadwork"]',
+    );
+    expect(initialCards).toHaveLength(INITIAL_VISIBLE_TIMELINE_ITEMS);
+
+    // Duplicate title/subtitle/repeated description lines are deduplicated (5 raw lines -> 2 unique lines)
+    const firstToggle = initialCards[0]?.querySelector<HTMLButtonElement>(
+      '[data-details-toggle="true"]',
+    );
+    expect(firstToggle?.textContent).toContain("Details (2)");
+    act(() => {
+      firstToggle?.click();
+    });
+    const detailItems = Array.from(
+      initialCards[0]?.querySelectorAll<HTMLLIElement>("[data-details-list] li") ?? [],
+    ).map((el) => el.textContent);
+    expect(detailItems).toEqual(["Narrowed lanes", "Max width 3.25 m"]);
+
+    // 2. Pagination footer displays Showing 8 of 25, Show 10 more, and Show all (25)
+    const pagination = harness.container.querySelector<HTMLElement>(
+      '[data-timeline-pagination="true"]',
+    );
+    expect(pagination?.textContent).toContain("Showing 8 of 25");
+    const showMoreBtn = pagination?.querySelector<HTMLButtonElement>(
+      '[data-timeline-show-more="true"]',
+    );
+    const showAllBtn = pagination?.querySelector<HTMLButtonElement>(
+      '[data-timeline-show-all="true"]',
+    );
+    expect(showMoreBtn?.textContent).toContain(`Show ${TIMELINE_PAGE_INCREMENT} more`);
+    expect(showMoreBtn?.className).toContain("min-h-[44px]");
+    expect(showAllBtn?.textContent).toContain("Show all (25)");
+    expect(showAllBtn?.className).toContain("min-h-[44px]");
+
+    // Clicking Show 10 more expands to 18 items; remaining (7) <= 10 omits Show all
+    act(() => {
+      showMoreBtn?.click();
+    });
+    expect(
+      harness.container.querySelectorAll<HTMLElement>('[data-timeline-card="roadwork"]'),
+    ).toHaveLength(18);
+    expect(
+      harness.container.querySelector('[data-timeline-pagination="true"]')?.textContent,
+    ).toContain("Showing 18 of 25");
+    expect(
+      harness.container.querySelector('[data-timeline-show-more="true"]')?.textContent,
+    ).toContain("Show 7 more");
+    expect(harness.container.querySelector('[data-timeline-show-all="true"]')).toBeNull();
+
+    // 3. Autobahn road filter pills appear in route order (A648 then A3)
+    const roadFilter = harness.container.querySelector<HTMLElement>('[data-road-filter="true"]');
+    expect(roadFilter).not.toBeNull();
+    const filterButtons = Array.from(
+      roadFilter?.querySelectorAll<HTMLButtonElement>("[data-road-filter-option]") ?? [],
+    );
+    expect(filterButtons.map((btn) => btn.getAttribute("data-road-filter-option"))).toEqual([
+      "all",
+      "A648",
+      "A3",
+    ]);
+    expect(filterButtons[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(filterButtons[1]?.textContent).toContain("A648");
+    expect(filterButtons[1]?.textContent).toContain("10");
+    expect(filterButtons[2]?.textContent).toContain("A3");
+    expect(filterButtons[2]?.textContent).toContain("15");
+
+    // Filtering to A648 resets pagination to 8 of 10
+    act(() => {
+      filterButtons[1]?.click();
+    });
+    expect(filterButtons[1]?.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      harness.container.querySelectorAll<HTMLElement>('[data-timeline-card="roadwork"]'),
+    ).toHaveLength(8);
+    expect(
+      harness.container.querySelector('[data-timeline-pagination="true"]')?.textContent,
+    ).toContain("Showing 8 of 10");
+
+    // 4. Focusing an off-filter, off-page roadwork (#22 on A3) from the map resets road filter and reveals it
+    act(() => {
+      probe.observed.mapSlot?.onFocusItem({
+        kind: "roadwork",
+        id: "rw-22",
+        point: { lat: 50.31, lon: 8.81 },
+      });
+    });
+    const focusedCard = harness.container.querySelector<HTMLElement>('[data-timeline-id="rw-22"]');
+    expect(focusedCard).not.toBeNull();
+    expect(focusedCard?.getAttribute("data-focused")).toBe("true");
+    expect(
+      harness.container
+        .querySelector('[data-road-filter-option="all"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    // 5. Switch EN -> DE translates filter, details toggle, and pagination labels live
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    expect(
+      harness.container.querySelector('[data-road-filter-option="all"]')?.textContent,
+    ).toContain("Alle");
+    expect(
+      harness.container.querySelector('[data-timeline-pagination="true"]')?.textContent,
+    ).toContain("22 von 25 angezeigt");
+    expect(
+      harness.container.querySelector('[data-timeline-show-more="true"]')?.textContent,
+    ).toContain("3 weitere anzeigen");
+
+    // Clicking Show 3 more reveals all 25 items and removes pagination
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('[data-timeline-show-more="true"]')
+        ?.click();
+    });
+    expect(
+      harness.container.querySelectorAll<HTMLElement>('[data-timeline-card="roadwork"]'),
+    ).toHaveLength(25);
+    expect(harness.container.querySelector('[data-timeline-pagination="true"]')).toBeNull();
   });
 });
