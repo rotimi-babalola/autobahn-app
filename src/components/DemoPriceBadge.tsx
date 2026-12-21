@@ -9,6 +9,7 @@ export interface DemoPriceBadgeProps {
 
 export const DemoPriceBadge = memo(function DemoPriceBadge({ isDemoPrices }: DemoPriceBadgeProps) {
   const { t } = useI18n();
+  const showSetupHint = process.env.NODE_ENV === "development";
 
   if (isDemoPrices !== true) {
     return null;
@@ -33,9 +34,11 @@ export const DemoPriceBadge = memo(function DemoPriceBadge({ isDemoPrices }: Dem
       <p className="mt-2 break-words text-xs leading-5 text-ink-body">
         {t("demoPrices.description")}
       </p>
-      <p className="mt-1 break-words text-xs leading-5 text-ink-body">
-        {t("demoPrices.setupHint")}
-      </p>
+      {showSetupHint ? (
+        <p className="mt-1 break-words text-xs leading-5 text-ink-body">
+          {t("demoPrices.setupHint")}
+        </p>
+      ) : null}
     </div>
   );
 });

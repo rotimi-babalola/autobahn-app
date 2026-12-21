@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
 import { MAX_EV_DESCRIPTION_LINES } from "@/components/StopCardList";
 import type { EvStop, FuelStop } from "@/modules/fuel-ev-stops/types";
@@ -72,12 +72,14 @@ describe("Demo Price Transparency Badge (#79)", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     harness.teardown();
   });
 
   it.each(["e10", "e5", "diesel"] as const)(
-    "renders the monochrome role=note badge when isDemoPrices is true in %s mode",
+    "renders the monochrome role=note badge with setup hint in development when isDemoPrices is true in %s mode",
     (fuelType) => {
+      vi.stubEnv("NODE_ENV", "development");
       const demoPlan = createSampleTripResponse({
         stops: {
           vehicleType: fuelType,
@@ -110,6 +112,32 @@ describe("Demo Price Transparency Badge (#79)", () => {
       expect(pill?.className).toContain("font-medium");
       expect(badge?.innerHTML).not.toMatch(/status-(closure|warning|roadwork|go)/);
       expect(badge?.className).not.toMatch(/status-(closure|warning|roadwork|go)/);
+    },
+  );
+
+  it.each(["production", "test"] as const)(
+    "hides the local TANKERKOENIG_API_KEY setup hint outside development (NODE_ENV=%s)",
+    (nodeEnv) => {
+      vi.stubEnv("NODE_ENV", nodeEnv);
+      const demoPlan = createSampleTripResponse({
+        stops: {
+          vehicleType: "e10",
+          isDemoPrices: true,
+          fuelStops: [],
+          evStops: [],
+          degradedSources: [],
+        },
+      });
+
+      harness.render(<AppShell initialRequestState={{ status: "ready", plan: demoPlan }} />);
+
+      const badge = harness.container.querySelector<HTMLElement>("[data-demo-prices-badge]");
+      expect(badge).not.toBeNull();
+      expect(badge?.textContent).toContain("Demo prices");
+      expect(badge?.textContent).toContain("Tankerkönig demo prices active");
+      expect(badge?.textContent).toContain("official demo key");
+      expect(badge?.textContent).not.toContain("TANKERKOENIG_API_KEY");
+      expect(badge?.textContent).not.toContain(".env.local");
     },
   );
 
