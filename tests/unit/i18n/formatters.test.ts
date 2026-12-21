@@ -6,6 +6,7 @@ import {
   formatDistanceKm,
   formatDurationMinutes,
   formatEtaTime,
+  formatExtent,
   formatFuelPrice,
   formatNumber,
   formatPowerKw,
@@ -118,6 +119,12 @@ describe("locale-aware tabular formatters (#25)", () => {
     expect(enFmt.etaTime("2026-07-15T12:30:00Z")).toBe("14:30");
     expect(enFmt.dateTime("2026-04-15T20:00:00.000+0200")).toContain("20:00");
     expect(deFmt.civilDateRange("2026-11-02", "2026-11-06")).toBe("02.11.2026 – 06.11.2026");
+    expect(enFmt.extent("9.1400,49.9680,9.1650,49.9800", { lat: 49.972, lon: 9.152 })).toBe(
+      "~2.2 km",
+    );
+    expect(deFmt.extent("9.1400,49.9680,9.1650,49.9800", { lat: 49.972, lon: 9.152 })).toBe(
+      "ca. 2,2 km",
+    );
     expect(deFmt.number(2500)).toBe("2.500");
   });
 
@@ -198,5 +205,69 @@ describe("locale-aware tabular formatters (#25)", () => {
     expect(formatWindSpeedKmh("en", Number.NaN)).toBe("-- km/h");
     expect(formatVisibility("en", Number.NaN)).toBe("-- m");
     expect(formatSavingsCents("en", Number.NaN)).toBe("0 ct/L");
+  });
+
+  it("formats Autobahn coordinate bounding-box extents into readable locale-aware spans", () => {
+    // Live Autobahn API lat,lon,lat,lon extent (AD Köln-Heumar -> AK Köln-Gremberg, ~1.23 km)
+    const koelnExtent = "50.919128533671376,7.078014935355472,50.922764592923535,7.061460579956353";
+    expect(formatExtent("en", koelnExtent, { lat: 50.92, lon: 7.07 })).toBe("~1.2 km");
+    expect(formatExtent("de", koelnExtent, { lat: 50.92, lon: 7.07 })).toBe("ca. 1,2 km");
+    // Also disambiguates without referencePoint via Germany bounds
+    expect(formatExtent("en", koelnExtent)).toBe("~1.2 km");
+
+    // Standard lon,lat,lon,lat bounding-box extent (Aschaffenburg, ~2.23 km)
+    expect(formatExtent("en", "9.1400,49.9680,9.1650,49.9800", { lat: 49.972, lon: 9.152 })).toBe(
+      "~2.2 km",
+    );
+    expect(formatExtent("de", "9.1400,49.9680,9.1650,49.9800", { lat: 49.972, lon: 9.152 })).toBe(
+      "ca. 2,2 km",
+    );
+    expect(formatExtent("en", " 9.1400 , 49.9680 , 9.1650 , 49.9800 ")).toBe("~2.2 km");
+
+    // Multi-kilometer stretch >= 10 km rounds to integer km
+    expect(formatExtent("en", "50.0000,8.5000,50.1000,8.6500", { lat: 50.05, lon: 8.58 })).toBe(
+      "~15 km",
+    );
+    expect(formatExtent("de", "50.0000,8.5000,50.1000,8.6500", { lat: 50.05, lon: 8.58 })).toBe(
+      "ca. 15 km",
+    );
+
+    // Sub-kilometer stretches round to nearest 50 m and promote cleanly at 1000 m
+    expect(formatExtent("en", "50.0000,8.5000,50.0036,8.5000", { lat: 50.002, lon: 8.5 })).toBe(
+      "~400 m",
+    );
+    expect(formatExtent("de", "50.0000,8.5000,50.0036,8.5000", { lat: 50.002, lon: 8.5 })).toBe(
+      "ca. 400 m",
+    );
+    expect(formatExtent("en", "50.0000,8.5000,50.0089,8.5000", { lat: 50.004, lon: 8.5 })).toBe(
+      "~1 km",
+    );
+    expect(formatExtent("de", "50.0000,8.5000,50.0089,8.5000", { lat: 50.004, lon: 8.5 })).toBe(
+      "ca. 1 km",
+    );
+
+    // Very short (< 100 m) and collapsed single-point extents
+    expect(formatExtent("en", "50.0000,8.5000,50.0005,8.5000", { lat: 50.0, lon: 8.5 })).toBe(
+      "< 100 m",
+    );
+    expect(formatExtent("de", "50.0000,8.5000,50.0005,8.5000", { lat: 50.0, lon: 8.5 })).toBe(
+      "< 100 m",
+    );
+    expect(
+      formatExtent("en", "8.220136,53.044915,8.220136,53.044915", { lat: 53.045, lon: 8.22 }),
+    ).toBe("Point location");
+    expect(
+      formatExtent("de", "8.220136,53.044915,8.220136,53.044915", { lat: 53.045, lon: 8.22 }),
+    ).toBe("Punktuell");
+
+    // Non-coordinate human-readable extents pass through verbatim
+    expect(formatExtent("en", "4.5 km")).toBe("4.5 km");
+    expect(formatExtent("de", "  6,0 km  ")).toBe("6,0 km");
+
+    // Missing, blank, or out-of-range coordinate tuples return null
+    expect(formatExtent("en", undefined)).toBeNull();
+    expect(formatExtent("en", "")).toBeNull();
+    expect(formatExtent("de", "   ")).toBeNull();
+    expect(formatExtent("en", "200,300,400,500")).toBeNull();
   });
 });

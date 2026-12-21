@@ -213,7 +213,7 @@ export function RoadEventDetails({
 
   const roadId = item.roadId.trim();
   const subtitle = item.subtitle?.trim() ?? "";
-  const extent = item.extent?.trim() ?? "";
+  const formattedExtent = format.extent(item.extent, item.point);
   const formattedStart = format.dateTime(item.startTimestamp);
   const distanceKm = getValidDistanceKm(item.distanceToRouteKm);
   const descriptionLines = getTrimmedNonEmptyLines(item.description);
@@ -249,10 +249,10 @@ export function RoadEventDetails({
         <p className="mt-0.5 break-words text-xs font-medium text-ink-body">{subtitle}</p>
       ) : null}
 
-      {extent.length > 0 || formattedStart !== null || distanceKm !== null ? (
+      {formattedExtent !== null || formattedStart !== null || distanceKm !== null ? (
         <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-body">
-          {extent.length > 0 ? (
-            <MetadataField label={t("timeline.extentLabel")} value={extent} />
+          {formattedExtent !== null ? (
+            <MetadataField label={t("timeline.extentLabel")} value={formattedExtent} />
           ) : null}
           {formattedStart !== null ? (
             <MetadataField label={t("timeline.startLabel")} value={formattedStart} />
