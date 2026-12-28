@@ -12,7 +12,7 @@ describe("Open Graph image route contract (src/app/opengraph-image.tsx)", () => 
     expect(contentType).toBe("image/png");
     expect(typeof alt).toBe("string");
     expect(alt.trim().length).toBeGreaterThan(20);
-    expect(alt).toContain("Autobahn Co-Pilot");
+    expect(alt).toContain("Bahnblick");
   });
 
   it("renders a valid 1200x630 PNG offline with zero external network fetches", async () => {

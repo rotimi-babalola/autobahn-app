@@ -3,7 +3,7 @@ import path from "node:path";
 import { ImageResponse } from "next/og";
 
 export const alt =
-  "Autobahn Co-Pilot — Live German Autobahn closures, roadworks, weather alerts, and off-exit fuel or EV stops";
+  "Bahnblick — Live German Autobahn closures, roadworks, weather alerts, and off-exit fuel or EV stops";
 
 export const size = {
   width: 1200,
@@ -177,7 +177,7 @@ export default async function OpenGraphImage(): Promise<ImageResponse> {
             color: OG_PALETTE.inkOnDark,
           }}
         >
-          Autobahn Co-Pilot
+          Bahnblick
         </div>
 
         <div
