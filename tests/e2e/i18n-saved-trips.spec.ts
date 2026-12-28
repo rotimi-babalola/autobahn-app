@@ -1,4 +1,6 @@
-import { LOCALE_STORAGE_KEY } from "@/i18n/types";
+import { de } from "@/i18n/de";
+import { en } from "@/i18n/en";
+import { LOCALE_COOKIE_NAME, LOCALE_STORAGE_KEY } from "@/i18n/types";
 import { SAVED_TRIPS_STORAGE_KEY } from "@/lib/saved-trips";
 import { expect, test } from "./fixtures";
 import {
@@ -9,20 +11,24 @@ import {
   waitForApiResponse,
 } from "./helpers";
 
-test.describe("Bilingual EN <-> DE live translation & reload persistence", () => {
-  test("translates UI chrome, risk labels, timeline tabs, stops, demo-price guidance, and <html lang> live and persists across reloads with zero hydration mismatches", async ({
+test.describe("Bilingual EN <-> DE URL-backed switching & reload persistence", () => {
+  test("navigates cleanly between /en and /de, translates active Trip Planner results without redundant API calls, persists cookie + localStorage, and reloads cleanly with zero hydration mismatches", async ({
     page,
+    offlineApi,
     runtimeHealth,
   }, testInfo) => {
     const isMobile = isMobileProject(testInfo);
 
-    await gotoHydratedApp(page);
+    await gotoHydratedApp(page, "/en?utm_source=e2e#timeline");
+    await expect(page).toHaveURL(/\/en\?utm_source=e2e#timeline$/);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page).toHaveTitle(en.seo.title);
 
     await planStandardTrip(page, {
       vehicleLabel: "Diesel",
       departureLocal: "2026-11-15T10:30",
     });
+    expect(offlineApi.tripRequests).toHaveLength(1);
 
     await test.step("Confirm initial English UI and results", async () => {
       await expect(page.getByRole("tab", { name: "Trip Planner" })).toBeVisible();
@@ -46,16 +52,24 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       ).toBeVisible();
     });
 
-    await test.step("Switch live from EN to DE and verify complete translation with no stale English chrome", async () => {
+    await test.step("Switch live from EN to DE and verify URL navigation, cookie/localStorage persistence, preserved drafts/results, zero extra API calls, and complete translation", async () => {
       const enLanguageGroup = page.getByRole("group", { name: "Language" });
       await enLanguageGroup.getByRole("button", { name: "Switch language to German" }).click();
 
+      await expect(page).toHaveURL(/\/de\?utm_source=e2e#timeline$/);
       await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(de.seo.title);
+
       const storedLocaleDe = await page.evaluate(
         (key) => window.localStorage.getItem(key),
         LOCALE_STORAGE_KEY,
       );
       expect(storedLocaleDe).toBe("de");
+      const localeCookieDe = (await page.context().cookies()).find(
+        (cookie) => cookie.name === LOCALE_COOKIE_NAME,
+      );
+      expect(localeCookieDe?.value).toBe("de");
+      expect(offlineApi.tripRequests).toHaveLength(1);
 
       const deLanguageGroup = page.getByRole("group", { name: "Sprache" });
       await expect(
@@ -65,15 +79,24 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
         deLanguageGroup.getByRole("button", { name: "Sprache auf Englisch umstellen" }),
       ).toHaveAttribute("aria-pressed", "false");
 
-      // Mode switcher & Trip Planner form
+      // Mode switcher & Trip Planner form (with preserved drafts)
       const modeSwitcherDe = page.getByRole("tablist", { name: "Planungsmodus" });
       await expect(modeSwitcherDe.getByRole("tab", { name: "Routenplaner" })).toBeVisible();
       await expect(modeSwitcherDe.getByRole("tab", { name: "Korridor-Explorer" })).toBeVisible();
 
       const tripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
-      await expect(tripPanelDe.getByRole("combobox", { name: "Start" })).toBeVisible();
-      await expect(tripPanelDe.getByRole("combobox", { name: "Ziel" })).toBeVisible();
-      await expect(tripPanelDe.getByLabel("Abfahrt")).toBeVisible();
+      await expect(tripPanelDe.getByRole("combobox", { name: "Start" })).toHaveValue(
+        "Frankfurt am Main, Hessen",
+      );
+      await expect(tripPanelDe.getByRole("combobox", { name: "Ziel" })).toHaveValue(
+        "Würzburg, Bayern",
+      );
+      await expect(tripPanelDe.getByLabel("Abfahrt")).toHaveValue("2026-11-15T10:30");
+      await expect(
+        tripPanelDe
+          .getByRole("radiogroup", { name: "Antrieb / Kraftstoff" })
+          .getByRole("radio", { name: "Diesel", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
       await expect(tripPanelDe.getByRole("button", { name: "Jetzt", exact: true })).toBeVisible();
       await expect(tripPanelDe.getByRole("button", { name: "Route planen" })).toBeVisible();
       await expect(tripPanelDe.getByText("Beliebte Strecken")).toBeVisible();
@@ -126,7 +149,7 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       await expect(demoNoticeDe).toBeVisible();
       await expect(demoNoticeDe.getByText("Demopreise", { exact: true })).toBeVisible();
       await expect(demoNoticeDe.getByText(/keine Echtzeitpreise/)).toBeVisible();
-      await expect(demoNoticeDe.getByText(/TANKERKOENIG_API_KEY/)).toBeVisible();
+      await expect(demoNoticeDe.getByText(/TANKERKOENIG_API_KEY/)).toHaveCount(0);
 
       // Map layer toggle pills & mobile switcher
       if (isMobile) {
@@ -156,15 +179,20 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       await expect(page.getByText("Route events & conditions", { exact: true })).toHaveCount(0);
     });
 
-    await test.step("Reload page and verify DE persists via localStorage with zero hydration warnings", async () => {
+    await test.step("Reload page on /de and verify locale persists, drafts reset, and zero hydration warnings occur", async () => {
       await reloadHydratedApp(page);
 
+      await expect(page).toHaveURL(/\/de\?utm_source=e2e#timeline$/);
       await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(de.seo.title);
       const deLanguageGroup = page.getByRole("group", { name: "Sprache" });
       await expect(
         deLanguageGroup.getByRole("button", { name: "Sprache auf Deutsch umstellen" }),
       ).toHaveAttribute("aria-pressed", "true");
 
+      const reloadedTripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
+      await expect(reloadedTripPanelDe.getByRole("combobox", { name: "Start" })).toHaveValue("");
+      await expect(reloadedTripPanelDe.getByRole("combobox", { name: "Ziel" })).toHaveValue("");
       await expect(page.getByRole("tab", { name: "Routenplaner" })).toBeVisible();
       await expect(page.getByRole("tab", { name: "Korridor-Explorer" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Route planen" })).toBeVisible();
@@ -174,11 +202,12 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       runtimeHealth.assertClean();
     });
 
-    await test.step("Switch live from DE back to EN with active results, verify complete translation and reload persistence", async () => {
+    await test.step("Switch live from DE back to EN with active results, verify URL navigation, zero extra API calls, and reload persistence", async () => {
       // Load a trip while in DE so live DE -> EN translation is verified across risk, timeline, stops, and demo prices too.
       const deTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
       await page.getByRole("button", { name: "München → Hamburg" }).click();
       await deTripPromise;
+      expect(offlineApi.tripRequests).toHaveLength(2);
 
       await expect(
         page
@@ -192,12 +221,20 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       const deLanguageGroup = page.getByRole("group", { name: "Sprache" });
       await deLanguageGroup.getByRole("button", { name: "Sprache auf Englisch umstellen" }).click();
 
+      await expect(page).toHaveURL(/\/en\?utm_source=e2e#timeline$/);
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page).toHaveTitle(en.seo.title);
+      expect(offlineApi.tripRequests).toHaveLength(2);
+
       const storedLocaleEn = await page.evaluate(
         (key) => window.localStorage.getItem(key),
         LOCALE_STORAGE_KEY,
       );
       expect(storedLocaleEn).toBe("en");
+      const localeCookieEn = (await page.context().cookies()).find(
+        (cookie) => cookie.name === LOCALE_COOKIE_NAME,
+      );
+      expect(localeCookieEn?.value).toBe("en");
 
       await expect(page.getByRole("tab", { name: "Trip Planner" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Plan trip" })).toBeVisible();
@@ -223,7 +260,9 @@ test.describe("Bilingual EN <-> DE live translation & reload persistence", () =>
       await expect(page.getByText("Demopreise", { exact: true })).toHaveCount(0);
 
       await reloadHydratedApp(page);
+      await expect(page).toHaveURL(/\/en\?utm_source=e2e#timeline$/);
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page).toHaveTitle(en.seo.title);
       await expect(
         page
           .getByRole("group", { name: "Language" })

@@ -44,7 +44,7 @@ export async function waitForHydratedApp(page: Page): Promise<void> {
   );
 }
 
-export async function gotoHydratedApp(page: Page, path = "/"): Promise<void> {
+export async function gotoHydratedApp(page: Page, path = "/en"): Promise<void> {
   await page.goto(path, { waitUntil: "domcontentloaded" });
   await waitForHydratedApp(page);
 }

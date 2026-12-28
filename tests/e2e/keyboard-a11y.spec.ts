@@ -198,6 +198,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await expectFocusVisibleOutline(switchToDeButton, "DE language button");
 
       await page.keyboard.press("Space");
+      await expect(page).toHaveURL(/\/de$/);
       await expect(page.locator("html")).toHaveAttribute("lang", "de");
 
       const switchToEnButton = page
@@ -210,6 +211,7 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       await expectFocusVisibleOutline(switchToEnButton, "EN language button");
 
       await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/en$/);
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
     });
 
