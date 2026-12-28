@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getServerEnv } from "@/lib/env";
+import { resolveSiteUrl } from "@/lib/site-url";
 
 describe("server-only environment configuration", () => {
   afterEach(() => {
@@ -160,5 +161,12 @@ describe("server-only environment configuration", () => {
     vi.stubGlobal("window", {});
 
     await expect(import("@/lib/env")).rejects.toThrow(/server-only|browser/i);
+  });
+
+  it("exposes resolveSiteUrl with identical canonicalization to getServerEnv().SITE_URL", () => {
+    expect(resolveSiteUrl(undefined)).toBe("http://localhost:3000");
+    expect(resolveSiteUrl("   ")).toBe("http://localhost:3000");
+    expect(resolveSiteUrl("  HTTPS://AUTOBAHN.EXAMPLE:443///  ")).toBe("https://autobahn.example");
+    expect(() => resolveSiteUrl("https://autobahn.example?ref=1")).toThrow(/query|fragment/i);
   });
 });
