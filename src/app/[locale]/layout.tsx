@@ -17,6 +17,8 @@ const inter = Inter({
 
 export const viewport: Viewport = ROOT_VIEWPORT;
 
+export const dynamicParams = false;
+
 export function generateStaticParams(): Array<{ locale: Locale }> {
   return SUPPORTED_LOCALES.map((locale) => ({ locale }));
 }
@@ -25,11 +27,16 @@ interface LocaleRouteParams {
   readonly params: Promise<{ readonly locale: string }>;
 }
 
-export async function generateMetadata({ params }: LocaleRouteParams): Promise<Metadata> {
+async function resolveLocale(params: LocaleRouteParams["params"]): Promise<Locale> {
   const { locale } = await params;
   if (!isLocale(locale)) {
     notFound();
   }
+  return locale;
+}
+
+export async function generateMetadata({ params }: LocaleRouteParams): Promise<Metadata> {
+  const locale = await resolveLocale(params);
   return buildLocalizedMetadata(locale);
 }
 
@@ -38,10 +45,7 @@ interface LocaleLayoutProps extends LocaleRouteParams {
 }
 
 export default async function LocaleLayout({ params, children }: Readonly<LocaleLayoutProps>) {
-  const { locale } = await params;
-  if (!isLocale(locale)) {
-    notFound();
-  }
+  const locale = await resolveLocale(params);
 
   return (
     <html lang={locale} className={inter.variable}>

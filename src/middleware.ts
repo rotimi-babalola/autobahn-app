@@ -1,22 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  buildLocalizedPath,
-  extractLocaleFromPathname,
-  isLocaleBypassPath,
-  LOCALE_COOKIE_NAME,
-  negotiateLocale,
-} from "@/lib/locale-routing";
+import { buildLocalizedPath, LOCALE_COOKIE_NAME, negotiateLocale } from "@/lib/locale-routing";
 
 const ROOT_NEGOTIATION_VARY = "Accept-Language, Cookie";
 
 export function middleware(request: NextRequest): NextResponse {
-  const { pathname } = request.nextUrl;
-
-  if (
-    pathname !== "/" ||
-    isLocaleBypassPath(pathname) ||
-    extractLocaleFromPathname(pathname) !== null
-  ) {
+  if (request.nextUrl.pathname !== "/") {
     return NextResponse.next();
   }
 
@@ -25,7 +13,7 @@ export function middleware(request: NextRequest): NextResponse {
     acceptLanguage: request.headers.get("accept-language"),
   });
 
-  const redirectUrl = new URL(request.url);
+  const redirectUrl = request.nextUrl.clone();
   redirectUrl.pathname = buildLocalizedPath(targetLocale);
 
   const response = NextResponse.redirect(redirectUrl, 307);

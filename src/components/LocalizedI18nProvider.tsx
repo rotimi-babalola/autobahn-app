@@ -17,13 +17,13 @@ export function LocalizedI18nProvider({ initialLocale, children }: LocalizedI18n
 
   const handleLocaleChange = useCallback(
     (nextLocale: Locale) => {
-      const currentPathname =
-        pathname ?? (typeof window !== "undefined" ? window.location.pathname : "/");
-      const search = typeof window !== "undefined" ? window.location.search : "";
-      const hash = typeof window !== "undefined" ? window.location.hash : "";
-      const targetHref = switchLocaleInPath(`${currentPathname}${search}${hash}`, nextLocale);
+      const currentPathname = pathname ?? window.location.pathname;
+      const targetHref = switchLocaleInPath(
+        `${currentPathname}${window.location.search}${window.location.hash}`,
+        nextLocale,
+      );
 
-      router.push(targetHref);
+      router.push(targetHref, { scroll: false });
     },
     [pathname, router],
   );

@@ -29,9 +29,17 @@ function getHreflangMap(head: QueryableHead): Record<string, string> {
     const link = links[i];
     const hreflang = link?.getAttribute("hreflang");
     const href = link?.getAttribute("href");
-    if (hreflang && href) {
-      result[hreflang] = new URL(href).href;
+    if (typeof hreflang !== "string" || hreflang.length === 0) {
+      throw new Error(`Expected non-empty "hreflang" attribute on alternate link #${i + 1}`);
     }
+    if (typeof href !== "string" || href.length === 0) {
+      throw new Error(`Expected non-empty "href" attribute on alternate link "${hreflang}"`);
+    }
+    expect(
+      Object.prototype.hasOwnProperty.call(result, hreflang),
+      `Expected unique hreflang="${hreflang}" link in <head>`,
+    ).toBe(false);
+    result[hreflang] = new URL(href).href;
   }
   return result;
 }

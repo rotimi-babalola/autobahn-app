@@ -102,7 +102,7 @@ describe("LocalizedI18nProvider client router bridge (src/components/LocalizedI1
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("de");
     expect(document.cookie).toContain(`${LOCALE_COOKIE_NAME}=de`);
     expect(pushMock).toHaveBeenCalledTimes(1);
-    expect(pushMock).toHaveBeenCalledWith("/de");
+    expect(pushMock).toHaveBeenCalledWith("/de", { scroll: false });
   });
 
   it("replaces only the leading locale segment while preserving nested sub-paths, query strings, and hash fragments", () => {
@@ -129,6 +129,30 @@ describe("LocalizedI18nProvider client router bridge (src/components/LocalizedI1
     expect(pushMock).toHaveBeenCalledTimes(1);
     expect(pushMock).toHaveBeenCalledWith(
       "/en/autobahn/a3?utm_source=share&mode=corridor#timeline",
+      { scroll: false },
     );
+  });
+
+  it("falls back to window.location.pathname when usePathname returns null", () => {
+    usePathnameMock.mockReturnValue(null);
+    setBrowserUrl("http://localhost:3000/en/autobahn/a7?ref=fallback#section");
+
+    act(() => {
+      root = createRoot(container);
+      root.render(
+        <LocalizedI18nProvider initialLocale="en">
+          <RouterLocaleProbe />
+        </LocalizedI18nProvider>,
+      );
+    });
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="to-de"]')?.click();
+    });
+
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).toHaveBeenCalledWith("/de/autobahn/a7?ref=fallback#section", {
+      scroll: false,
+    });
   });
 });

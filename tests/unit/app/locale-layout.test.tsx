@@ -30,6 +30,7 @@ vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 vi.mock("@/app/globals.css", () => ({}));
 
 import LocaleLayout, {
+  dynamicParams,
   generateMetadata,
   generateStaticParams,
   viewport,
@@ -44,7 +45,8 @@ describe("localized App Router root layout (src/app/[locale]/layout.tsx)", () =>
     vi.unstubAllEnvs();
   });
 
-  it("statically generates supported locales (en, de) and exports ROOT_VIEWPORT", () => {
+  it("statically generates supported locales (en, de), disables dynamicParams, and exports ROOT_VIEWPORT", () => {
+    expect(dynamicParams).toBe(false);
     expect(generateStaticParams()).toEqual([{ locale: "en" }, { locale: "de" }]);
     expect(viewport).toEqual(ROOT_VIEWPORT);
   });
