@@ -1,3 +1,5 @@
+import { de } from "@/i18n/de";
+import { en } from "@/i18n/en";
 import { expect, test } from "./fixtures";
 import { expectMapReady, gotoHydratedApp, isMobileProject, waitForApiResponse } from "./helpers";
 
@@ -274,6 +276,116 @@ test.describe("Corridor Explorer (A3) E2E", () => {
 
       await page.keyboard.press("Escape");
       await expect(fuelDialog).toHaveCount(0);
+    });
+  });
+
+  test("preserves active Corridor Explorer selection, mode, loaded conditions, query string, and hash across EN <-> DE switching with zero redundant /api/corridor/* requests", async ({
+    page,
+    offlineApi,
+    runtimeHealth,
+  }) => {
+    const queryAndHash = "?utm_source=corridor-e2e&tag=1&tag=2#corridor-a3";
+    await gotoHydratedApp(page, `/en${queryAndHash}`);
+    await expect(page).toHaveURL(/\/en\?utm_source=corridor-e2e&tag=1&tag=2#corridor-a3$/);
+
+    await test.step("Load A3 EV corridor in Corridor Explorer", async () => {
+      const roadsResponsePromise = waitForApiResponse(page, { path: "/api/roads" });
+      await page
+        .getByRole("tablist", { name: "Planning mode" })
+        .getByRole("tab", { name: "Corridor Explorer" })
+        .click();
+      await roadsResponsePromise;
+
+      const corridorPanelEn = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+      await corridorPanelEn.getByRole("button", { name: "A3", exact: true }).click();
+      await corridorPanelEn
+        .getByRole("radiogroup", { name: "Vehicle fuel / power" })
+        .getByRole("radio", { name: "EV", exact: true })
+        .click();
+
+      const corridorResponsePromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "ev" },
+      });
+      await corridorPanelEn.getByRole("button", { name: "Inspect corridor" }).click();
+      await corridorResponsePromise;
+
+      expect(offlineApi.corridorRequests).toHaveLength(1);
+      await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Motorway EV charging stops" })).toBeVisible();
+    });
+
+    await test.step("Switch EN -> DE and verify corridor state, translated conditions, query/hash preservation, and zero extra /api/corridor/* fetches", async () => {
+      await page
+        .getByRole("group", { name: "Language" })
+        .getByRole("button", { name: "Switch language to German" })
+        .click();
+
+      await expect(page).toHaveURL(/\/de\?utm_source=corridor-e2e&tag=1&tag=2#corridor-a3$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(de.seo.title);
+
+      await expect(
+        page
+          .getByRole("tablist", { name: "Planungsmodus" })
+          .getByRole("tab", { name: "Korridor-Explorer" }),
+      ).toHaveAttribute("aria-selected", "true");
+
+      const corridorPanelDe = page.getByRole("tabpanel", { name: "Korridor-Explorer" });
+      await expect(corridorPanelDe.getByLabel("Autobahn", { exact: true })).toHaveValue("A3");
+      await expect(
+        corridorPanelDe
+          .getByRole("radiogroup", { name: "Antrieb / Kraftstoff" })
+          .getByRole("radio", { name: "Elektro (EV)", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      const summaryDe = page.getByRole("region", { name: "Risikobewertung der Fahrt" });
+      await expect(summaryDe.getByRole("heading", { name: "Korridorübersicht" })).toBeVisible();
+      await expect(summaryDe.getByText("Vorsicht")).toBeVisible();
+      await expect(summaryDe.locator('[data-autobahn-pill="A3"]')).toHaveText(/A3/);
+
+      const timelineDe = page.getByRole("region", {
+        name: "Meldungen & Bedingungen auf der Route",
+      });
+      await expect(timelineDe.getByRole("tab", { name: /Sperrungen\s+1/ })).toBeVisible();
+
+      const evSectionDe = page.getByRole("region", { name: "Schnellladestopps an der Autobahn" });
+      await expect(evSectionDe).toBeVisible();
+      await expect(
+        evSectionDe.getByRole("heading", { name: "Fastned A3 Limburg-Süd" }),
+      ).toBeVisible();
+
+      expect(offlineApi.corridorRequests).toHaveLength(1);
+    });
+
+    await test.step("Switch DE -> EN and verify corridor state and query/hash remain intact with zero extra /api/corridor/* fetches", async () => {
+      await page
+        .getByRole("group", { name: "Sprache" })
+        .getByRole("button", { name: "Sprache auf Englisch umstellen" })
+        .click();
+
+      await expect(page).toHaveURL(/\/en\?utm_source=corridor-e2e&tag=1&tag=2#corridor-a3$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page).toHaveTitle(en.seo.title);
+
+      await expect(
+        page
+          .getByRole("tablist", { name: "Planning mode" })
+          .getByRole("tab", { name: "Corridor Explorer" }),
+      ).toHaveAttribute("aria-selected", "true");
+
+      const corridorPanelEn = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+      await expect(corridorPanelEn.getByLabel("Autobahn", { exact: true })).toHaveValue("A3");
+      await expect(
+        corridorPanelEn
+          .getByRole("radiogroup", { name: "Vehicle fuel / power" })
+          .getByRole("radio", { name: "EV", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Motorway EV charging stops" })).toBeVisible();
+      expect(offlineApi.corridorRequests).toHaveLength(1);
+      runtimeHealth.assertClean();
     });
   });
 });

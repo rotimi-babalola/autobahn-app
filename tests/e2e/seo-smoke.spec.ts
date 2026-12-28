@@ -395,7 +395,15 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       expect(body).toContain(`Sitemap: ${expectedSiteUrl}/sitemap.xml`);
     });
 
-    await test.step("Verify /sitemap.xml returns valid XML without redirect", async () => {
+    await test.step("Verify /sitemap.xml returns valid localized XML with reciprocal hreflang alternates without redirect", async () => {
+      const expectedDeUrl = `${expectedSiteUrl}/de`;
+      const expectedEnUrl = `${expectedSiteUrl}/en`;
+      const expectedAlternates = {
+        de: expectedDeUrl,
+        en: expectedEnUrl,
+        "x-default": expectedEnUrl,
+      };
+
       const response = await request.get("/sitemap.xml", {
         maxRedirects: 0,
         headers: germanHeaders,
@@ -405,11 +413,67 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
 
       const xml = await response.text();
       expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
-      expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
-      expect(xml).toContain("<url>");
-      expect(xml).toContain(`<loc>${expectedSiteUrl}</loc>`);
-      expect(xml).toContain("</urlset>");
       expect(xml).not.toMatch(/(?<!:)\/\//);
+
+      const domWindow = new Window({
+        settings: {
+          disableJavaScriptEvaluation: true,
+          disableJavaScriptFileLoading: true,
+          disableCSSFileLoading: true,
+          disableIframePageLoading: true,
+        },
+      });
+
+      try {
+        const xmlDoc = new domWindow.DOMParser().parseFromString(xml, "application/xml");
+        expect(xmlDoc.querySelector("parsererror")).toBeNull();
+
+        const urlset = xmlDoc.documentElement;
+        expect(urlset.tagName.toLowerCase()).toBe("urlset");
+        expect(urlset.getAttribute("xmlns")).toBe("http://www.sitemaps.org/schemas/sitemap/0.9");
+        expect(urlset.getAttribute("xmlns:xhtml")).toBe("http://www.w3.org/1999/xhtml");
+
+        const urlElements = Array.from(urlset.children).filter(
+          (child) => child.tagName.toLowerCase() === "url",
+        );
+        expect(urlElements).toHaveLength(2);
+
+        const parsedEntries = urlElements.map((urlEl) => {
+          const children = Array.from(urlEl.children);
+          const locElements = children.filter((child) => child.tagName.toLowerCase() === "loc");
+          expect(locElements).toHaveLength(1);
+          const loc = locElements[0]?.textContent?.trim() ?? "";
+          expect(loc).toMatch(/^https?:\/\//);
+          expect(loc).not.toMatch(/\/$/);
+
+          const xhtmlLinks = children.filter(
+            (child) => child.tagName.toLowerCase() === "xhtml:link",
+          );
+          const alternates: Record<string, string> = {};
+          for (const link of xhtmlLinks) {
+            expect(link.getAttribute("rel")).toBe("alternate");
+            const hreflang = link.getAttribute("hreflang") ?? "";
+            const href = link.getAttribute("href") ?? "";
+            expect(hreflang.length).toBeGreaterThan(0);
+            expect(href).toMatch(/^https?:\/\//);
+            expect(href).not.toMatch(/\/$/);
+            expect(
+              Object.prototype.hasOwnProperty.call(alternates, hreflang),
+              `Expected unique xhtml:link hreflang="${hreflang}" inside <url> for ${loc}`,
+            ).toBe(false);
+            alternates[hreflang] = href;
+          }
+
+          return { loc, alternates };
+        });
+
+        expect(parsedEntries).toEqual([
+          { loc: expectedDeUrl, alternates: expectedAlternates },
+          { loc: expectedEnUrl, alternates: expectedAlternates },
+        ]);
+      } finally {
+        await domWindow.close();
+      }
     });
 
     await test.step("Verify /manifest.webmanifest returns 200 preserving start_url: '/'", async () => {

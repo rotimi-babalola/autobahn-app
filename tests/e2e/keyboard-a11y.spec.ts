@@ -646,4 +646,103 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
       }
     });
   });
+
+  test("preserves active mobile 390px List/Map sheet view and >=44x44px unintercepted header touch targets across EN <-> DE switching", async ({
+    page,
+    runtimeHealth,
+  }, testInfo) => {
+    test.skip(
+      !isMobileProject(testInfo),
+      "Mobile 390px bottom-sheet List/Map preservation only applies to mobile-chromium",
+    );
+
+    await gotoHydratedApp(page, "/en");
+
+    const viewport = getRequiredViewport(page);
+    expect(viewport).toEqual({ width: 390, height: 844 });
+
+    const header = page.locator("header");
+    const controlsPanelEn = page.getByRole("complementary", { name: "Trip planning and results" });
+    const controlsPanelDe = page.getByRole("complementary", {
+      name: "Routenplanung und Ergebnisse",
+    });
+    const mapRegionEn = page.getByRole("region", { name: "Interactive Autobahn map" });
+    const mapRegionDe = page.getByRole("region", { name: "Interaktive Autobahnkarte" });
+
+    await test.step("Switch EN -> DE while in List view and verify expanded sheet + German header touch targets", async () => {
+      await expect(controlsPanelEn).toHaveAttribute("data-mobile-view", "list");
+      await expect(mapRegionEn).toHaveAttribute("inert", "");
+
+      const enButton = header.getByRole("button", { name: "Switch language to English" });
+      const deButton = header.getByRole("button", { name: "Switch language to German" });
+      await expectTouchTargetAtLeast44(enButton, "Mobile EN header button (List view)");
+      await expectTouchTargetAtLeast44(deButton, "Mobile DE header button (List view)");
+      await expectNoPointerInterception(deButton, "Mobile DE header button (List view)");
+
+      await deButton.click();
+
+      await expect(page).toHaveURL(/\/de$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(controlsPanelDe).toHaveAttribute("data-mobile-view", "list");
+      await expect(
+        controlsPanelDe.getByRole("button", { name: "Planungsbereich einklappen" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      await expect(mapRegionDe).toHaveAttribute("inert", "");
+
+      const headerBoxDe = await expectWithinViewport(header, viewport, "Mobile header (DE List)");
+      const sheetBoxDe = await expectWithinViewport(
+        controlsPanelDe,
+        viewport,
+        "Mobile expanded sheet (DE List)",
+      );
+      expect(headerBoxDe.y + headerBoxDe.height).toBeLessThanOrEqual(sheetBoxDe.y);
+
+      const deToEnButton = header.getByRole("button", { name: "Sprache auf Englisch umstellen" });
+      const deToDeButton = header.getByRole("button", { name: "Sprache auf Deutsch umstellen" });
+      await expectTouchTargetAtLeast44(deToEnButton, "Mobile DE->EN header button (List view)");
+      await expectTouchTargetAtLeast44(deToDeButton, "Mobile DE->DE header button (List view)");
+      await expectNoPointerInterception(deToEnButton, "Mobile DE->EN header button (List view)");
+    });
+
+    await test.step("Switch to Map view, then switch DE -> EN -> DE and verify collapsed sheet + header touch targets", async () => {
+      await page
+        .getByRole("group", { name: "Ansicht wechseln" })
+        .getByRole("button", { name: "Karte", exact: true })
+        .click();
+
+      await expect(controlsPanelDe).toHaveAttribute("data-mobile-view", "map");
+      await expect(
+        controlsPanelDe.getByRole("button", { name: "Planungsbereich ausklappen" }),
+      ).toHaveAttribute("aria-expanded", "false");
+      await expect(mapRegionDe).not.toHaveAttribute("inert", "");
+
+      const deToEnButton = header.getByRole("button", { name: "Sprache auf Englisch umstellen" });
+      await expectTouchTargetAtLeast44(deToEnButton, "Mobile DE->EN header button (Map view)");
+      await expectNoPointerInterception(deToEnButton, "Mobile DE->EN header button (Map view)");
+
+      await deToEnButton.click();
+
+      await expect(page).toHaveURL(/\/en$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(controlsPanelEn).toHaveAttribute("data-mobile-view", "map");
+      await expect(
+        controlsPanelEn.getByRole("button", { name: "Expand planning panel" }),
+      ).toHaveAttribute("aria-expanded", "false");
+      await expect(mapRegionEn).not.toHaveAttribute("inert", "");
+
+      const enButton = header.getByRole("button", { name: "Switch language to English" });
+      const deButton = header.getByRole("button", { name: "Switch language to German" });
+      await expectTouchTargetAtLeast44(enButton, "Mobile EN header button (Map view)");
+      await expectTouchTargetAtLeast44(deButton, "Mobile DE header button (Map view)");
+      await expectNoPointerInterception(deButton, "Mobile DE header button (Map view)");
+
+      await deButton.click();
+
+      await expect(page).toHaveURL(/\/de$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(controlsPanelDe).toHaveAttribute("data-mobile-view", "map");
+      await expect(mapRegionDe).not.toHaveAttribute("inert", "");
+      runtimeHealth.assertClean();
+    });
+  });
 });
