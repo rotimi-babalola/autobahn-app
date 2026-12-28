@@ -1,7 +1,14 @@
+import { APP_NAME } from "@/lib/brand";
 import type { EnDictionary } from "./en";
 import type { AllParityChecksTrue, AssertPlaceholderParity, DictionaryShape } from "./types";
 
 export const de = {
+  seo: {
+    title: `${APP_NAME} — Autobahn Live: Baustellen, Sperrungen & Tanken/EV`,
+    titleTemplate: `%s | ${APP_NAME}`,
+    description:
+      "Aktuelle Autobahn-Sperrungen, Baustellen, DWD-Wetter- & NINA-Warnungen, Reisewelle-Prognose sowie günstig tanken und EV-Laden entlang deiner Route.",
+  },
   app: {
     tagline:
       "Aktuelle Sperrungen, Baustellen, Wetterwarnungen sowie günstige Tank- und Ladestopps entlang deutscher Autobahnen.",

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/brand";
 import type {
   AlertSeverity,
   AlertSource,
@@ -14,6 +15,12 @@ import type {
 } from "@/lib/domain";
 
 export const en = {
+  seo: {
+    title: `${APP_NAME} — Live Autobahn Traffic, Roadworks, Weather & Fuel/EV`,
+    titleTemplate: `%s | ${APP_NAME}`,
+    description:
+      "Live German Autobahn closures, roadworks, ETA-aligned DWD weather & NINA alerts, Reisewelle holiday congestion, and off-exit fuel or EV charging stops.",
+  },
   app: {
     tagline:
       "Live closures, roadworks, weather alerts, and off-exit fuel or EV stops along German motorways.",
