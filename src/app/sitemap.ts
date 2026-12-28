@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
 import { getServerEnv } from "@/lib/env";
 
-interface SitemapRouteEntry {
-  path: string;
+export interface SitemapRouteEntry {
+  path: `/${string}`;
   changeFrequency: NonNullable<MetadataRoute.Sitemap[number]["changeFrequency"]>;
   priority: number;
 }
@@ -16,17 +16,24 @@ const SITEMAP_ROUTES: readonly SitemapRouteEntry[] = [
   },
 ];
 
-function buildSitemapUrl(siteUrl: string, routePath: string): string {
-  const normalizedPath = routePath.replace(/^\/+/, "");
-  return normalizedPath.length === 0 ? siteUrl : `${siteUrl}/${normalizedPath}`;
+function buildSitemapUrl(siteUrl: string, routePath: `/${string}`): string {
+  const normalizedBase = siteUrl.replace(/\/+$/, "");
+  const normalizedPath = routePath.replace(/^\/+|\/+$/g, "");
+  return normalizedPath.length === 0 ? normalizedBase : `${normalizedBase}/${normalizedPath}`;
+}
+
+export function buildSitemapEntries(
+  siteUrl: string,
+  routes: readonly SitemapRouteEntry[],
+): MetadataRoute.Sitemap {
+  return routes.map((entry) => ({
+    url: buildSitemapUrl(siteUrl, entry.path),
+    changeFrequency: entry.changeFrequency,
+    priority: entry.priority,
+  }));
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const { SITE_URL } = getServerEnv();
-
-  return SITEMAP_ROUTES.map((entry) => ({
-    url: buildSitemapUrl(SITE_URL, entry.path),
-    changeFrequency: entry.changeFrequency,
-    priority: entry.priority,
-  }));
+  return buildSitemapEntries(SITE_URL, SITEMAP_ROUTES);
 }

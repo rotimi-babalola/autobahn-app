@@ -73,15 +73,21 @@ describe("server-only environment configuration", () => {
     expect(getServerEnv().SITE_URL).toBe("http://localhost:3000");
   });
 
-  it("trims whitespace and strips trailing slashes from a custom SITE_URL", () => {
+  it("trims whitespace, canonicalizes, and strips trailing slashes from a custom SITE_URL", () => {
     vi.stubEnv("SITE_URL", "  https://autobahn.example///  ");
     expect(getServerEnv().SITE_URL).toBe("https://autobahn.example");
 
     vi.stubEnv("SITE_URL", "  http://localhost:3000/  ");
     expect(getServerEnv().SITE_URL).toBe("http://localhost:3000");
+
+    vi.stubEnv("SITE_URL", "HTTPS://AUTOBAHN.EXAMPLE:443/");
+    expect(getServerEnv().SITE_URL).toBe("https://autobahn.example");
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/a<b/");
+    expect(getServerEnv().SITE_URL).toBe("https://autobahn.example/a%3Cb");
   });
 
-  it("rejects malformed, non-HTTP(S), or query/fragment SITE_URL values", () => {
+  it("rejects malformed, non-HTTP(S), unsafe, credentialed, or query/fragment SITE_URL values", () => {
     vi.stubEnv("SITE_URL", "not-a-valid-url");
     expect(() => getServerEnv()).toThrow(/SITE_URL/i);
 
@@ -90,6 +96,33 @@ describe("server-only environment configuration", () => {
 
     vi.stubEnv("SITE_URL", "javascript:alert(1)");
     expect(() => getServerEnv()).toThrow(/SITE_URL/i);
+
+    vi.stubEnv("SITE_URL", "https:autobahn.example");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "http:localhost:3000");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "https:///autobahn.example");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "https:\\\\autobahn.example");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/\r\nDisallow:/");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/\tpath");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/path with spaces");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://user:pass@autobahn.example");
+    expect(() => getServerEnv()).toThrow(/credentials/i);
+
+    vi.stubEnv("SITE_URL", "https://:pass@autobahn.example");
+    expect(() => getServerEnv()).toThrow(/credentials/i);
 
     vi.stubEnv("SITE_URL", "https://autobahn.example?utm_source=test");
     expect(() => getServerEnv()).toThrow(/query|fragment/i);
