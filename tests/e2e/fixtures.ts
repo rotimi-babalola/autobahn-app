@@ -94,7 +94,18 @@ export async function installOfflineE2EHarness(
   const allowedLocalOrigins = new Set(DEFAULT_ALLOWED_LOCAL_ORIGINS);
   if (baseURL) {
     try {
-      allowedLocalOrigins.add(new URL(baseURL).origin);
+      const parsedBase = new URL(baseURL);
+      allowedLocalOrigins.add(parsedBase.origin);
+      // Next.js middleware NextURL normalizes 127.0.0.1 <-> localhost on redirect responses.
+      if (parsedBase.hostname === "127.0.0.1") {
+        const localhostOrigin = new URL(parsedBase.href);
+        localhostOrigin.hostname = "localhost";
+        allowedLocalOrigins.add(localhostOrigin.origin);
+      } else if (parsedBase.hostname === "localhost") {
+        const loopbackOrigin = new URL(parsedBase.href);
+        loopbackOrigin.hostname = "127.0.0.1";
+        allowedLocalOrigins.add(loopbackOrigin.origin);
+      }
     } catch {
       // Ignore invalid baseURL values; defaults remain active.
     }

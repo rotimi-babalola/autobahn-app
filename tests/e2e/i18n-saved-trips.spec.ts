@@ -273,6 +273,105 @@ test.describe("Bilingual EN <-> DE URL-backed switching & reload persistence", (
       runtimeHealth.assertClean();
     });
   });
+
+  test("honors direct /de URL over conflicting localStorage 'en' with zero hydration warnings, and redirects / via NEXT_LOCALE cookie over Accept-Language", async ({
+    page,
+    runtimeHealth,
+  }) => {
+    await page.setExtraHTTPHeaders({
+      "Accept-Language": "en-US,en;q=0.9",
+    });
+
+    await test.step("Direct /de navigation overrides stale localStorage='en' with zero hydration flash", async () => {
+      await gotoHydratedApp(page, "/en");
+      await page.evaluate((key) => {
+        window.localStorage.setItem(key, "en");
+      }, LOCALE_STORAGE_KEY);
+      await page.context().clearCookies();
+
+      await gotoHydratedApp(page, "/de");
+
+      await expect(page).toHaveURL(/\/de$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(de.seo.title);
+      await expect(
+        page
+          .getByRole("group", { name: "Sprache" })
+          .getByRole("button", { name: "Sprache auf Deutsch umstellen" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("tab", { name: "Routenplaner" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Korridor-Explorer" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Route planen" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Bereit zur Planung" })).toBeVisible();
+      await expect(page.getByText("Trip Planner", { exact: true })).toHaveCount(0);
+      runtimeHealth.assertClean();
+    });
+
+    await test.step("Visiting / after switching to DE honors persisted NEXT_LOCALE cookie even when Accept-Language prefers English", async () => {
+      await gotoHydratedApp(page, "/en");
+      await page
+        .getByRole("group", { name: "Language" })
+        .getByRole("button", { name: "Switch language to German" })
+        .click();
+
+      await expect(page).toHaveURL(/\/de$/);
+      const localeCookie = (await page.context().cookies()).find(
+        (cookie) => cookie.name === LOCALE_COOKIE_NAME,
+      );
+      expect(localeCookie?.value).toBe("de");
+
+      await gotoHydratedApp(page, "/");
+
+      await expect(page).toHaveURL(/\/de$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(de.seo.title);
+      await expect(page.getByRole("tab", { name: "Routenplaner" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Route planen" })).toBeVisible();
+      runtimeHealth.assertClean();
+    });
+  });
+
+  test("switches EN <-> DE cleanly in-session when localStorage throws errors", async ({
+    page,
+    runtimeHealth,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get() {
+          throw new DOMException("Storage access denied", "SecurityError");
+        },
+      });
+    });
+
+    await gotoHydratedApp(page, "/en");
+    await expect(page).toHaveURL(/\/en$/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("tab", { name: "Trip Planner" })).toBeVisible();
+
+    await page
+      .getByRole("group", { name: "Language" })
+      .getByRole("button", { name: "Switch language to German" })
+      .click();
+
+    await expect(page).toHaveURL(/\/de$/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "de");
+    await expect(page).toHaveTitle(de.seo.title);
+    await expect(page.getByRole("tab", { name: "Routenplaner" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Route planen" })).toBeVisible();
+
+    await page
+      .getByRole("group", { name: "Sprache" })
+      .getByRole("button", { name: "Sprache auf Englisch umstellen" })
+      .click();
+
+    await expect(page).toHaveURL(/\/en$/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page).toHaveTitle(en.seo.title);
+    await expect(page.getByRole("tab", { name: "Trip Planner" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Plan trip" })).toBeVisible();
+    runtimeHealth.assertClean();
+  });
 });
 
 test.describe("Saved Trips localStorage lifecycle", () => {
@@ -452,6 +551,154 @@ test.describe("Saved Trips localStorage lifecycle", () => {
         SAVED_TRIPS_STORAGE_KEY,
       );
       expect(JSON.parse(rawAfterReload ?? "[]")).toEqual([]);
+    });
+  });
+
+  test("keeps saved A->B trips and Autobahn corridors accessible, reloadable, and removable seamlessly across /de and /en", async ({
+    page,
+    offlineApi,
+    runtimeHealth,
+  }) => {
+    await gotoHydratedApp(page, "/en");
+
+    await test.step("Save an A->B Diesel trip and an A3 EV corridor on /en", async () => {
+      const savedSectionEn = page.getByRole("region", { name: "Saved trips" });
+      await planStandardTrip(page, {
+        vehicleLabel: "Diesel",
+        departureLocal: "2026-11-15T10:30",
+      });
+      await savedSectionEn.getByRole("button", { name: "Save trip" }).click();
+      await expect(
+        savedSectionEn.getByRole("button", {
+          name: "Reload saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
+        }),
+      ).toBeVisible();
+
+      const roadsPromise = waitForApiResponse(page, { path: "/api/roads" });
+      await page.getByRole("tab", { name: "Corridor Explorer" }).click();
+      await roadsPromise;
+
+      const corridorPanelEn = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+      await corridorPanelEn.getByRole("button", { name: "A3", exact: true }).click();
+      await corridorPanelEn
+        .getByRole("radiogroup", { name: "Vehicle fuel / power" })
+        .getByRole("radio", { name: "EV", exact: true })
+        .click();
+
+      const corridorPromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "ev" },
+      });
+      await corridorPanelEn.getByRole("button", { name: "Inspect corridor" }).click();
+      await corridorPromise;
+
+      await savedSectionEn.getByRole("button", { name: "Save corridor" }).click();
+      await expect(
+        savedSectionEn.getByRole("button", { name: "Reload saved corridor: A3 (EV)" }),
+      ).toBeVisible();
+    });
+
+    await test.step("Access, reload, and remove saved entries on /de", async () => {
+      await page
+        .getByRole("group", { name: "Language" })
+        .getByRole("button", { name: "Switch language to German" })
+        .click();
+      await expect(page).toHaveURL(/\/de$/);
+      await reloadHydratedApp(page);
+      await expect(page).toHaveURL(/\/de$/);
+
+      const savedSectionDe = page.getByRole("region", { name: "Gespeicherte Routen" });
+      const reloadTripDe = savedSectionDe.getByRole("button", {
+        name: "Gespeicherte Route laden: Frankfurt am Main, Hessen nach Würzburg, Bayern (Diesel)",
+      });
+      const reloadCorridorDe = savedSectionDe.getByRole("button", {
+        name: "Gespeicherten Korridor laden: A3 (Elektro (EV))",
+      });
+      await expect(reloadTripDe).toBeVisible();
+      await expect(reloadCorridorDe).toBeVisible();
+
+      const deTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
+      await reloadTripDe.click();
+      await deTripPromise;
+
+      await expect(page).toHaveURL(/\/de$/);
+      expect(offlineApi.tripRequests).toHaveLength(2);
+      const tripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
+      await expect(tripPanelDe.getByRole("combobox", { name: "Start" })).toHaveValue(
+        "Frankfurt am Main, Hessen",
+      );
+      await expect(tripPanelDe.getByRole("combobox", { name: "Ziel" })).toHaveValue(
+        "Würzburg, Bayern",
+      );
+      await expect(
+        page
+          .getByRole("region", { name: "Risikobewertung der Fahrt" })
+          .getByText("Verzögerungen erwarten"),
+      ).toBeVisible();
+
+      const deCorridorPromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "ev" },
+      });
+      await reloadCorridorDe.click();
+      await deCorridorPromise;
+
+      await expect(page).toHaveURL(/\/de$/);
+      expect(offlineApi.corridorRequests).toHaveLength(2);
+      await expect(page.getByRole("heading", { name: "Korridorübersicht" })).toBeVisible();
+      await expect(
+        page.getByRole("region", { name: "Schnellladestopps an der Autobahn" }),
+      ).toBeVisible();
+
+      await savedSectionDe
+        .getByRole("button", { name: "Gespeicherten Korridor entfernen: A3 (Elektro (EV))" })
+        .click();
+      await expect(reloadCorridorDe).toHaveCount(0);
+      await expect(reloadTripDe).toBeVisible();
+    });
+
+    await test.step("Verify deletion persists and remaining saved entry reloads & removes cleanly back on /en", async () => {
+      await page
+        .getByRole("group", { name: "Sprache" })
+        .getByRole("button", { name: "Sprache auf Englisch umstellen" })
+        .click();
+      await expect(page).toHaveURL(/\/en$/);
+      await reloadHydratedApp(page);
+      await expect(page).toHaveURL(/\/en$/);
+
+      const savedSectionEn = page.getByRole("region", { name: "Saved trips" });
+      await expect(
+        savedSectionEn.getByRole("button", { name: "Reload saved corridor: A3 (EV)" }),
+      ).toHaveCount(0);
+
+      const reloadTripEn = savedSectionEn.getByRole("button", {
+        name: "Reload saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
+      });
+      await expect(reloadTripEn).toBeVisible();
+
+      const enTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
+      await reloadTripEn.click();
+      await enTripPromise;
+
+      expect(offlineApi.tripRequests).toHaveLength(3);
+      await expect(
+        page.getByRole("region", { name: "Trip risk summary" }).getByText("Expect Delays"),
+      ).toBeVisible();
+
+      await savedSectionEn
+        .getByRole("button", {
+          name: "Remove saved trip: Frankfurt am Main, Hessen to Würzburg, Bayern (Diesel)",
+        })
+        .click();
+      await expect(savedSectionEn.getByText("No saved trips or corridors yet.")).toBeVisible();
+
+      await reloadHydratedApp(page);
+      await expect(
+        page
+          .getByRole("region", { name: "Saved trips" })
+          .getByText("No saved trips or corridors yet."),
+      ).toBeVisible();
+      runtimeHealth.assertClean();
     });
   });
 });
