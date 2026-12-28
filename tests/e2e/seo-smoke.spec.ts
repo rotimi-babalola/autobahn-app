@@ -32,7 +32,7 @@ function assertSocialImageContract(params: {
   expect(parsedUrl.pathname, `${params.label} pathname`).toBe("/opengraph-image");
   expect(params.width, `${params.label} width`).toBe(String(EXPECTED_OG_IMAGE_DIMENSIONS.width));
   expect(params.height, `${params.label} height`).toBe(String(EXPECTED_OG_IMAGE_DIMENSIONS.height));
-  expect(params.alt, `${params.label} alt`).toContain("Autobahn Co-Pilot");
+  expect(params.alt, `${params.label} alt`).toContain("Bahnblick");
   return parsedUrl;
 }
 
@@ -68,12 +68,12 @@ test.describe("Technical SEO & Open Graph smoke verification", () => {
       const description = getUniqueHeadAttribute(head, 'meta[name="description"]', "content");
       const canonical = getUniqueHeadAttribute(head, 'link[rel="canonical"]', "href");
 
-      expect(title).toContain("Autobahn Co-Pilot");
+      expect(title).toContain("Bahnblick");
       expect(new URL(canonical).href).toBe(expectedRootHref);
 
       expect(getUniqueHeadAttribute(head, 'meta[property="og:type"]', "content")).toBe("website");
       expect(getUniqueHeadAttribute(head, 'meta[property="og:site_name"]', "content")).toBe(
-        "Autobahn Co-Pilot",
+        "Bahnblick",
       );
       expect(getUniqueHeadAttribute(head, 'meta[property="og:title"]', "content")).toBe(title);
       expect(getUniqueHeadAttribute(head, 'meta[property="og:description"]', "content")).toBe(

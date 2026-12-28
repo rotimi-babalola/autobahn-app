@@ -10,9 +10,9 @@ export const ROOT_VIEWPORT: Viewport = {
   themeColor: "#000000",
 };
 
-const SITE_NAME = "Autobahn Co-Pilot";
-const ROOT_TITLE_DEFAULT = "Autobahn Co-Pilot — Live Traffic, Roadworks, Weather & Fuel/EV";
-const ROOT_TITLE_TEMPLATE = "%s | Autobahn Co-Pilot";
+const SITE_NAME = "Bahnblick";
+const ROOT_TITLE_DEFAULT = "Bahnblick — Live Autobahn Traffic, Roadworks, Weather & Fuel/EV";
+const ROOT_TITLE_TEMPLATE = "%s | Bahnblick";
 const ROOT_DESCRIPTION =
   "Live German Autobahn closures, roadworks, ETA-aligned DWD weather & NINA alerts, Reisewelle holiday congestion, and off-exit fuel or EV charging stops.";
 

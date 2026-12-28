@@ -51,13 +51,13 @@ describe("root SEO metadata builder (src/lib/seo-metadata.ts)", () => {
 
     expect(meta.title).toEqual({
       default: expect.any(String),
-      template: "%s | Autobahn Co-Pilot",
+      template: "%s | Bahnblick",
     });
 
     const titleObj = meta.title as { default: string; template: string };
     expect(titleObj.default.length).toBeGreaterThanOrEqual(55);
     expect(titleObj.default.length).toBeLessThanOrEqual(65);
-    expect(titleObj.default).toContain("Autobahn Co-Pilot");
+    expect(titleObj.default).toContain("Bahnblick");
     expect(titleObj.default).toMatch(/traffic/i);
     expect(titleObj.default).toMatch(/roadworks/i);
     expect(titleObj.default).toMatch(/weather/i);
@@ -87,7 +87,7 @@ describe("root SEO metadata builder (src/lib/seo-metadata.ts)", () => {
 
     expect(meta.openGraph).toEqual({
       type: "website",
-      siteName: "Autobahn Co-Pilot",
+      siteName: "Bahnblick",
       title: titleObj.default,
       description: meta.description,
       url: "/",
