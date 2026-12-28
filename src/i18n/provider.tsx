@@ -39,10 +39,10 @@ export interface I18nProviderProps {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-type BeforeLocaleChangeListener = (nextLocale: Locale) => void;
-type SubscribeBeforeLocaleChange = (listener: BeforeLocaleChangeListener) => () => void;
-
-const BeforeLocaleChangeContext = createContext<SubscribeBeforeLocaleChange | null>(null);
+interface LocalLocaleOverride {
+  readonly forInitialLocale: Locale | undefined;
+  readonly locale: Locale;
+}
 
 type StoreListener = () => void;
 const storeListeners = new Set<StoreListener>();
@@ -114,50 +114,37 @@ function buildLocaleCookie(locale: Locale, isSecure: boolean): string {
   return isSecure ? `${base}; Secure` : base;
 }
 
-function writeLocaleCookie(locale: Locale): boolean {
+function writeLocaleCookie(locale: Locale): void {
   if (typeof document === "undefined") {
-    return false;
+    return;
   }
 
   try {
     const isSecure = typeof window !== "undefined" && window.location?.protocol === "https:";
     document.cookie = buildLocaleCookie(locale, isSecure);
-    return true;
   } catch {
-    return false;
+    // Ignore cookie write errors (e.g. restricted storage/cookie environments).
   }
 }
 
 export function I18nProvider({ children, initialLocale, onLocaleChange }: I18nProviderProps) {
   const isAuthoritative = initialLocale !== undefined;
   const safeInitialLocale = isLocale(initialLocale) ? initialLocale : DEFAULT_LOCALE;
-  const [fallbackLocale, setFallbackLocale] = useState<Locale | null>(null);
-  const [authoritativeOverride, setAuthoritativeOverride] = useState<Locale | null>(null);
-  const [prevInitialLocale, setPrevInitialLocale] = useState<Locale | undefined>(initialLocale);
+  const [localOverride, setLocalOverride] = useState<LocalLocaleOverride | null>(null);
   const onLocaleChangeRef = useRef(onLocaleChange);
-  const beforeLocaleChangeListenersRef = useRef<Set<BeforeLocaleChangeListener> | null>(null);
 
   useEffect(() => {
     onLocaleChangeRef.current = onLocaleChange;
   }, [onLocaleChange]);
 
-  const subscribeBeforeLocaleChange = useCallback<SubscribeBeforeLocaleChange>((listener) => {
-    if (beforeLocaleChangeListenersRef.current === null) {
-      beforeLocaleChangeListenersRef.current = new Set();
-    }
-    const listeners = beforeLocaleChangeListenersRef.current;
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, []);
-
-  if (prevInitialLocale !== initialLocale) {
-    setPrevInitialLocale(initialLocale);
-    if (authoritativeOverride !== null) {
-      setAuthoritativeOverride(null);
-    }
+  if (localOverride !== null && localOverride.forInitialLocale !== initialLocale) {
+    setLocalOverride(null);
   }
+
+  const activeOverride =
+    localOverride !== null && localOverride.forInitialLocale === initialLocale
+      ? localOverride.locale
+      : null;
 
   const storedLocale = useSyncExternalStore(
     isAuthoritative ? noopSubscribe : subscribeLocaleStore,
@@ -166,8 +153,8 @@ export function I18nProvider({ children, initialLocale, onLocaleChange }: I18nPr
   );
 
   const locale = isAuthoritative
-    ? (authoritativeOverride ?? safeInitialLocale)
-    : (fallbackLocale ?? storedLocale ?? DEFAULT_LOCALE);
+    ? (activeOverride ?? safeInitialLocale)
+    : (activeOverride ?? storedLocale ?? DEFAULT_LOCALE);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -179,12 +166,6 @@ export function I18nProvider({ children, initialLocale, onLocaleChange }: I18nPr
         return;
       }
 
-      if (beforeLocaleChangeListenersRef.current !== null) {
-        for (const listener of beforeLocaleChangeListenersRef.current) {
-          listener(nextLocale);
-        }
-      }
-
       writeLocaleCookie(nextLocale);
 
       const navigateLocale = onLocaleChangeRef.current;
@@ -192,22 +173,22 @@ export function I18nProvider({ children, initialLocale, onLocaleChange }: I18nPr
       if (isAuthoritative) {
         writeStoredLocale(nextLocale);
         if (!navigateLocale) {
-          setAuthoritativeOverride(nextLocale);
+          setLocalOverride({ forInitialLocale: initialLocale, locale: nextLocale });
         }
         navigateLocale?.(nextLocale);
         return;
       }
 
       if (writeStoredLocale(nextLocale)) {
-        setFallbackLocale(null);
+        setLocalOverride(null);
         notifyStoreListeners();
       } else {
-        setFallbackLocale(nextLocale);
+        setLocalOverride({ forInitialLocale: initialLocale, locale: nextLocale });
       }
 
       navigateLocale?.(nextLocale);
     },
-    [isAuthoritative, locale],
+    [initialLocale, isAuthoritative, locale],
   );
 
   const toggleLocale = useCallback(() => {
@@ -226,11 +207,7 @@ export function I18nProvider({ children, initialLocale, onLocaleChange }: I18nPr
     [locale, setLocale, toggleLocale],
   );
 
-  return (
-    <BeforeLocaleChangeContext.Provider value={subscribeBeforeLocaleChange}>
-      <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
-    </BeforeLocaleChangeContext.Provider>
-  );
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 export function useI18n(): I18nContextValue {
@@ -239,22 +216,4 @@ export function useI18n(): I18nContextValue {
     throw new Error("useI18n must be used within an I18nProvider.");
   }
   return context;
-}
-
-export function useBeforeLocaleChange(listener: BeforeLocaleChangeListener): void {
-  const subscribe = useContext(BeforeLocaleChangeContext);
-  const listenerRef = useRef(listener);
-
-  useEffect(() => {
-    listenerRef.current = listener;
-  }, [listener]);
-
-  useEffect(() => {
-    if (!subscribe) {
-      return;
-    }
-    return subscribe((nextLocale) => {
-      listenerRef.current(nextLocale);
-    });
-  }, [subscribe]);
 }

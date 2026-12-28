@@ -482,6 +482,29 @@ describe("I18nProvider & useI18n() persistence and SSR hydration (#26)", () => {
     expect(container.querySelector('[data-testid="locale"]')?.textContent).toBe("de");
   });
 
+  it("clears an uncontrolled fallback override when initialLocale later becomes authoritative", () => {
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    });
+
+    mountProbe();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="toggle"]')?.click();
+    });
+    expect(container.querySelector('[data-testid="locale"]')?.textContent).toBe("de");
+
+    // Transitioning from uncontrolled (undefined) to authoritative ("en") must discard the fallback override
+    act(() => {
+      activeRoot?.render(
+        <I18nProvider initialLocale="en">
+          <I18nProbe />
+        </I18nProvider>,
+      );
+    });
+    expect(container.querySelector('[data-testid="locale"]')?.textContent).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
   it("throws a descriptive error when useI18n() is called outside I18nProvider", () => {
     expect(() => renderToString(<OrphanConsumer />)).toThrow(/I18nProvider/);
   });

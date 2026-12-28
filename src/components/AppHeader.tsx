@@ -1,12 +1,34 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import { useI18n } from "@/i18n/provider";
+import type { Locale } from "@/i18n/types";
 import { APP_NAME } from "@/lib/brand";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
 
-export const AppHeader = memo(function AppHeader() {
+export interface AppHeaderProps {
+  readonly onBeforeLocaleChange?: (nextLocale: Locale) => void;
+}
+
+export const AppHeader = memo(function AppHeader({ onBeforeLocaleChange }: AppHeaderProps) {
   const { locale, setLocale, t } = useI18n();
+
+  const handleLocaleChange = useCallback(
+    (nextLocale: Locale) => {
+      if (nextLocale === locale) {
+        return;
+      }
+
+      try {
+        onBeforeLocaleChange?.(nextLocale);
+      } catch {
+        // Never allow pre-switch hooks (e.g. handoff capture) to block locale persistence or navigation.
+      }
+
+      setLocale(nextLocale);
+    },
+    [locale, onBeforeLocaleChange, setLocale],
+  );
 
   return (
     <header className="fixed inset-x-3 top-3 z-30 flex items-center justify-between gap-3 rounded-card border border-surface-pressed bg-canvas px-4 py-2 shadow-float lg:sticky lg:inset-auto lg:top-0 lg:w-full lg:rounded-none lg:border-0 lg:border-b lg:border-surface-pressed lg:px-6 lg:py-3 lg:shadow-none">
@@ -38,7 +60,7 @@ export const AppHeader = memo(function AppHeader() {
       <SegmentedPillGroup
         ariaLabel={t("app.languageLabel")}
         value={locale}
-        onChange={setLocale}
+        onChange={handleLocaleChange}
         className="shrink-0"
         optionClassName="min-w-[44px] px-3.5"
         options={[
