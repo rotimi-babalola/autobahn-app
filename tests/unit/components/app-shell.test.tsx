@@ -1,9 +1,15 @@
 // @vitest-environment happy-dom
-import { act, useEffect } from "react";
+import { act, StrictMode, useEffect } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppShell, type AppShellSlotProps } from "@/components/AppShell";
-import { LOCALE_STORAGE_KEY } from "@/i18n";
+import {
+  AppShell,
+  type AppShellController,
+  type AppShellSlotProps,
+  type MapFocusTarget,
+} from "@/components/AppShell";
+import { LOCALE_STORAGE_KEY, type Locale } from "@/i18n";
 import { I18nProvider } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
 import type { TripPlanResponse } from "@/types/trip-plan";
@@ -11,6 +17,8 @@ import {
   createComponentTestHarness,
   createDeferred,
   createSampleTripResponse,
+  HAMBURG_SUGGESTION,
+  MUNICH_SUGGESTION,
 } from "./test-helpers";
 
 const SAMPLE_TRIP_PLAN: TripPlanResponse = createSampleTripResponse({
@@ -913,5 +921,365 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
 
     harness.unmount();
     expect(capturedSignals[2]?.aborted).toBe(true);
+  });
+
+  it("captures transient Trip Planner session state in memory before an in-app locale switch and restores it exactly once across unmount/remount without redundant fetches", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const localStorageSetItemSpy = vi.spyOn(window.localStorage, "setItem");
+    const sessionStorageSetItemSpy = vi.spyOn(window.sessionStorage, "setItem");
+    const onLocaleChange = vi.fn();
+
+    const observed: {
+      controller: AppShellController | null;
+      mapSlot: AppShellSlotProps | null;
+    } = {
+      controller: null,
+      mapSlot: null,
+    };
+
+    const focusedFuelStop: MapFocusTarget = {
+      kind: "fuel_stop",
+      id: "fuel-1",
+      point: { lat: 49.78, lon: 9.95 },
+    };
+
+    const renderLocalizedShell = (locale: Locale) => (
+      <I18nProvider initialLocale={locale} onLocaleChange={onLocaleChange}>
+        <AppShell
+          renderTripPanel={(controller) => {
+            observed.controller = controller;
+            return (
+              <div data-testid="trip-state-probe">
+                {`${controller.mode}|${controller.vehicleType}|${controller.departureValue}|${controller.tripDraft.originText}|${controller.tripDraft.destinationText}|${controller.corridorDraft.roadId}`}
+              </div>
+            );
+          }}
+          renderCorridorPanel={() => <div data-testid="corridor-stub" />}
+          renderSavedTripsBar={() => null}
+          renderMap={(slotProps) => {
+            observed.mapSlot = slotProps;
+            return (
+              <output data-testid="map-focus-state">
+                {slotProps.focusedItem
+                  ? `${slotProps.focusedItem.kind}:${slotProps.focusedItem.id}`
+                  : "none"}
+              </output>
+            );
+          }}
+        />
+      </I18nProvider>
+    );
+
+    let localRoot: Root | null = null;
+    const mountLocalized = (locale: Locale) => {
+      act(() => {
+        localRoot = createRoot(container);
+        localRoot.render(renderLocalizedShell(locale));
+      });
+    };
+    const unmountLocalized = () => {
+      if (localRoot) {
+        act(() => {
+          localRoot?.unmount();
+        });
+        localRoot = null;
+      }
+      observed.controller = null;
+      observed.mapSlot = null;
+    };
+
+    try {
+      mountLocalized("en");
+
+      // Populate all transient Trip Planner session fields
+      await act(async () => {
+        observed.controller?.setVehicleType("ev");
+        observed.controller?.setDepartureValue("2026-11-15T14:30");
+        observed.controller?.setTripDraft({
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        });
+        observed.controller?.setCorridorDraft({ roadId: "A9" });
+        await observed.controller?.runPlanRequest("trip", async () => SAMPLE_TRIP_PLAN);
+      });
+
+      act(() => {
+        observed.mapSlot?.onFocusItem(focusedFuelStop);
+        observed.controller?.setMobileView("map");
+      });
+
+      expect(container.querySelector('[data-testid="map-focus-state"]')?.textContent).toBe(
+        "fuel_stop:fuel-1",
+      );
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("map");
+
+      fetchSpy.mockClear();
+      localStorageSetItemSpy.mockClear();
+      sessionStorageSetItemSpy.mockClear();
+
+      // Trigger in-app locale switch via AppHeader DE button
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+          ?.click();
+      });
+
+      expect(onLocaleChange).toHaveBeenCalledTimes(1);
+      expect(onLocaleChange).toHaveBeenCalledWith("de");
+
+      // Handoff must live strictly in JS memory (never written to sessionStorage or extra localStorage keys)
+      expect(sessionStorageSetItemSpy).not.toHaveBeenCalled();
+      expect(localStorageSetItemSpy).toHaveBeenCalledTimes(1);
+      expect(localStorageSetItemSpy).toHaveBeenCalledWith(LOCALE_STORAGE_KEY, "de");
+
+      // Simulate Next.js [locale] route transition: unmount /en and mount /de
+      unmountLocalized();
+      mountLocalized("de");
+
+      expect(document.documentElement.lang).toBe("de");
+      expect(container.querySelector('[data-testid="trip-state-probe"]')?.textContent).toBe(
+        `trip|ev|2026-11-15T14:30|${MUNICH_SUGGESTION.label}|${HAMBURG_SUGGESTION.label}|A9`,
+      );
+      expect(observed.controller?.tripDraft.originSuggestion).toEqual(MUNICH_SUGGESTION);
+      expect(observed.controller?.tripDraft.destinationSuggestion).toEqual(HAMBURG_SUGGESTION);
+      expect(observed.controller?.requestState).toEqual({
+        status: "ready",
+        plan: SAMPLE_TRIP_PLAN,
+      });
+      expect(container.querySelector('[data-testid="map-focus-state"]')?.textContent).toBe(
+        "fuel_stop:fuel-1",
+      );
+      expect(observed.mapSlot?.focusedItem).toEqual(focusedFuelStop);
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("map");
+      expect(container.querySelector('[aria-label="Routenergebnisse"]')?.textContent).toContain(
+        "Routenübersicht",
+      );
+      expect(container.querySelector('[aria-label="Routenergebnisse"]')?.textContent).toContain(
+        "118 km",
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Subsequent fresh mount without a locale switch (simulating reload) starts with clean defaults
+      unmountLocalized();
+      mountLocalized("de");
+
+      expect(observed.controller?.mode).toBe("trip");
+      expect(observed.controller?.vehicleType).toBe("e10");
+      expect(observed.controller?.tripDraft).toEqual({
+        originText: "",
+        originSuggestion: null,
+        destinationText: "",
+        destinationSuggestion: null,
+      });
+      expect(observed.controller?.corridorDraft).toEqual({ roadId: "" });
+      expect(observed.controller?.requestState).toEqual({ status: "idle" });
+      expect(observed.mapSlot?.focusedItem).toBeNull();
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("list");
+      expect(container.querySelector('[aria-label="Routenergebnisse"]')?.textContent).toContain(
+        "Bereit zur Planung",
+      );
+    } finally {
+      unmountLocalized();
+    }
+  });
+
+  it("preserves active Corridor Explorer sessions across StrictMode unmount/remount round-trips (EN -> DE -> EN) and normalizes in-flight loading state on handoff", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const onLocaleChange = vi.fn();
+
+    const observed: {
+      controller: AppShellController | null;
+      mapSlot: AppShellSlotProps | null;
+    } = {
+      controller: null,
+      mapSlot: null,
+    };
+
+    const focusedClosure: MapFocusTarget = {
+      kind: "closure",
+      id: "cl-1",
+      point: { lat: 50.1, lon: 8.7 },
+    };
+
+    const renderStrictLocalizedShell = (locale: Locale) => (
+      <StrictMode>
+        <I18nProvider initialLocale={locale} onLocaleChange={onLocaleChange}>
+          <AppShell
+            renderTripPanel={() => <div data-testid="trip-stub" />}
+            renderCorridorPanel={(controller) => {
+              observed.controller = controller;
+              return (
+                <div data-testid="corridor-state-probe">
+                  {`${controller.mode}|${controller.vehicleType}|${controller.departureValue}|${controller.corridorDraft.roadId}`}
+                </div>
+              );
+            }}
+            renderSavedTripsBar={() => null}
+            renderMap={(slotProps) => {
+              observed.mapSlot = slotProps;
+              return (
+                <output data-testid="strict-map-focus">
+                  {slotProps.focusedItem
+                    ? `${slotProps.focusedItem.kind}:${slotProps.focusedItem.id}`
+                    : "none"}
+                </output>
+              );
+            }}
+          />
+        </I18nProvider>
+      </StrictMode>
+    );
+
+    let localRoot: Root | null = null;
+    const mountStrict = (locale: Locale) => {
+      act(() => {
+        localRoot = createRoot(container);
+        localRoot.render(renderStrictLocalizedShell(locale));
+      });
+    };
+    const unmountStrict = () => {
+      if (localRoot) {
+        act(() => {
+          localRoot?.unmount();
+        });
+        localRoot = null;
+      }
+      observed.controller = null;
+      observed.mapSlot = null;
+    };
+
+    try {
+      mountStrict("en");
+
+      await act(async () => {
+        observed.controller?.setMode("corridor");
+        observed.controller?.setVehicleType("diesel");
+        observed.controller?.setDepartureValue("2026-11-16T08:15");
+        observed.controller?.setCorridorDraft({ roadId: "A3" });
+        await observed.controller?.runPlanRequest("corridor", async () => SAMPLE_CORRIDOR_PLAN);
+      });
+
+      act(() => {
+        observed.mapSlot?.onFocusItem(focusedClosure);
+        observed.controller?.setMobileView("map");
+      });
+
+      fetchSpy.mockClear();
+
+      // Clicking already-active EN is a no-op (does not trigger navigation)
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to English"]')
+          ?.click();
+      });
+      expect(onLocaleChange).not.toHaveBeenCalled();
+
+      // Switch EN -> DE under StrictMode
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+          ?.click();
+      });
+      expect(onLocaleChange).toHaveBeenCalledWith("de");
+
+      unmountStrict();
+      mountStrict("de");
+
+      expect(container.querySelector('[data-testid="corridor-state-probe"]')?.textContent).toBe(
+        "corridor|diesel|2026-11-16T08:15|A3",
+      );
+      expect(observed.controller?.requestState).toEqual({
+        status: "ready",
+        plan: SAMPLE_CORRIDOR_PLAN,
+      });
+      expect(observed.mapSlot?.focusedItem).toEqual(focusedClosure);
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("map");
+      expect(container.querySelector('[aria-label="Routenergebnisse"]')?.textContent).toContain(
+        "Korridorübersicht",
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Round-trip DE -> EN preserves Corridor session again
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Sprache auf Englisch umstellen"]')
+          ?.click();
+      });
+      expect(onLocaleChange).toHaveBeenCalledWith("en");
+
+      unmountStrict();
+      mountStrict("en");
+
+      expect(container.querySelector('[data-testid="corridor-state-probe"]')?.textContent).toBe(
+        "corridor|diesel|2026-11-16T08:15|A3",
+      );
+      expect(observed.controller?.requestState).toEqual({
+        status: "ready",
+        plan: SAMPLE_CORRIDOR_PLAN,
+      });
+      expect(observed.mapSlot?.focusedItem).toEqual(focusedClosure);
+      expect(container.querySelector('[aria-label="Trip results"]')?.textContent).toContain(
+        "Corridor overview",
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Start an in-flight loading request, then switch EN -> DE before it resolves:
+      // the remounted shell must normalize loading -> idle instead of spinning forever.
+      const pending = createDeferred<TripPlanResponse>();
+      act(() => {
+        void observed.controller?.runPlanRequest("corridor", () => pending.promise);
+      });
+      expect(observed.controller?.requestState).toEqual({
+        status: "loading",
+        requestMode: "corridor",
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+          ?.click();
+      });
+
+      unmountStrict();
+      mountStrict("de");
+
+      expect(observed.controller?.mode).toBe("corridor");
+      expect(observed.controller?.corridorDraft).toEqual({ roadId: "A3" });
+      expect(observed.controller?.requestState).toEqual({ status: "idle" });
+      expect(observed.mapSlot?.focusedItem).toBeNull();
+    } finally {
+      unmountStrict();
+    }
+  });
+
+  it("hydrates AppShell with authoritative initialLocale='de' and zero warnings even when localStorage holds conflicting 'en'", () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+
+    const element = (
+      <I18nProvider initialLocale="de">
+        <AppShell />
+      </I18nProvider>
+    );
+
+    const ssrHtml = renderToString(element);
+    expect(ssrHtml).toContain("Bereit zur Planung");
+    container.innerHTML = ssrHtml;
+
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onRecoverableError = vi.fn();
+
+    harness.hydrate(element, { onRecoverableError });
+
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(document.documentElement.lang).toBe("de");
+    expect(container.textContent).toContain("Bereit zur Planung");
+    expect(
+      container
+        .querySelector('button[aria-label="Sprache auf Deutsch umstellen"]')
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 });

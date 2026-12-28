@@ -8,6 +8,8 @@ export const LOCALE_STORAGE_KEY = "autobahn-copilot.locale";
 
 export const LOCALE_COOKIE_NAME = "NEXT_LOCALE";
 
+export const LOCALE_COOKIE_MAX_AGE_SECONDS = 31_536_000;
+
 export function isLocale(value: unknown): value is Locale {
   return value === "en" || value === "de";
 }

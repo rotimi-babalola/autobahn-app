@@ -10,9 +10,10 @@ import {
   useState,
   type Dispatch,
   type ReactNode,
+  type RefObject,
   type SetStateAction,
 } from "react";
-import { useI18n } from "@/i18n/provider";
+import { useBeforeLocaleChange, useI18n } from "@/i18n/provider";
 import { ensureValidDeparture, formatLocalDateTimeInput } from "@/lib/departure-time";
 import type { VehicleFuelType } from "@/lib/domain";
 import type { SavedEntry } from "@/lib/saved-trips";
@@ -23,12 +24,25 @@ import {
   submitTripPlan,
   type CorridorPlanParams,
 } from "@/lib/trip-api";
-import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
 import { FallbackResultsSurface } from "./AppShellFallbacks";
 import { AutobahnMap } from "./AutobahnMap";
-import { type AppShellSlotProps, type MapFocusKind, type MapFocusTarget } from "./app-shell-types";
+import {
+  captureAppShellHandoff,
+  consumeAppShellHandoff,
+  discardStaleAppShellHandoff,
+  peekAppShellHandoff,
+  type AppShellHandoffRecord,
+} from "./app-shell-handoff";
+import {
+  type AppShellSlotProps,
+  type CorridorDraftState,
+  type MapFocusKind,
+  type MapFocusTarget,
+  type MobileView,
+  type TripDraftState,
+} from "./app-shell-types";
 import { CorridorPicker } from "./CorridorPicker";
 import { MOBILE_VIEWPORT_BREAKPOINT_PX } from "./map-geometry";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
@@ -46,24 +60,15 @@ import {
 export type {
   AppShellSlotProps,
   AutobahnCatalogState,
+  CorridorDraftState,
   MapFocusKind,
   MapFocusTarget,
+  MobileView,
   PlanningMode,
   PlanRequestState,
   RunPlanRequestOptions,
+  TripDraftState,
 };
-export type MobileView = "list" | "map";
-
-export interface TripDraftState {
-  readonly originText: string;
-  readonly originSuggestion: PlaceSuggestion | null;
-  readonly destinationText: string;
-  readonly destinationSuggestion: PlaceSuggestion | null;
-}
-
-export interface CorridorDraftState {
-  readonly roadId: string;
-}
 
 export interface AppShellController {
   readonly mode: PlanningMode;
@@ -117,9 +122,21 @@ const INITIAL_CORRIDOR_DRAFT: CorridorDraftState = {
   roadId: "",
 };
 
+interface PlanningControlsSnapshot {
+  readonly mode: PlanningMode;
+  readonly vehicleType: VehicleFuelType;
+  readonly departureValue: string;
+  readonly tripDraft: TripDraftState;
+  readonly corridorDraft: CorridorDraftState;
+}
+
 interface PlanningControlsSectionProps {
   readonly initialMode: PlanningMode;
   readonly initialVehicleType: VehicleFuelType;
+  readonly initialDepartureValue: string;
+  readonly initialTripDraft: TripDraftState;
+  readonly initialCorridorDraft: CorridorDraftState;
+  readonly controlsSnapshotRef: RefObject<PlanningControlsSnapshot>;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: AppShellController["runPlanRequest"];
   readonly cancelActiveRequest: () => void;
@@ -132,6 +149,10 @@ interface PlanningControlsSectionProps {
 const PlanningControlsSection = memo(function PlanningControlsSection({
   initialMode,
   initialVehicleType,
+  initialDepartureValue,
+  initialTripDraft,
+  initialCorridorDraft,
+  controlsSnapshotRef,
   requestState,
   runPlanRequest,
   cancelActiveRequest,
@@ -151,9 +172,9 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
 
   const [mode, setMode] = useState<PlanningMode>(initialMode);
   const [vehicleType, setVehicleType] = useState<VehicleFuelType>(initialVehicleType);
-  const [departureValue, setDepartureValue] = useState<string>("");
-  const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
-  const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
+  const [departureValue, setDepartureValue] = useState<string>(initialDepartureValue);
+  const [tripDraft, setTripDraft] = useState<TripDraftState>(initialTripDraft);
+  const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(initialCorridorDraft);
   const { roadCatalog, retryRoads } = useAutobahnCatalog(
     mode === "corridor" && !renderCorridorPanel,
   );
@@ -161,6 +182,16 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   useEffect(() => {
     dictionaryRef.current = dictionary;
   }, [dictionary]);
+
+  useEffect(() => {
+    controlsSnapshotRef.current = {
+      mode,
+      vehicleType,
+      departureValue,
+      tripDraft,
+      corridorDraft,
+    };
+  }, [controlsSnapshotRef, mode, vehicleType, departureValue, tripDraft, corridorDraft]);
 
   useEffect(() => {
     setDepartureValue((current) =>
@@ -383,9 +414,16 @@ interface FocusedItemEntry {
   readonly target: MapFocusTarget;
 }
 
-function useFocusedMapItem(requestState: PlanRequestState) {
+function useFocusedMapItem(
+  requestState: PlanRequestState,
+  initialFocusedItem: MapFocusTarget | null = null,
+) {
   const readyState = requestState.status === "ready" ? requestState : null;
-  const [entry, setEntry] = useState<FocusedItemEntry | null>(null);
+  const [entry, setEntry] = useState<FocusedItemEntry | null>(() =>
+    readyState !== null && initialFocusedItem !== null
+      ? { readyState, target: initialFocusedItem }
+      : null,
+  );
 
   const focusedItem = entry !== null && entry.readyState === readyState ? entry.target : null;
 
@@ -447,17 +485,82 @@ export function AppShell({
   initialVehicleType = "e10",
   initialRequestState,
 }: AppShellProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const sheetBodyId = useId();
-  const [mobileView, setMobileView] = useState<MobileView>("list");
+  const [restoredHandoff] = useState<AppShellHandoffRecord | null>(() =>
+    peekAppShellHandoff(locale),
+  );
+  const initialMountLocaleRef = useRef(locale);
+  const capturedRecordRef = useRef<AppShellHandoffRecord | null>(null);
+
+  const resolvedInitialMode = restoredHandoff?.state.mode ?? initialMode;
+  const resolvedInitialVehicleType = restoredHandoff?.state.vehicleType ?? initialVehicleType;
+  const resolvedInitialDepartureValue = restoredHandoff?.state.departureValue ?? "";
+  const resolvedInitialTripDraft = restoredHandoff?.state.tripDraft ?? INITIAL_TRIP_DRAFT;
+  const resolvedInitialCorridorDraft =
+    restoredHandoff?.state.corridorDraft ?? INITIAL_CORRIDOR_DRAFT;
+  const resolvedInitialRequestState = restoredHandoff?.state.requestState ?? initialRequestState;
+  const resolvedInitialFocusedItem = restoredHandoff?.state.focusedItem ?? null;
+
+  const controlsSnapshotRef = useRef<PlanningControlsSnapshot>({
+    mode: resolvedInitialMode,
+    vehicleType: resolvedInitialVehicleType,
+    departureValue: resolvedInitialDepartureValue,
+    tripDraft: resolvedInitialTripDraft,
+    corridorDraft: resolvedInitialCorridorDraft,
+  });
+
+  const [mobileView, setMobileView] = useState<MobileView>(
+    () => restoredHandoff?.state.mobileView ?? "list",
+  );
 
   const { requestState, runPlanRequest, cancelActiveRequest } = usePlanRequest({
-    initialState: initialRequestState,
+    initialState: resolvedInitialRequestState,
     defaultErrorMessage: t("tripForm.errors.generic"),
   });
 
-  const { focusedItem, handleFocusItem } = useFocusedMapItem(requestState);
+  const { focusedItem, handleFocusItem } = useFocusedMapItem(
+    requestState,
+    resolvedInitialFocusedItem,
+  );
   const isReady = requestState.status === "ready";
+
+  const shellStateRef = useRef({
+    requestState,
+    focusedItem,
+    mobileView,
+  });
+
+  useEffect(() => {
+    shellStateRef.current = {
+      requestState,
+      focusedItem,
+      mobileView,
+    };
+  }, [requestState, focusedItem, mobileView]);
+
+  useEffect(() => {
+    if (restoredHandoff !== null) {
+      consumeAppShellHandoff(restoredHandoff);
+      return;
+    }
+    discardStaleAppShellHandoff(initialMountLocaleRef.current);
+  }, [restoredHandoff]);
+
+  useEffect(() => {
+    if (capturedRecordRef.current !== null && capturedRecordRef.current.targetLocale === locale) {
+      consumeAppShellHandoff(capturedRecordRef.current);
+      capturedRecordRef.current = null;
+    }
+  }, [locale]);
+
+  useBeforeLocaleChange((nextLocale) => {
+    const record = captureAppShellHandoff(nextLocale, {
+      ...controlsSnapshotRef.current,
+      ...shellStateRef.current,
+    });
+    capturedRecordRef.current = record;
+  });
 
   const handleResultsFocusItem = useCallback(
     (target: MapFocusTarget | null) => {
@@ -521,8 +624,12 @@ export function AppShell({
             } min-h-0 flex-1 scroll-py-2 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-2 lg:flex lg:p-5`}
           >
             <PlanningControlsSection
-              initialMode={initialMode}
-              initialVehicleType={initialVehicleType}
+              initialMode={resolvedInitialMode}
+              initialVehicleType={resolvedInitialVehicleType}
+              initialDepartureValue={resolvedInitialDepartureValue}
+              initialTripDraft={resolvedInitialTripDraft}
+              initialCorridorDraft={resolvedInitialCorridorDraft}
+              controlsSnapshotRef={controlsSnapshotRef}
               requestState={requestState}
               runPlanRequest={runPlanRequest}
               cancelActiveRequest={cancelActiveRequest}
