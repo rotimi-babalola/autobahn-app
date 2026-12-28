@@ -9,8 +9,8 @@ describe("PWA manifest contract (src/app/manifest.ts)", () => {
   it("returns valid standalone Uber-monochrome PWA metadata and installable raster/vector icons", () => {
     const result = manifest();
 
-    expect(result.name).toBe("Autobahn Co-Pilot");
-    expect(result.short_name).toBe("Autobahn");
+    expect(result.name).toBe("Bahnblick");
+    expect(result.short_name).toBe("Bahnblick");
     expect(result.start_url).toBe("/");
     expect(result.display).toBe("standalone");
     expect(result.background_color).toBe("#ffffff");

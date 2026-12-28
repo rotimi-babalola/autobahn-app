@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { APP_NAME } from "@/lib/brand";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Autobahn Co-Pilot",
-    short_name: "Autobahn",
+    name: APP_NAME,
+    short_name: APP_NAME,
     description:
-      "Bilingual (EN/DE) Autobahn trip intelligence, roadworks, weather alerts, and fuel/EV stop co-pilot.",
+      "Bilingual (EN/DE) Autobahn trip intelligence, roadworks, weather alerts, and off-exit fuel/EV stops.",
     start_url: "/",
     display: "standalone",
     background_color: "#ffffff",

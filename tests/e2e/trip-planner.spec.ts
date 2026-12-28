@@ -20,7 +20,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
     const startMs = Date.now();
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    const heading = page.getByRole("heading", { level: 1, name: "Autobahn Co-Pilot" });
+    const heading = page.getByRole("heading", { level: 1, name: "Bahnblick" });
     const modeSwitcher = page.getByRole("tablist", { name: "Planning mode" });
     const tripTab = modeSwitcher.getByRole("tab", { name: "Trip Planner" });
     const corridorTab = modeSwitcher.getByRole("tab", { name: "Corridor Explorer" });

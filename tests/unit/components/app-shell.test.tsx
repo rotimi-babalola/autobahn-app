@@ -199,7 +199,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     );
 
     const ssrHtml = renderToString(element);
-    expect(ssrHtml).toContain("Autobahn Co-Pilot");
+    expect(ssrHtml).toContain("Bahnblick");
     expect(ssrHtml).toContain('<output data-testid="departure-value"></output>');
 
     container.innerHTML = ssrHtml;
@@ -257,7 +257,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
 
     const header = container.querySelector("header");
     expect(header).not.toBeNull();
-    expect(header?.textContent).toContain("Autobahn Co-Pilot");
+    expect(header?.textContent).toContain("Bahnblick");
 
     const langGroup = header?.querySelector('[role="group"][aria-label="Language"]');
     expect(langGroup).not.toBeNull();
@@ -301,6 +301,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
         ?.getAttribute("aria-pressed"),
     ).toBe("false");
     expect(container.textContent).toContain("Bereit zur Planung");
+    expect(header?.textContent).toContain("Bahnblick");
 
     // Active shell state preserved
     expect(container.querySelector('[data-testid="draft-origin"]')?.textContent).toBe("München");

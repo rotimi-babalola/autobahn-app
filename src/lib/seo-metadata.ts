@@ -1,5 +1,6 @@
 import "server-only";
 import type { Metadata, Viewport } from "next";
+import { APP_NAME } from "@/lib/brand";
 import { assertServerRuntime, getServerEnv } from "@/lib/env";
 
 assertServerRuntime("Root SEO metadata");
@@ -10,9 +11,8 @@ export const ROOT_VIEWPORT: Viewport = {
   themeColor: "#000000",
 };
 
-const SITE_NAME = "Bahnblick";
-const ROOT_TITLE_DEFAULT = "Bahnblick — Live Autobahn Traffic, Roadworks, Weather & Fuel/EV";
-const ROOT_TITLE_TEMPLATE = "%s | Bahnblick";
+const ROOT_TITLE_DEFAULT = `${APP_NAME} — Live Autobahn Traffic, Roadworks, Weather & Fuel/EV`;
+const ROOT_TITLE_TEMPLATE = `%s | ${APP_NAME}`;
 const ROOT_DESCRIPTION =
   "Live German Autobahn closures, roadworks, ETA-aligned DWD weather & NINA alerts, Reisewelle holiday congestion, and off-exit fuel or EV charging stops.";
 
@@ -32,7 +32,7 @@ export function buildRootMetadata(): Metadata {
     description: ROOT_DESCRIPTION,
     openGraph: {
       type: "website",
-      siteName: SITE_NAME,
+      siteName: APP_NAME,
       title: ROOT_TITLE_DEFAULT,
       description: ROOT_DESCRIPTION,
       url: "/",
@@ -47,7 +47,7 @@ export function buildRootMetadata(): Metadata {
     appleWebApp: {
       capable: true,
       statusBarStyle: "default",
-      title: "Autobahn",
+      title: APP_NAME,
     },
     icons: {
       icon: [
