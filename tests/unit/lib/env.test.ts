@@ -7,13 +7,15 @@ describe("server-only environment configuration", () => {
     vi.unstubAllGlobals();
   });
 
-  it("returns the default OSRM_BASE_URL and undefined TANKERKOENIG_API_KEY when env vars are unset", () => {
+  it("returns default OSRM_BASE_URL, default SITE_URL, and undefined TANKERKOENIG_API_KEY when env vars are unset", () => {
     vi.stubEnv("OSRM_BASE_URL", undefined);
     vi.stubEnv("TANKERKOENIG_API_KEY", undefined);
+    vi.stubEnv("SITE_URL", undefined);
 
     expect(getServerEnv()).toEqual({
       OSRM_BASE_URL: "https://router.project-osrm.org",
       TANKERKOENIG_API_KEY: undefined,
+      SITE_URL: "http://localhost:3000",
     });
   });
 
@@ -57,13 +59,94 @@ describe("server-only environment configuration", () => {
     expect(getServerEnv().TANKERKOENIG_API_KEY).toBe("demo-secret-key-123");
   });
 
-  it("ignores NEXT_PUBLIC_* variables for server secrets", () => {
+  it("falls back to the default SITE_URL when SITE_URL is empty, whitespace-only, or unset in production", () => {
+    vi.stubEnv("SITE_URL", "");
+    expect(getServerEnv().SITE_URL).toBe("http://localhost:3000");
+
+    vi.stubEnv("SITE_URL", "   ");
+    expect(getServerEnv().SITE_URL).toBe("http://localhost:3000");
+
+    vi.stubEnv("SITE_URL", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_URL", "preview-branch.vercel.app");
+    vi.stubEnv("VERCEL_BRANCH_URL", "git-branch.vercel.app");
+    expect(getServerEnv().SITE_URL).toBe("http://localhost:3000");
+  });
+
+  it("trims whitespace, canonicalizes, and strips trailing slashes from a custom SITE_URL", () => {
+    vi.stubEnv("SITE_URL", "  https://autobahn.example///  ");
+    expect(getServerEnv().SITE_URL).toBe("https://autobahn.example");
+
+    vi.stubEnv("SITE_URL", "  http://localhost:3000/  ");
+    expect(getServerEnv().SITE_URL).toBe("http://localhost:3000");
+
+    vi.stubEnv("SITE_URL", "HTTPS://AUTOBAHN.EXAMPLE:443/");
+    expect(getServerEnv().SITE_URL).toBe("https://autobahn.example");
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/a<b/");
+    expect(getServerEnv().SITE_URL).toBe("https://autobahn.example/a%3Cb");
+  });
+
+  it("rejects malformed, non-HTTP(S), unsafe, credentialed, or query/fragment SITE_URL values", () => {
+    vi.stubEnv("SITE_URL", "not-a-valid-url");
+    expect(() => getServerEnv()).toThrow(/SITE_URL/i);
+
+    vi.stubEnv("SITE_URL", "ftp://autobahn.example");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "javascript:alert(1)");
+    expect(() => getServerEnv()).toThrow(/SITE_URL/i);
+
+    vi.stubEnv("SITE_URL", "https:autobahn.example");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "http:localhost:3000");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "https:///autobahn.example");
+    expect(() => getServerEnv()).toThrow(/http:\/\/ or https:\/\//i);
+
+    vi.stubEnv("SITE_URL", "https:\\\\autobahn.example");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/\r\nDisallow:/");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/\tpath");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/path with spaces");
+    expect(() => getServerEnv()).toThrow(/whitespace|control|backslash/i);
+
+    vi.stubEnv("SITE_URL", "https://user:pass@autobahn.example");
+    expect(() => getServerEnv()).toThrow(/credentials/i);
+
+    vi.stubEnv("SITE_URL", "https://:pass@autobahn.example");
+    expect(() => getServerEnv()).toThrow(/credentials/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example?utm_source=test");
+    expect(() => getServerEnv()).toThrow(/query|fragment/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/?");
+    expect(() => getServerEnv()).toThrow(/query|fragment/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example#top");
+    expect(() => getServerEnv()).toThrow(/query|fragment/i);
+
+    vi.stubEnv("SITE_URL", "https://autobahn.example/#");
+    expect(() => getServerEnv()).toThrow(/query|fragment/i);
+  });
+
+  it("ignores NEXT_PUBLIC_* variables for server secrets and SITE_URL", () => {
     vi.stubEnv("TANKERKOENIG_API_KEY", undefined);
     vi.stubEnv("NEXT_PUBLIC_TANKERKOENIG_API_KEY", "leaked-public-key");
+    vi.stubEnv("SITE_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://public-override.example");
 
     const env = getServerEnv();
     expect(env.TANKERKOENIG_API_KEY).toBeUndefined();
-    expect(Object.keys(env)).toEqual(["OSRM_BASE_URL", "TANKERKOENIG_API_KEY"]);
+    expect(env.SITE_URL).toBe("http://localhost:3000");
+    expect(Object.keys(env)).toEqual(["OSRM_BASE_URL", "TANKERKOENIG_API_KEY", "SITE_URL"]);
   });
 
   it("throws when accessed in a browser runtime", () => {
