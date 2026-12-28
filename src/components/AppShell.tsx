@@ -5,14 +5,17 @@ import {
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type Dispatch,
   type ReactNode,
+  type Ref,
   type SetStateAction,
 } from "react";
 import { useI18n } from "@/i18n/provider";
+import type { Locale } from "@/i18n/types";
 import { ensureValidDeparture, formatLocalDateTimeInput } from "@/lib/departure-time";
 import type { VehicleFuelType } from "@/lib/domain";
 import type { SavedEntry } from "@/lib/saved-trips";
@@ -23,12 +26,19 @@ import {
   submitTripPlan,
   type CorridorPlanParams,
 } from "@/lib/trip-api";
-import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { TripPlanRequest, TripPlanResponse } from "@/types/trip-plan";
 import { AppHeader } from "./AppHeader";
 import { FallbackResultsSurface } from "./AppShellFallbacks";
 import { AutobahnMap } from "./AutobahnMap";
-import { type AppShellSlotProps, type MapFocusKind, type MapFocusTarget } from "./app-shell-types";
+import { useAppShellHandoff, type PlanningControlsSnapshot } from "./app-shell-handoff";
+import {
+  type AppShellSlotProps,
+  type CorridorDraftState,
+  type MapFocusKind,
+  type MapFocusTarget,
+  type MobileView,
+  type TripDraftState,
+} from "./app-shell-types";
 import { CorridorPicker } from "./CorridorPicker";
 import { MOBILE_VIEWPORT_BREAKPOINT_PX } from "./map-geometry";
 import { ModeSwitcher, type PlanningMode } from "./ModeSwitcher";
@@ -46,24 +56,15 @@ import {
 export type {
   AppShellSlotProps,
   AutobahnCatalogState,
+  CorridorDraftState,
   MapFocusKind,
   MapFocusTarget,
+  MobileView,
   PlanningMode,
   PlanRequestState,
   RunPlanRequestOptions,
+  TripDraftState,
 };
-export type MobileView = "list" | "map";
-
-export interface TripDraftState {
-  readonly originText: string;
-  readonly originSuggestion: PlaceSuggestion | null;
-  readonly destinationText: string;
-  readonly destinationSuggestion: PlaceSuggestion | null;
-}
-
-export interface CorridorDraftState {
-  readonly roadId: string;
-}
 
 export interface AppShellController {
   readonly mode: PlanningMode;
@@ -106,20 +107,13 @@ export interface AppShellProps {
   readonly initialRequestState?: PlanRequestState;
 }
 
-const INITIAL_TRIP_DRAFT: TripDraftState = {
-  originText: "",
-  originSuggestion: null,
-  destinationText: "",
-  destinationSuggestion: null,
-};
-
-const INITIAL_CORRIDOR_DRAFT: CorridorDraftState = {
-  roadId: "",
-};
+interface PlanningControlsHandle {
+  getSnapshot(): PlanningControlsSnapshot;
+}
 
 interface PlanningControlsSectionProps {
-  readonly initialMode: PlanningMode;
-  readonly initialVehicleType: VehicleFuelType;
+  readonly initialControls: PlanningControlsSnapshot;
+  readonly controlsRef: Ref<PlanningControlsHandle>;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: AppShellController["runPlanRequest"];
   readonly cancelActiveRequest: () => void;
@@ -130,8 +124,8 @@ interface PlanningControlsSectionProps {
 }
 
 const PlanningControlsSection = memo(function PlanningControlsSection({
-  initialMode,
-  initialVehicleType,
+  initialControls,
+  controlsRef,
   requestState,
   runPlanRequest,
   cancelActiveRequest,
@@ -149,11 +143,13 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   const tripPanelId = `${baseId}-panel-trip`;
   const corridorPanelId = `${baseId}-panel-corridor`;
 
-  const [mode, setMode] = useState<PlanningMode>(initialMode);
-  const [vehicleType, setVehicleType] = useState<VehicleFuelType>(initialVehicleType);
-  const [departureValue, setDepartureValue] = useState<string>("");
-  const [tripDraft, setTripDraft] = useState<TripDraftState>(INITIAL_TRIP_DRAFT);
-  const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(INITIAL_CORRIDOR_DRAFT);
+  const [mode, setMode] = useState<PlanningMode>(initialControls.mode);
+  const [vehicleType, setVehicleType] = useState<VehicleFuelType>(initialControls.vehicleType);
+  const [departureValue, setDepartureValue] = useState<string>(initialControls.departureValue);
+  const [tripDraft, setTripDraft] = useState<TripDraftState>(initialControls.tripDraft);
+  const [corridorDraft, setCorridorDraft] = useState<CorridorDraftState>(
+    initialControls.corridorDraft,
+  );
   const { roadCatalog, retryRoads } = useAutobahnCatalog(
     mode === "corridor" && !renderCorridorPanel,
   );
@@ -161,6 +157,20 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   useEffect(() => {
     dictionaryRef.current = dictionary;
   }, [dictionary]);
+
+  useImperativeHandle(
+    controlsRef,
+    () => ({
+      getSnapshot: () => ({
+        mode,
+        vehicleType,
+        departureValue,
+        tripDraft,
+        corridorDraft,
+      }),
+    }),
+    [mode, vehicleType, departureValue, tripDraft, corridorDraft],
+  );
 
   useEffect(() => {
     setDepartureValue((current) =>
@@ -383,9 +393,16 @@ interface FocusedItemEntry {
   readonly target: MapFocusTarget;
 }
 
-function useFocusedMapItem(requestState: PlanRequestState) {
+function useFocusedMapItem(
+  requestState: PlanRequestState,
+  initialFocusedItem: MapFocusTarget | null = null,
+) {
   const readyState = requestState.status === "ready" ? requestState : null;
-  const [entry, setEntry] = useState<FocusedItemEntry | null>(null);
+  const [entry, setEntry] = useState<FocusedItemEntry | null>(() =>
+    readyState !== null && initialFocusedItem !== null
+      ? { readyState, target: initialFocusedItem }
+      : null,
+  );
 
   const focusedItem = entry !== null && entry.readyState === readyState ? entry.target : null;
 
@@ -447,17 +464,46 @@ export function AppShell({
   initialVehicleType = "e10",
   initialRequestState,
 }: AppShellProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const sheetBodyId = useId();
-  const [mobileView, setMobileView] = useState<MobileView>("list");
+  const controlsRef = useRef<PlanningControlsHandle>(null);
+
+  const {
+    initialControls,
+    initialRequestState: resolvedInitialRequestState,
+    initialFocusedItem,
+    initialMobileView,
+    captureForLocaleSwitch,
+  } = useAppShellHandoff({
+    locale,
+    defaults: {
+      mode: initialMode,
+      vehicleType: initialVehicleType,
+      requestState: initialRequestState,
+    },
+  });
+
+  const [mobileView, setMobileView] = useState<MobileView>(initialMobileView);
 
   const { requestState, runPlanRequest, cancelActiveRequest } = usePlanRequest({
-    initialState: initialRequestState,
+    initialState: resolvedInitialRequestState,
     defaultErrorMessage: t("tripForm.errors.generic"),
   });
 
-  const { focusedItem, handleFocusItem } = useFocusedMapItem(requestState);
+  const { focusedItem, handleFocusItem } = useFocusedMapItem(requestState, initialFocusedItem);
   const isReady = requestState.status === "ready";
+
+  const handleBeforeLocaleChange = useCallback(
+    (nextLocale: Locale) => {
+      captureForLocaleSwitch(nextLocale, {
+        ...(controlsRef.current?.getSnapshot() ?? initialControls),
+        requestState,
+        focusedItem,
+        mobileView,
+      });
+    },
+    [captureForLocaleSwitch, initialControls, requestState, focusedItem, mobileView],
+  );
 
   const handleResultsFocusItem = useCallback(
     (target: MapFocusTarget | null) => {
@@ -475,7 +521,7 @@ export function AppShell({
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-x-hidden bg-canvas text-ink">
-      <AppHeader />
+      <AppHeader onBeforeLocaleChange={handleBeforeLocaleChange} />
 
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <aside
@@ -521,8 +567,8 @@ export function AppShell({
             } min-h-0 flex-1 scroll-py-2 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-2 lg:flex lg:p-5`}
           >
             <PlanningControlsSection
-              initialMode={initialMode}
-              initialVehicleType={initialVehicleType}
+              initialControls={initialControls}
+              controlsRef={controlsRef}
               requestState={requestState}
               runPlanRequest={runPlanRequest}
               cancelActiveRequest={cancelActiveRequest}

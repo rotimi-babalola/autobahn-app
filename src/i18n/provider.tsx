@@ -6,13 +6,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { createFormatters, type LocaleFormatters } from "./formatters";
 import { createTranslator, getDictionary, type Dictionary, type Translator } from "./translate";
-import { DEFAULT_LOCALE, isLocale, LOCALE_STORAGE_KEY, type Locale } from "./types";
+import {
+  DEFAULT_LOCALE,
+  isLocale,
+  LOCALE_COOKIE_MAX_AGE_SECONDS,
+  LOCALE_COOKIE_NAME,
+  LOCALE_STORAGE_KEY,
+  type Locale,
+} from "./types";
 
 export interface I18nContextValue {
   readonly locale: Locale;
@@ -26,9 +34,15 @@ export interface I18nContextValue {
 export interface I18nProviderProps {
   readonly children: ReactNode;
   readonly initialLocale?: Locale;
+  readonly onLocaleChange?: (nextLocale: Locale) => void;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
+
+interface LocalLocaleOverride {
+  readonly forInitialLocale: Locale | undefined;
+  readonly locale: Locale;
+}
 
 type StoreListener = () => void;
 const storeListeners = new Set<StoreListener>();
@@ -74,6 +88,10 @@ function readStoredLocale(): Locale | null {
   }
 }
 
+function noopSubscribe(): () => void {
+  return () => {};
+}
+
 function getServerStoredLocale(): Locale | null {
   return null;
 }
@@ -91,34 +109,87 @@ function writeStoredLocale(locale: Locale): boolean {
   }
 }
 
-export function I18nProvider({ children, initialLocale = DEFAULT_LOCALE }: I18nProviderProps) {
+function buildLocaleCookie(locale: Locale, isSecure: boolean): string {
+  const base = `${LOCALE_COOKIE_NAME}=${locale}; Path=/; Max-Age=${LOCALE_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax`;
+  return isSecure ? `${base}; Secure` : base;
+}
+
+function writeLocaleCookie(locale: Locale): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+
+  try {
+    const isSecure = typeof window !== "undefined" && window.location?.protocol === "https:";
+    document.cookie = buildLocaleCookie(locale, isSecure);
+  } catch {
+    // Ignore cookie write errors (e.g. restricted storage/cookie environments).
+  }
+}
+
+export function I18nProvider({ children, initialLocale, onLocaleChange }: I18nProviderProps) {
+  const isAuthoritative = initialLocale !== undefined;
   const safeInitialLocale = isLocale(initialLocale) ? initialLocale : DEFAULT_LOCALE;
-  const [fallbackLocale, setFallbackLocale] = useState<Locale | null>(null);
+  const [localOverride, setLocalOverride] = useState<LocalLocaleOverride | null>(null);
+  const onLocaleChangeRef = useRef(onLocaleChange);
+
+  useEffect(() => {
+    onLocaleChangeRef.current = onLocaleChange;
+  }, [onLocaleChange]);
+
+  if (localOverride !== null && localOverride.forInitialLocale !== initialLocale) {
+    setLocalOverride(null);
+  }
+
+  const activeOverride =
+    localOverride !== null && localOverride.forInitialLocale === initialLocale
+      ? localOverride.locale
+      : null;
 
   const storedLocale = useSyncExternalStore(
-    subscribeLocaleStore,
-    readStoredLocale,
+    isAuthoritative ? noopSubscribe : subscribeLocaleStore,
+    isAuthoritative ? getServerStoredLocale : readStoredLocale,
     getServerStoredLocale,
   );
 
-  const locale = fallbackLocale ?? storedLocale ?? safeInitialLocale;
+  const locale = isAuthoritative
+    ? (activeOverride ?? safeInitialLocale)
+    : (activeOverride ?? storedLocale ?? DEFAULT_LOCALE);
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const setLocale = useCallback((nextLocale: Locale) => {
-    if (!isLocale(nextLocale)) {
-      return;
-    }
+  const setLocale = useCallback(
+    (nextLocale: Locale) => {
+      if (!isLocale(nextLocale) || nextLocale === locale) {
+        return;
+      }
 
-    if (writeStoredLocale(nextLocale)) {
-      setFallbackLocale(null);
-      notifyStoreListeners();
-    } else {
-      setFallbackLocale(nextLocale);
-    }
-  }, []);
+      writeLocaleCookie(nextLocale);
+
+      const navigateLocale = onLocaleChangeRef.current;
+
+      if (isAuthoritative) {
+        writeStoredLocale(nextLocale);
+        if (!navigateLocale) {
+          setLocalOverride({ forInitialLocale: initialLocale, locale: nextLocale });
+        }
+        navigateLocale?.(nextLocale);
+        return;
+      }
+
+      if (writeStoredLocale(nextLocale)) {
+        setLocalOverride(null);
+        notifyStoreListeners();
+      } else {
+        setLocalOverride({ forInitialLocale: initialLocale, locale: nextLocale });
+      }
+
+      navigateLocale?.(nextLocale);
+    },
+    [initialLocale, isAuthoritative, locale],
+  );
 
   const toggleLocale = useCallback(() => {
     setLocale(locale === "en" ? "de" : "en");

@@ -2,7 +2,9 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, hydrateRoot, type HydrationOptions, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import type { AppShellSlotProps } from "@/components/AppShell";
+import { resetAppShellHandoff } from "@/components/app-shell-handoff";
 import { resetSavedTripsStore } from "@/components/useSavedTrips";
+import { LOCALE_COOKIE_NAME } from "@/i18n";
 import { I18nProvider } from "@/i18n/provider";
 import { createEmptyAutobahnFeed } from "@/modules/autobahn-feed/types";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
@@ -245,6 +247,8 @@ export function createComponentTestHarness(): ComponentTestHarness {
     setup() {
       globalThis.IS_REACT_ACT_ENVIRONMENT = true;
       window.localStorage.clear();
+      document.cookie = `${LOCALE_COOKIE_NAME}=; Path=/; Max-Age=0`;
+      resetAppShellHandoff();
       resetSavedTripsStore();
       document.documentElement.lang = "en";
       currentContainer = document.createElement("div");
@@ -256,6 +260,8 @@ export function createComponentTestHarness(): ComponentTestHarness {
       currentContainer?.remove();
       currentContainer = null;
       window.localStorage.clear();
+      document.cookie = `${LOCALE_COOKIE_NAME}=; Path=/; Max-Age=0`;
+      resetAppShellHandoff();
       resetSavedTripsStore();
       document.documentElement.lang = "en";
       vi.restoreAllMocks();
