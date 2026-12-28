@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { ImageResponse } from "next/og";
 
 export const alt =
@@ -10,6 +12,55 @@ export const size = {
 
 export const contentType = "image/png";
 
+const INTER_FONT_FAMILY = "Inter";
+
+const OG_PALETTE = {
+  canvas: "#000000",
+  elevated: "#282828",
+  inkOnDark: "#ffffff",
+  mute: "#afafaf",
+} as const;
+
+const OG_RADIUS = {
+  card: "16px",
+  pill: "999px",
+} as const;
+
+interface InterFontSpec {
+  readonly weight: 400 | 500 | 700;
+  readonly filename: string;
+}
+
+const INTER_FONT_SPECS: readonly InterFontSpec[] = [
+  { weight: 400, filename: "inter-latin-400-normal.woff" },
+  { weight: 500, filename: "inter-latin-500-normal.woff" },
+  { weight: 700, filename: "inter-latin-700-normal.woff" },
+];
+
+type ImageResponseFonts = NonNullable<
+  NonNullable<ConstructorParameters<typeof ImageResponse>[1]>["fonts"]
+>;
+
+let cachedInterFontsPromise: Promise<ImageResponseFonts> | null = null;
+
+function loadInterFonts(): Promise<ImageResponseFonts> {
+  if (!cachedInterFontsPromise) {
+    const fontsDir = path.join(process.cwd(), "src", "assets", "fonts");
+    cachedInterFontsPromise = Promise.all(
+      INTER_FONT_SPECS.map(async (spec) => ({
+        name: INTER_FONT_FAMILY,
+        data: await readFile(path.join(fontsDir, spec.filename)),
+        weight: spec.weight,
+        style: "normal" as const,
+      })),
+    ).catch((error: unknown) => {
+      cachedInterFontsPromise = null;
+      throw error;
+    });
+  }
+  return cachedInterFontsPromise;
+}
+
 interface FeaturePill {
   readonly label: string;
   readonly dotColor: "#e11900" | "#f59e0b" | "#05944f";
@@ -21,7 +72,9 @@ const FEATURE_PILLS: readonly FeaturePill[] = [
   { label: "Off-exit fuel & EV stops", dotColor: "#05944f" },
 ];
 
-export default function OpenGraphImage(): ImageResponse {
+export default async function OpenGraphImage(): Promise<ImageResponse> {
+  const fonts = await loadInterFonts();
+
   return new ImageResponse(
     <div
       style={{
@@ -30,10 +83,10 @@ export default function OpenGraphImage(): ImageResponse {
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        backgroundColor: "#000000",
-        color: "#ffffff",
+        backgroundColor: OG_PALETTE.canvas,
+        color: OG_PALETTE.inkOnDark,
         padding: "64px 72px",
-        fontFamily: "sans-serif",
+        fontFamily: INTER_FONT_FAMILY,
       }}
     >
       <div
@@ -57,8 +110,8 @@ export default function OpenGraphImage(): ImageResponse {
             style={{
               width: "80px",
               height: "80px",
-              borderRadius: "16px",
-              backgroundColor: "#282828",
+              borderRadius: OG_RADIUS.card,
+              backgroundColor: OG_PALETTE.elevated,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -71,11 +124,11 @@ export default function OpenGraphImage(): ImageResponse {
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
             >
-              <path d="M176 416L220 96H244L224 416H176Z" fill="#ffffff" />
-              <path d="M336 416L292 96H268L288 416H336Z" fill="#ffffff" />
-              <rect x="248" y="136" width="16" height="52" rx="8" fill="#ffffff" />
-              <rect x="248" y="230" width="16" height="56" rx="8" fill="#ffffff" />
-              <rect x="248" y="330" width="16" height="62" rx="8" fill="#ffffff" />
+              <path d="M176 416L220 96H244L224 416H176Z" fill={OG_PALETTE.inkOnDark} />
+              <path d="M336 416L292 96H268L288 416H336Z" fill={OG_PALETTE.inkOnDark} />
+              <rect x="248" y="136" width="16" height="52" rx="8" fill={OG_PALETTE.inkOnDark} />
+              <rect x="248" y="230" width="16" height="56" rx="8" fill={OG_PALETTE.inkOnDark} />
+              <rect x="248" y="330" width="16" height="62" rx="8" fill={OG_PALETTE.inkOnDark} />
             </svg>
           </div>
           <div
@@ -83,8 +136,7 @@ export default function OpenGraphImage(): ImageResponse {
               display: "flex",
               fontSize: "24px",
               fontWeight: 500,
-              color: "#afafaf",
-              letterSpacing: "-0.01em",
+              color: OG_PALETTE.mute,
             }}
           >
             Germany · Live route intelligence
@@ -96,13 +148,12 @@ export default function OpenGraphImage(): ImageResponse {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "#282828",
-            color: "#ffffff",
-            borderRadius: "999px",
+            backgroundColor: OG_PALETTE.elevated,
+            color: OG_PALETTE.inkOnDark,
+            borderRadius: OG_RADIUS.pill,
             padding: "12px 24px",
             fontSize: "22px",
-            fontWeight: 700,
-            letterSpacing: "0.02em",
+            fontWeight: 500,
           }}
         >
           EN / DE
@@ -123,8 +174,7 @@ export default function OpenGraphImage(): ImageResponse {
             fontSize: "82px",
             fontWeight: 700,
             lineHeight: 1.05,
-            letterSpacing: "-0.03em",
-            color: "#ffffff",
+            color: OG_PALETTE.inkOnDark,
           }}
         >
           Autobahn Co-Pilot
@@ -136,7 +186,7 @@ export default function OpenGraphImage(): ImageResponse {
             fontSize: "30px",
             fontWeight: 400,
             lineHeight: 1.38,
-            color: "#afafaf",
+            color: OG_PALETTE.mute,
           }}
         >
           Live closures, roadworks, ETA-aligned weather &amp; NINA alerts, holiday congestion, and
@@ -161,9 +211,9 @@ export default function OpenGraphImage(): ImageResponse {
               flexDirection: "row",
               alignItems: "center",
               gap: "12px",
-              backgroundColor: "#282828",
-              color: "#ffffff",
-              borderRadius: "999px",
+              backgroundColor: OG_PALETTE.elevated,
+              color: OG_PALETTE.inkOnDark,
+              borderRadius: OG_RADIUS.pill,
               padding: "15px 24px",
               fontSize: "21px",
               fontWeight: 500,
@@ -173,7 +223,7 @@ export default function OpenGraphImage(): ImageResponse {
               style={{
                 width: "12px",
                 height: "12px",
-                borderRadius: "999px",
+                borderRadius: OG_RADIUS.pill,
                 backgroundColor: pill.dotColor,
               }}
             />
@@ -184,6 +234,7 @@ export default function OpenGraphImage(): ImageResponse {
     </div>,
     {
       ...size,
+      fonts,
     },
   );
 }
