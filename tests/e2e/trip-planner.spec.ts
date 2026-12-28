@@ -18,7 +18,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
     const mapStyleResponsePromise = waitForMapStyleResponse(page);
 
     const startMs = Date.now();
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto("/en", { waitUntil: "domcontentloaded" });
 
     const heading = page.getByRole("heading", { level: 1, name: "Bahnblick" });
     const modeSwitcher = page.getByRole("tablist", { name: "Planning mode" });
@@ -148,7 +148,8 @@ test.describe("Core A->B Trip Planner E2E", () => {
       });
       await expect(demoPricesNotice).toBeVisible();
       await expect(demoPricesNotice.getByText("Demo prices", { exact: true })).toBeVisible();
-      await expect(demoPricesNotice.getByText(/TANKERKOENIG_API_KEY/)).toBeVisible();
+      await expect(demoPricesNotice.getByText(/do not reflect live station rates/)).toBeVisible();
+      await expect(demoPricesNotice.getByText(/TANKERKOENIG_API_KEY/)).toHaveCount(0);
 
       await expect(wertheimCard).toBeVisible();
       await expect(wertheimCard.getByRole("heading", { name: "Autohof Wertheim" })).toBeVisible();

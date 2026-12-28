@@ -5,7 +5,7 @@ import { APP_NAME } from "@/lib/brand";
 import { assertServerRuntime, getServerEnv } from "@/lib/env";
 import { buildLocalizedPath, stripQueryAndHash } from "@/lib/locale-routing";
 
-assertServerRuntime("Root SEO metadata");
+assertServerRuntime("Localized SEO metadata");
 
 export const ROOT_VIEWPORT: Viewport = {
   width: "device-width",
@@ -38,19 +38,23 @@ function getAlternateOpenGraphLocales(locale: Locale): string[] {
   );
 }
 
-function buildMetadataDocument(params: {
-  readonly locale: Locale;
-  readonly canonicalUrl: string;
-  readonly alternates: NonNullable<Metadata["alternates"]>;
-  readonly subject: string;
-}): Metadata {
-  assertServerRuntime(params.subject);
+export function buildLocalizedMetadata(locale: Locale, subPath = ""): Metadata {
+  assertServerRuntime("Localized SEO metadata");
   const { SITE_URL } = getServerEnv();
-  const { seo } = getDictionary(params.locale);
+  const { seo } = getDictionary(locale);
+  const cleanSubPath = stripQueryAndHash(subPath);
+  const canonicalPath = buildLocalizedPath(locale, cleanSubPath);
 
   return {
     metadataBase: new URL(SITE_URL),
-    alternates: params.alternates,
+    alternates: {
+      canonical: canonicalPath,
+      languages: {
+        de: buildLocalizedPath("de", cleanSubPath),
+        en: buildLocalizedPath("en", cleanSubPath),
+        "x-default": buildLocalizedPath(DEFAULT_LOCALE, cleanSubPath),
+      },
+    },
     title: {
       default: seo.title,
       template: seo.titleTemplate,
@@ -61,9 +65,9 @@ function buildMetadataDocument(params: {
       siteName: APP_NAME,
       title: seo.title,
       description: seo.description,
-      url: params.canonicalUrl,
-      locale: OPEN_GRAPH_LOCALE[params.locale],
-      alternateLocale: getAlternateOpenGraphLocales(params.locale),
+      url: canonicalPath,
+      locale: OPEN_GRAPH_LOCALE[locale],
+      alternateLocale: getAlternateOpenGraphLocales(locale),
     },
     twitter: {
       card: "summary_large_image",
@@ -73,34 +77,4 @@ function buildMetadataDocument(params: {
     appleWebApp: APPLE_WEB_APP,
     icons: SITE_ICONS,
   };
-}
-
-export function buildLocalizedMetadata(locale: Locale, subPath = ""): Metadata {
-  const cleanSubPath = stripQueryAndHash(subPath);
-  const canonicalPath = buildLocalizedPath(locale, cleanSubPath);
-
-  return buildMetadataDocument({
-    locale,
-    canonicalUrl: canonicalPath,
-    alternates: {
-      canonical: canonicalPath,
-      languages: {
-        de: buildLocalizedPath("de", cleanSubPath),
-        en: buildLocalizedPath("en", cleanSubPath),
-        "x-default": buildLocalizedPath(DEFAULT_LOCALE, cleanSubPath),
-      },
-    },
-    subject: "Localized SEO metadata",
-  });
-}
-
-export function buildRootMetadata(): Metadata {
-  return buildMetadataDocument({
-    locale: DEFAULT_LOCALE,
-    canonicalUrl: "/",
-    alternates: {
-      canonical: "/",
-    },
-    subject: "Root SEO metadata",
-  });
 }
