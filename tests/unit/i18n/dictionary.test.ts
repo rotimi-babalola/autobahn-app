@@ -7,6 +7,7 @@ import {
   dictionaries,
   getDictionary,
   isLocale,
+  LOCALE_COOKIE_NAME,
   LOCALE_STORAGE_KEY,
   SUPPORTED_LOCALES,
   translate,
@@ -49,6 +50,7 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(SUPPORTED_LOCALES).toEqual(["en", "de"]);
     expect(DEFAULT_LOCALE).toBe("en");
     expect(LOCALE_STORAGE_KEY).toBe("autobahn-copilot.locale");
+    expect(LOCALE_COOKIE_NAME).toBe("NEXT_LOCALE");
 
     expect(isLocale("en")).toBe(true);
     expect(isLocale("de")).toBe(true);
@@ -151,6 +153,48 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(translate("en", "demoPrices.setupHint")).toContain(".env.local");
     expect(translate("de", "demoPrices.setupHint")).toContain("TANKERKOENIG_API_KEY");
     expect(translate("de", "demoPrices.setupHint")).toContain(".env.local");
+  });
+
+  it("defines bilingual SEO titles, templates, and descriptions within SERP budgets and target keywords", () => {
+    expect(translate("en", "seo.titleTemplate")).toBe("%s | Bahnblick");
+    expect(translate("de", "seo.titleTemplate")).toBe("%s | Bahnblick");
+
+    const enTitle = translate("en", "seo.title");
+    const enDescription = translate("en", "seo.description");
+    expect(enTitle.length).toBeGreaterThanOrEqual(55);
+    expect(enTitle.length).toBeLessThanOrEqual(65);
+    expect(enTitle).toContain("Bahnblick");
+    expect(enTitle).toMatch(/autobahn/i);
+
+    expect(enDescription.length).toBeGreaterThanOrEqual(130);
+    expect(enDescription.length).toBeLessThanOrEqual(160);
+    expect(enDescription).toMatch(/closures/i);
+    expect(enDescription).toMatch(/roadworks/i);
+    expect(enDescription).toMatch(/DWD/);
+    expect(enDescription).toMatch(/NINA/);
+    expect(enDescription).toMatch(/Reisewelle/);
+    expect(enDescription).toMatch(/fuel/i);
+    expect(enDescription).toMatch(/\bEV\b/);
+
+    const deTitle = translate("de", "seo.title");
+    const deDescription = translate("de", "seo.description");
+    expect(deTitle.length).toBeGreaterThanOrEqual(55);
+    expect(deTitle.length).toBeLessThanOrEqual(65);
+    expect(deTitle).toContain("Bahnblick");
+
+    expect(deDescription.length).toBeGreaterThanOrEqual(130);
+    expect(deDescription.length).toBeLessThanOrEqual(160);
+
+    const combinedDeSeo = `${deTitle} ${deDescription}`;
+    expect(combinedDeSeo).toMatch(/Autobahn/);
+    expect(combinedDeSeo).toMatch(/Baustellen/);
+    expect(combinedDeSeo).toMatch(/Sperrungen/);
+    expect(combinedDeSeo).toMatch(/DWD/);
+    expect(combinedDeSeo).toMatch(/NINA/);
+    expect(combinedDeSeo).toMatch(/Reisewelle/);
+    expect(combinedDeSeo).toMatch(/günstig tanken/i);
+    expect(combinedDeSeo).toMatch(/Laden/i);
+    expect(combinedDeSeo).toMatch(/\bEV\b/);
   });
 
   it("interpolates typed placeholders accurately in both EN and DE via translate and createTranslator", () => {

@@ -1,7 +1,9 @@
 import "server-only";
 import type { Metadata, Viewport } from "next";
+import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
 import { assertServerRuntime, getServerEnv } from "@/lib/env";
+import { buildLocalizedPath, stripQueryAndHash } from "@/lib/locale-routing";
 
 assertServerRuntime("Root SEO metadata");
 
@@ -11,50 +13,94 @@ export const ROOT_VIEWPORT: Viewport = {
   themeColor: "#000000",
 };
 
-const ROOT_TITLE_DEFAULT = `${APP_NAME} — Live Autobahn Traffic, Roadworks, Weather & Fuel/EV`;
-const ROOT_TITLE_TEMPLATE = `%s | ${APP_NAME}`;
-const ROOT_DESCRIPTION =
-  "Live German Autobahn closures, roadworks, ETA-aligned DWD weather & NINA alerts, Reisewelle holiday congestion, and off-exit fuel or EV charging stops.";
+const OPEN_GRAPH_LOCALE: Readonly<Record<Locale, string>> = {
+  en: "en_US",
+  de: "de_DE",
+};
 
-export function buildRootMetadata(): Metadata {
-  assertServerRuntime("Root SEO metadata");
+const APPLE_WEB_APP: NonNullable<Metadata["appleWebApp"]> = {
+  capable: true,
+  statusBarStyle: "default",
+  title: APP_NAME,
+};
+
+const SITE_ICONS: NonNullable<Metadata["icons"]> = {
+  icon: [
+    { url: "/icon.svg", type: "image/svg+xml" },
+    { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+  ],
+  apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+};
+
+function getAlternateOpenGraphLocales(locale: Locale): string[] {
+  return SUPPORTED_LOCALES.filter((candidate) => candidate !== locale).map(
+    (candidate) => OPEN_GRAPH_LOCALE[candidate],
+  );
+}
+
+function buildMetadataDocument(params: {
+  readonly locale: Locale;
+  readonly canonicalUrl: string;
+  readonly alternates: NonNullable<Metadata["alternates"]>;
+  readonly subject: string;
+}): Metadata {
+  assertServerRuntime(params.subject);
   const { SITE_URL } = getServerEnv();
+  const { seo } = getDictionary(params.locale);
 
   return {
     metadataBase: new URL(SITE_URL),
-    alternates: {
-      canonical: "/",
-    },
+    alternates: params.alternates,
     title: {
-      default: ROOT_TITLE_DEFAULT,
-      template: ROOT_TITLE_TEMPLATE,
+      default: seo.title,
+      template: seo.titleTemplate,
     },
-    description: ROOT_DESCRIPTION,
+    description: seo.description,
     openGraph: {
       type: "website",
       siteName: APP_NAME,
-      title: ROOT_TITLE_DEFAULT,
-      description: ROOT_DESCRIPTION,
-      url: "/",
-      locale: "en_US",
-      alternateLocale: ["de_DE"],
+      title: seo.title,
+      description: seo.description,
+      url: params.canonicalUrl,
+      locale: OPEN_GRAPH_LOCALE[params.locale],
+      alternateLocale: getAlternateOpenGraphLocales(params.locale),
     },
     twitter: {
       card: "summary_large_image",
-      title: ROOT_TITLE_DEFAULT,
-      description: ROOT_DESCRIPTION,
+      title: seo.title,
+      description: seo.description,
     },
-    appleWebApp: {
-      capable: true,
-      statusBarStyle: "default",
-      title: APP_NAME,
-    },
-    icons: {
-      icon: [
-        { url: "/icon.svg", type: "image/svg+xml" },
-        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      ],
-      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-    },
+    appleWebApp: APPLE_WEB_APP,
+    icons: SITE_ICONS,
   };
+}
+
+export function buildLocalizedMetadata(locale: Locale, subPath = ""): Metadata {
+  const cleanSubPath = stripQueryAndHash(subPath);
+  const canonicalPath = buildLocalizedPath(locale, cleanSubPath);
+
+  return buildMetadataDocument({
+    locale,
+    canonicalUrl: canonicalPath,
+    alternates: {
+      canonical: canonicalPath,
+      languages: {
+        de: buildLocalizedPath("de", cleanSubPath),
+        en: buildLocalizedPath("en", cleanSubPath),
+        "x-default": buildLocalizedPath(DEFAULT_LOCALE, cleanSubPath),
+      },
+    },
+    subject: "Localized SEO metadata",
+  });
+}
+
+export function buildRootMetadata(): Metadata {
+  return buildMetadataDocument({
+    locale: DEFAULT_LOCALE,
+    canonicalUrl: "/",
+    alternates: {
+      canonical: "/",
+    },
+    subject: "Root SEO metadata",
+  });
 }
