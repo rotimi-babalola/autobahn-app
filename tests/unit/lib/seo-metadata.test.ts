@@ -120,7 +120,7 @@ describe("root SEO metadata builder (src/lib/seo-metadata.ts)", () => {
     expect(meta.appleWebApp).toEqual({
       capable: true,
       statusBarStyle: "default",
-      title: "Autobahn",
+      title: "Bahnblick",
     });
 
     expect(meta.icons).toEqual({

@@ -301,6 +301,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
         ?.getAttribute("aria-pressed"),
     ).toBe("false");
     expect(container.textContent).toContain("Bereit zur Planung");
+    expect(header?.textContent).toContain("Bahnblick");
 
     // Active shell state preserved
     expect(container.querySelector('[data-testid="draft-origin"]')?.textContent).toBe("München");

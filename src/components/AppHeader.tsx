@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import { useI18n } from "@/i18n/provider";
+import { APP_NAME } from "@/lib/brand";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
 
 export const AppHeader = memo(function AppHeader() {
@@ -30,7 +31,7 @@ export const AppHeader = memo(function AppHeader() {
           </svg>
         </span>
         <h1 className="font-display truncate text-base font-bold text-ink lg:text-xl">
-          {t("app.name")}
+          {APP_NAME}
         </h1>
       </div>
 

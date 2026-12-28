@@ -3,7 +3,6 @@ import type { AllParityChecksTrue, AssertPlaceholderParity, DictionaryShape } fr
 
 export const de = {
   app: {
-    name: "Bahnblick",
     tagline:
       "Aktuelle Sperrungen, Baustellen, Wetterwarnungen sowie günstige Tank- und Ladestopps entlang deutscher Autobahnen.",
     languageLabel: "Sprache",
