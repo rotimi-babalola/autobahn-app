@@ -15,7 +15,7 @@ import type {
 
 export const en = {
   app: {
-    name: "Autobahn Co-Pilot",
+    name: "Bahnblick",
     tagline:
       "Live closures, roadworks, weather alerts, and off-exit fuel or EV stops along German motorways.",
     languageLabel: "Language",
