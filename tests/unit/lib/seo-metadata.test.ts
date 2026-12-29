@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildLocalizedMetadata, ROOT_VIEWPORT } from "@/lib/seo-metadata";
+import { buildCorridorMetadata, buildLocalizedMetadata, ROOT_VIEWPORT } from "@/lib/seo-metadata";
 
 const PUBLIC_DIR = path.resolve(import.meta.dirname, "../../../public");
 
@@ -265,6 +265,97 @@ describe("localized SEO metadata builder (src/lib/seo-metadata.ts)", () => {
     expect(existsSync(path.join(PUBLIC_DIR, "icon.svg"))).toBe(true);
     expect(existsSync(path.join(PUBLIC_DIR, "icon-192.png"))).toBe(true);
     expect(existsSync(path.join(PUBLIC_DIR, "apple-touch-icon.png"))).toBe(true);
+  });
+
+  it("builds localized per-corridor metadata with normalized road ID, SERP budgets, canonical URL, and reciprocal hreflang alternates", () => {
+    vi.stubEnv("SITE_URL", "https://bahnblick.de");
+
+    const deA3 = buildCorridorMetadata("de", " a 3 ");
+    const enA3 = buildCorridorMetadata("en", "a3");
+    const enA100 = buildCorridorMetadata("en", "A100");
+    const deA100 = buildCorridorMetadata("de", "A100");
+
+    expect(typeof deA3.title).toBe("string");
+    expect(typeof enA3.title).toBe("string");
+    expect(deA3.title).not.toBe(enA3.title);
+    expect(deA3.description).not.toBe(enA3.description);
+
+    // Final rendered titles (plain title + " | Bahnblick") stay within SERP budget
+    const renderedDeA3Title = `${String(deA3.title)} | Bahnblick`;
+    const renderedEnA3Title = `${String(enA3.title)} | Bahnblick`;
+    const renderedDeA100Title = `${String(deA100.title)} | Bahnblick`;
+    const renderedEnA100Title = `${String(enA100.title)} | Bahnblick`;
+
+    for (const rendered of [
+      renderedDeA3Title,
+      renderedEnA3Title,
+      renderedDeA100Title,
+      renderedEnA100Title,
+    ]) {
+      expect(rendered.length).toBeGreaterThanOrEqual(50);
+      expect(rendered.length).toBeLessThanOrEqual(65);
+    }
+
+    expect(deA3.title).toContain("A3");
+    expect(enA3.title).toContain("A3");
+    expect(enA100.title).toContain("A100");
+    expect(deA100.title).toContain("A100");
+
+    const enDesc = enA3.description as string;
+    const deDesc = deA3.description as string;
+    expect(enDesc.length).toBeGreaterThanOrEqual(130);
+    expect(enDesc.length).toBeLessThanOrEqual(160);
+    expect(deDesc.length).toBeGreaterThanOrEqual(130);
+    expect(deDesc.length).toBeLessThanOrEqual(160);
+
+    expect(`${String(enA3.title)} ${enDesc}`).toMatch(/A3/);
+    expect(`${String(enA3.title)} ${enDesc}`).toMatch(/closures/i);
+    expect(`${String(enA3.title)} ${enDesc}`).toMatch(/roadworks/i);
+    expect(`${String(enA3.title)} ${enDesc}`).toMatch(/weather/i);
+    expect(`${String(enA3.title)} ${enDesc}`).toMatch(/fuel/i);
+    expect(`${String(enA3.title)} ${enDesc}`).toMatch(/\bEV\b/);
+
+    expect(`${String(deA3.title)} ${deDesc}`).toMatch(/A3/);
+    expect(`${String(deA3.title)} ${deDesc}`).toMatch(/Sperrungen/);
+    expect(`${String(deA3.title)} ${deDesc}`).toMatch(/Baustellen/);
+    expect(`${String(deA3.title)} ${deDesc}`).toMatch(/Wetter/);
+    expect(`${String(deA3.title)} ${deDesc}`).toMatch(/Tank/i);
+    expect(`${String(deA3.title)} ${deDesc}`).toMatch(/\bEV\b/);
+
+    expect(deA3.alternates).toEqual({
+      canonical: "/de/autobahn/a3",
+      languages: {
+        de: "/de/autobahn/a3",
+        en: "/en/autobahn/a3",
+        "x-default": "/en/autobahn/a3",
+      },
+    });
+    expect(enA3.alternates).toEqual({
+      canonical: "/en/autobahn/a3",
+      languages: {
+        de: "/de/autobahn/a3",
+        en: "/en/autobahn/a3",
+        "x-default": "/en/autobahn/a3",
+      },
+    });
+
+    expect(deA3.openGraph?.url).toBe("/de/autobahn/a3");
+    expect(deA3.openGraph?.title).toBe(renderedDeA3Title);
+    expect(deA3.openGraph?.locale).toBe("de_DE");
+    expect(deA3.openGraph?.alternateLocale).toEqual(["en_US"]);
+    expect(deA3.openGraph).not.toHaveProperty("images");
+    expect(deA3.twitter?.title).toBe(renderedDeA3Title);
+    expect(deA3.twitter).not.toHaveProperty("images");
+
+    expect(enA3.openGraph?.url).toBe("/en/autobahn/a3");
+    expect(enA3.openGraph?.title).toBe(renderedEnA3Title);
+    expect(enA3.openGraph?.locale).toBe("en_US");
+    expect(enA3.openGraph?.alternateLocale).toEqual(["de_DE"]);
+    expect(enA3.openGraph).not.toHaveProperty("images");
+    expect(enA3.twitter?.title).toBe(renderedEnA3Title);
+    expect(enA3.twitter).not.toHaveProperty("images");
+
+    expect(() => buildCorridorMetadata("en", "invalid")).toThrow(/Invalid Autobahn/i);
   });
 
   it("rejects browser runtimes and invalid SITE_URL values via server-only enforcement", async () => {

@@ -41,6 +41,8 @@ export type KnownDegradedSource =
 export type AutobahnServiceKey =
   "roadworks" | "closure" | "warning" | "parking_lorry" | "electric_charging_station";
 
+export const MAJOR_AUTOBAHN_IDS = ["A1", "A2", "A3", "A5", "A7", "A9"] as const;
+
 const AUTOBAHN_ID_REGEX = /^A\s?(\d{1,3})$/i;
 
 export function normalizeAutobahnId(raw: string): string | undefined {
@@ -49,6 +51,29 @@ export function normalizeAutobahnId(raw: string): string | undefined {
     return undefined;
   }
   return `A${match[1]}`;
+}
+
+function parseAutobahnNumber(roadId: string): number {
+  const match = AUTOBAHN_ID_REGEX.exec(roadId.trim());
+  if (!match) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return Number.parseInt(match[1] ?? "", 10);
+}
+
+export function compareAutobahnIds(a: string, b: string): number {
+  const numA = parseAutobahnNumber(a);
+  const numB = parseAutobahnNumber(b);
+  if (numA !== numB) {
+    return numA - numB;
+  }
+  if (a < b) {
+    return -1;
+  }
+  if (a > b) {
+    return 1;
+  }
+  return 0;
 }
 
 export function normalizeUniqueRoadIds(rawRoadIds: readonly unknown[]): string[] {
@@ -68,6 +93,18 @@ export function normalizeUniqueRoadIds(rawRoadIds: readonly unknown[]): string[]
   }
 
   return unique;
+}
+
+export function sortAutobahnIds(rawRoadIds: readonly unknown[]): string[] {
+  return normalizeUniqueRoadIds(rawRoadIds).sort(compareAutobahnIds);
+}
+
+export function toAutobahnSlug(roadId: string): string {
+  const normalized = normalizeAutobahnId(roadId);
+  if (normalized === undefined) {
+    throw new RangeError(`Invalid Autobahn road identifier: "${roadId}".`);
+  }
+  return normalized.toLowerCase();
 }
 
 export type TripReasonKey =

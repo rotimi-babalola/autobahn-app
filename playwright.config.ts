@@ -1,3 +1,5 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 const CHROMIUM_WEBGL_LAUNCH_ARGS = [
@@ -8,11 +10,25 @@ const CHROMIUM_WEBGL_LAUNCH_ARGS = [
   "--enable-unsafe-swiftshader",
 ];
 
+function quotePosixShellArg(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 const parsedPort = Number(process.env.PLAYWRIGHT_PORT);
 const E2E_PORT =
   Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 3100;
 const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
-const START_SERVER_COMMAND = `pnpm run start --hostname 127.0.0.1 --port ${E2E_PORT}`;
+const UPSTREAM_MOCK_PRELOAD_URL = pathToFileURL(
+  path.resolve(__dirname, "tests/e2e/upstream-mock-preload.mjs"),
+).href;
+const START_NODE_OPTIONS = [
+  `--import=${UPSTREAM_MOCK_PRELOAD_URL}`,
+  process.env.NODE_OPTIONS?.trim() ?? "",
+]
+  .filter((option) => option.length > 0)
+  .join(" ");
+const NEXT_BIN = quotePosixShellArg(path.resolve(__dirname, "node_modules/.bin/next"));
+const START_SERVER_COMMAND = `NODE_OPTIONS=${quotePosixShellArg(START_NODE_OPTIONS)} ${NEXT_BIN} start --hostname 127.0.0.1 --port ${E2E_PORT}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { mapApiError, parseJsonWithSchema } from "@/app/api/_lib/bff";
-import { assembleTripPlan } from "@/app/api/_lib/trip-plan";
+import { assembleTripPlan } from "@/lib/trip-plan";
 import { TripPlanRequestSchema } from "@/lib/api-schemas";
 import { buildTripRoute } from "@/modules/route-engine";
 

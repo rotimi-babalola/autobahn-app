@@ -1,7 +1,14 @@
 import { de } from "@/i18n/de";
 import { en } from "@/i18n/en";
+import { translate } from "@/i18n/translate";
 import { expect, test } from "./fixtures";
-import { expectMapReady, gotoHydratedApp, isMobileProject, waitForApiResponse } from "./helpers";
+import {
+  expectMapReady,
+  expectTouchTargetAtLeast44,
+  gotoHydratedApp,
+  isMobileProject,
+  waitForApiResponse,
+} from "./helpers";
 
 test.describe("Corridor Explorer (A3) E2E", () => {
   test("fetches /api/roads, inspects live A3 corridor conditions and EV/fuel stops, and dismisses map details dialog via close button and Escape", async ({
@@ -385,6 +392,173 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
       await expect(page.getByRole("region", { name: "Motorway EV charging stops" })).toBeVisible();
       expect(offlineApi.corridorRequests).toHaveLength(1);
+      runtimeHealth.assertClean();
+    });
+  });
+
+  test("hydrates SSR corridor page /en/autobahn/a3 with preloaded road catalog, supports EV/Diesel re-submit, preserves state across EN <-> DE, resets on sibling corridor navigation, and meets mobile touch targets", async ({
+    page,
+    offlineApi,
+    runtimeHealth,
+  }, testInfo) => {
+    const isMobile = isMobileProject(testInfo);
+
+    await test.step("Hydrate /en/autobahn/a3 with A3 pre-selected and zero /api/roads fetch on mount", async () => {
+      await gotoHydratedApp(page, "/en/autobahn/a3");
+
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page).toHaveTitle(
+        `${translate("en", "seo.corridorTitle", { roadId: "A3" })} | Bahnblick`,
+      );
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "corridorPage.heading", { roadId: "A3" }),
+      );
+
+      expect(offlineApi.roadsRequests).toBe(0);
+      expect(offlineApi.corridorRequests).toHaveLength(0);
+
+      await expect(
+        page
+          .getByRole("tablist", { name: "Planning mode" })
+          .getByRole("tab", { name: "Corridor Explorer" }),
+      ).toHaveAttribute("aria-selected", "true");
+
+      const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+      const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
+      await expect(roadSelect).toBeEnabled();
+      await expect(roadSelect).toHaveValue("A3");
+      await expect(roadSelect.locator('option[value="A7"]')).toHaveCount(1);
+
+      await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "A3 | AS Aschaffenburg-West" })).toBeVisible();
+      await expect(
+        page
+          .getByRole("region", { name: "Off-exit fuel stops" })
+          .getByRole("heading", { name: "JET OFFENBACH SÜDRING" }),
+      ).toBeVisible();
+    });
+
+    await test.step("Re-submit preloaded A3 corridor with EV, Diesel, and updated departure time", async () => {
+      const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
+      const vehicleGroup = corridorPanel.getByRole("radiogroup", {
+        name: "Vehicle fuel / power",
+      });
+
+      await vehicleGroup.getByRole("radio", { name: "EV", exact: true }).click();
+      const evResponsePromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "ev" },
+      });
+      await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
+      await evResponsePromise;
+
+      await expect(
+        page
+          .getByRole("region", { name: "Motorway EV charging stops" })
+          .getByRole("heading", { name: "Fastned A3 Limburg-Süd" }),
+      ).toBeVisible();
+
+      const departureInput = corridorPanel.getByLabel("Departure", { exact: true });
+      await departureInput.fill("2026-11-16T12:30");
+      await vehicleGroup.getByRole("radio", { name: "Diesel", exact: true }).click();
+      const dieselResponsePromise = waitForApiResponse(page, {
+        path: "/api/corridor/A3",
+        query: { vehicleType: "diesel" },
+      });
+      await corridorPanel.getByRole("button", { name: "Inspect corridor" }).click();
+      await dieselResponsePromise;
+
+      expect(offlineApi.corridorRequests).toHaveLength(2);
+      expect(offlineApi.corridorRequests[1]).toMatchObject({
+        roadId: "A3",
+        vehicleType: "diesel",
+      });
+      expect(Date.parse(offlineApi.corridorRequests[1]?.departureIso ?? "")).toBe(
+        Date.parse("2026-11-16T12:30"),
+      );
+      expect(offlineApi.corridorRequests[1]?.departureIso).not.toBe(
+        offlineApi.corridorRequests[0]?.departureIso,
+      );
+      expect(offlineApi.roadsRequests).toBe(0);
+    });
+
+    await test.step("Switch EN -> DE preserving /de/autobahn/a3 path, active Diesel state, and zero extra API calls", async () => {
+      await page
+        .getByRole("group", { name: "Language" })
+        .getByRole("button", { name: "Switch language to German" })
+        .click();
+
+      await expect(page).toHaveURL(/\/de\/autobahn\/a3$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(
+        `${translate("de", "seo.corridorTitle", { roadId: "A3" })} | Bahnblick`,
+      );
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("de", "corridorPage.heading", { roadId: "A3" }),
+      );
+
+      const corridorPanelDe = page.getByRole("tabpanel", { name: "Korridor-Explorer" });
+      await expect(corridorPanelDe.getByLabel("Autobahn", { exact: true })).toHaveValue("A3");
+      await expect(
+        corridorPanelDe
+          .getByRole("radiogroup", { name: "Antrieb / Kraftstoff" })
+          .getByRole("radio", { name: "Diesel", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      expect(offlineApi.roadsRequests).toBe(0);
+      expect(offlineApi.corridorRequests).toHaveLength(2);
+    });
+
+    if (isMobile) {
+      await test.step("Verify mobile bottom sheet collapse/expand, Map/List switcher, and >= 44px touch targets", async () => {
+        const controlsPanel = page.getByRole("complementary", {
+          name: "Routenplanung und Ergebnisse",
+        });
+        const mobileSwitcher = page.getByRole("group", { name: "Ansicht wechseln" });
+        const mapButton = mobileSwitcher.getByRole("button", { name: "Karte", exact: true });
+        const listButton = mobileSwitcher.getByRole("button", { name: "Liste", exact: true });
+        const brandLink = page.locator("header a");
+        const submitButton = page
+          .getByRole("tabpanel", { name: "Korridor-Explorer" })
+          .getByRole("button", { name: "Korridor prüfen" });
+
+        await expectTouchTargetAtLeast44(brandLink, "Mobile brand home link");
+        await expectTouchTargetAtLeast44(mapButton, "Mobile Map switcher button");
+        await expectTouchTargetAtLeast44(listButton, "Mobile List switcher button");
+        await expectTouchTargetAtLeast44(submitButton, "Corridor submit button");
+
+        await mapButton.click();
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "map");
+
+        await listButton.click();
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "list");
+      });
+    }
+
+    await test.step("Navigate to sibling corridor /de/autobahn/a7 and verify clean state reset with A7 live data", async () => {
+      await gotoHydratedApp(page, "/de/autobahn/a7");
+
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("de", "corridorPage.heading", { roadId: "A7" }),
+      );
+
+      const corridorPanelA7 = page.getByRole("tabpanel", { name: "Korridor-Explorer" });
+      await expect(corridorPanelA7.getByLabel("Autobahn", { exact: true })).toHaveValue("A7");
+      await expect(
+        corridorPanelA7
+          .getByRole("radiogroup", { name: "Antrieb / Kraftstoff" })
+          .getByRole("radio", { name: "E10", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      await expect(page.getByRole("heading", { name: "A7 | AS Fulda-Mitte" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "A3 | AS Aschaffenburg-West" })).toHaveCount(
+        0,
+      );
+      expect(offlineApi.roadsRequests).toBe(0);
       runtimeHealth.assertClean();
     });
   });

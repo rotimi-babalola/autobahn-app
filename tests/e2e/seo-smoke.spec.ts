@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { Window } from "happy-dom";
 import { de } from "@/i18n/de";
 import { en } from "@/i18n/en";
+import { translate } from "@/i18n/translate";
 import { LOCALE_COOKIE_NAME, type Locale } from "@/i18n/types";
 import { resolveSiteUrl } from "@/lib/site-url";
 import { assertValidPng } from "../helpers/png";
@@ -521,5 +522,162 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       expect(geocodeResponse.headers()["location"]).toBeUndefined();
       expect(geocodeResponse.headers()["content-type"]).toMatch(/^application\/json\b/i);
     });
+  });
+
+  for (const corridorCase of [
+    {
+      locale: "de" as const,
+      expectedOgLocale: "de_DE",
+      expectedOgAlternateLocale: "en_US",
+      expectedTemperatureFragment: "4,2",
+      expectedSummaryHeading: "Korridorübersicht",
+      expectedStopsHeading: "Günstige Tankstopps abseits der Autobahn",
+    },
+    {
+      locale: "en" as const,
+      expectedOgLocale: "en_US",
+      expectedOgAlternateLocale: "de_DE",
+      expectedTemperatureFragment: "4.2",
+      expectedSummaryHeading: "Corridor overview",
+      expectedStopsHeading: "Off-exit fuel stops",
+    },
+  ]) {
+    test(`raw non-JS GET /${corridorCase.locale}/autobahn/a3 returns HTTP 200 ISR HTML with single localized h1, corridor SEO metadata, and real closures, roadworks, weather, and fuel stops`, async ({
+      request,
+    }) => {
+      const expectedSiteUrl = resolveSiteUrl(process.env.SITE_URL);
+      const expectedDeHref = new URL("/de/autobahn/a3", expectedSiteUrl).href;
+      const expectedEnHref = new URL("/en/autobahn/a3", expectedSiteUrl).href;
+      const expectedCanonicalHref = new URL(`/${corridorCase.locale}/autobahn/a3`, expectedSiteUrl)
+        .href;
+      const expectedTitle = `${translate(corridorCase.locale, "seo.corridorTitle", { roadId: "A3" })} | Bahnblick`;
+      const expectedDescription = translate(corridorCase.locale, "seo.corridorDescription", {
+        roadId: "A3",
+      });
+      const expectedHeading = translate(corridorCase.locale, "corridorPage.heading", {
+        roadId: "A3",
+      });
+
+      const response = await request.get(`/${corridorCase.locale}/autobahn/a3`, {
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toMatch(/^text\/html\b/i);
+      expect(response.headers()["cache-control"]).toMatch(/s-maxage=300\b/i);
+
+      const html = await response.text();
+      const domWindow = new Window({
+        settings: {
+          disableJavaScriptEvaluation: true,
+          disableJavaScriptFileLoading: true,
+          disableCSSFileLoading: true,
+          disableIframePageLoading: true,
+        },
+      });
+
+      try {
+        domWindow.document.write(html);
+        const { document } = domWindow;
+        const { head } = document;
+
+        expect(document.documentElement.getAttribute("lang")).toBe(corridorCase.locale);
+
+        const h1Elements = document.querySelectorAll("h1");
+        expect(h1Elements).toHaveLength(1);
+        expect(h1Elements[0]?.textContent?.trim()).toBe(expectedHeading);
+        expect(document.querySelector("header h1")).toBeNull();
+
+        expect(document.title).toBe(expectedTitle);
+        expect(getUniqueHeadAttribute(head, 'meta[name="description"]', "content")).toBe(
+          expectedDescription,
+        );
+        expect(new URL(getUniqueHeadAttribute(head, 'link[rel="canonical"]', "href")).href).toBe(
+          expectedCanonicalHref,
+        );
+
+        expect(getHreflangMap(head)).toEqual({
+          de: expectedDeHref,
+          en: expectedEnHref,
+          "x-default": expectedEnHref,
+        });
+
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:title"]', "content")).toBe(
+          expectedTitle,
+        );
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:description"]', "content")).toBe(
+          expectedDescription,
+        );
+        expect(
+          new URL(getUniqueHeadAttribute(head, 'meta[property="og:url"]', "content")).href,
+        ).toBe(expectedCanonicalHref);
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:locale"]', "content")).toBe(
+          corridorCase.expectedOgLocale,
+        );
+        expect(
+          getUniqueHeadAttribute(head, 'meta[property="og:locale:alternate"]', "content"),
+        ).toBe(corridorCase.expectedOgAlternateLocale);
+        expect(getUniqueHeadAttribute(head, 'meta[name="twitter:card"]', "content")).toBe(
+          "summary_large_image",
+        );
+        expect(getUniqueHeadAttribute(head, 'meta[name="twitter:title"]', "content")).toBe(
+          expectedTitle,
+        );
+
+        const bodyText = document.body.textContent ?? "";
+        expect(bodyText).toContain(corridorCase.expectedSummaryHeading);
+        expect(bodyText).toContain(corridorCase.expectedStopsHeading);
+        // Real closures, roadworks, warnings, weather, and fuel stops present without JS
+        expect(bodyText).toContain("A3 | AS Aschaffenburg-West");
+        expect(bodyText).toContain("A3 | Würzburg-Heidingsfeld - Randersacker");
+        expect(bodyText).toContain("A3 | Seligenstädter Dreieck");
+        expect(bodyText).toContain(corridorCase.expectedTemperatureFragment);
+        expect(bodyText).toContain("JET OFFENBACH SÜDRING");
+      } finally {
+        await domWindow.close();
+      }
+    });
+  }
+
+  test("raw HTTP GET returns 404 for invalid/absent corridor IDs and permanent 308 redirect to HTTP 200 canonical pages for uppercase or spaced corridor IDs", async ({
+    request,
+    baseURL,
+  }) => {
+    for (const invalidPath of [
+      "/de/autobahn/invalid",
+      "/en/autobahn/a999",
+      "/en/autobahn/A999",
+      "/fr/autobahn/a3",
+    ]) {
+      const response = await request.get(invalidPath, { maxRedirects: 0 });
+      expect(response.status(), `Expected 404 for ${invalidPath}`).toBe(404);
+      expect(
+        response.headers()["location"],
+        `Expected no redirect for ${invalidPath}`,
+      ).toBeUndefined();
+    }
+
+    for (const redirectCase of [
+      { from: "/de/autobahn/A3", expectedPathname: "/de/autobahn/a3" },
+      { from: "/en/autobahn/a%203", expectedPathname: "/en/autobahn/a3" },
+      { from: "/de/autobahn/A%203", expectedPathname: "/de/autobahn/a3" },
+      { from: "/de/autobahn/A4", expectedPathname: "/de/autobahn/a4" },
+    ]) {
+      const response = await request.get(redirectCase.from, { maxRedirects: 0 });
+      expect(response.status(), `Expected 308 permanent redirect for ${redirectCase.from}`).toBe(
+        308,
+      );
+      const location = response.headers()["location"];
+      expect(location, `Expected Location header for ${redirectCase.from}`).toBeDefined();
+      const resolved = new URL(location ?? "", baseURL);
+      expect(resolved.pathname, `Expected canonical redirect target for ${redirectCase.from}`).toBe(
+        redirectCase.expectedPathname,
+      );
+
+      const targetResponse = await request.get(redirectCase.expectedPathname, { maxRedirects: 0 });
+      expect(
+        targetResponse.status(),
+        `Expected canonical target ${redirectCase.expectedPathname} to return HTTP 200 (never 404)`,
+      ).toBe(200);
+    }
   });
 });

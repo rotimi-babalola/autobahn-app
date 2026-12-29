@@ -246,7 +246,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
       await expect(timelineSection.getByText("6.2 mm")).toBeVisible();
       await expect(timelineSection.getByText("42 km/h")).toBeVisible();
       await expect(timelineSection.getByText("3.5 km")).toBeVisible();
-      await expect(timelineSection.getByText("Heavy rain")).toBeVisible();
+      await expect(timelineSection.getByText("Heavy rain", { exact: true })).toBeVisible();
       await expect(timelineSection.getByText("6 °C")).toBeVisible();
     });
 

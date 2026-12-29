@@ -1,7 +1,8 @@
 import "server-only";
 import type { Metadata, Viewport } from "next";
-import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, type Locale } from "@/i18n";
+import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, translate, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
+import { toAutobahnSlug } from "@/lib/domain";
 import { assertServerRuntime, getServerEnv } from "@/lib/env";
 import { buildLocalizedPath, stripQueryAndHash } from "@/lib/locale-routing";
 
@@ -97,4 +98,14 @@ export function buildLocalizedMetadata(
     appleWebApp: APPLE_WEB_APP,
     icons: SITE_ICONS,
   };
+}
+
+export function buildCorridorMetadata(locale: Locale, roadId: string): Metadata {
+  assertServerRuntime("Localized SEO metadata");
+  const canonicalSlug = toAutobahnSlug(roadId);
+  const normalizedRoadId = canonicalSlug.toUpperCase();
+  return buildLocalizedMetadata(locale, `/autobahn/${canonicalSlug}`, {
+    title: translate(locale, "seo.corridorTitle", { roadId: normalizedRoadId }),
+    description: translate(locale, "seo.corridorDescription", { roadId: normalizedRoadId }),
+  });
 }
