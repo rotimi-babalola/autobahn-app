@@ -41,7 +41,7 @@ export const AppHeader = memo(function AppHeader({
 
   return (
     <header className="fixed inset-x-3 top-3 z-30 flex items-center justify-between gap-3 rounded-card border border-surface-pressed bg-canvas px-4 py-2 shadow-float lg:sticky lg:inset-auto lg:top-0 lg:w-full lg:rounded-none lg:border-0 lg:border-b lg:border-surface-pressed lg:px-6 lg:py-3 lg:shadow-none">
-      <BrandWrapper className="min-w-0">
+      <BrandWrapper className="flex min-w-0 items-center">
         <Link
           href={homeHref}
           className="inline-flex min-h-[44px] min-w-[44px] max-w-full items-center gap-2.5 rounded-input text-ink transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"

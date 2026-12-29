@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/types";
 import { normalizeAutobahnId, type VehicleFuelType } from "@/lib/domain";
-import { extractLocaleFromPathname, stripQueryAndHash } from "@/lib/locale-routing";
+import { stripLocaleFromPathname } from "@/lib/locale-routing";
 import type {
   CorridorDraftState,
   MapFocusTarget,
@@ -68,21 +68,6 @@ const INITIAL_CORRIDOR_DRAFT: CorridorDraftState = {
 
 let pendingHandoff: AppShellHandoffRecord | null = null;
 
-function getLocaleAgnosticPathname(): string {
-  if (typeof window === "undefined") {
-    return "/";
-  }
-
-  const cleanPath = stripQueryAndHash(window.location.pathname);
-  const locale = extractLocaleFromPathname(cleanPath);
-  if (locale === null) {
-    return cleanPath;
-  }
-
-  const withoutLocale = cleanPath.slice(locale.length + 1);
-  return withoutLocale.length === 0 ? "/" : withoutLocale;
-}
-
 function getTripEndpointScopeKey(
   text: string | undefined,
   suggestion: TripDraftState["originSuggestion"] | undefined,
@@ -94,7 +79,8 @@ function getTripEndpointScopeKey(
 }
 
 function buildHandoffScopeKey(defaults: UseAppShellHandoffOptions["defaults"]): string {
-  const subPath = getLocaleAgnosticPathname();
+  const subPath =
+    typeof window === "undefined" ? "/" : stripLocaleFromPathname(window.location.pathname);
   const rawRoadId = defaults.corridorDraft?.roadId ?? "";
   const corridorKey = normalizeAutobahnId(rawRoadId) ?? rawRoadId.trim();
   const originKey = getTripEndpointScopeKey(
@@ -191,7 +177,6 @@ export function useAppShellHandoff({
     peekHandoffRecord(locale, scopeKey),
   );
   const initialMountLocaleRef = useRef(locale);
-  const initialMountScopeKeyRef = useRef(scopeKey);
   const capturedRecordRef = useRef<AppShellHandoffRecord | null>(null);
 
   const [initialControls] = useState<PlanningControlsSnapshot>(() => ({
@@ -211,8 +196,8 @@ export function useAppShellHandoff({
       consumeHandoffRecord(restoredHandoff);
       return;
     }
-    discardStaleHandoffRecord(initialMountLocaleRef.current, initialMountScopeKeyRef.current);
-  }, [restoredHandoff]);
+    discardStaleHandoffRecord(initialMountLocaleRef.current, scopeKey);
+  }, [restoredHandoff, scopeKey]);
 
   useEffect(() => {
     if (capturedRecordRef.current !== null && capturedRecordRef.current.targetLocale === locale) {

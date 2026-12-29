@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { normalizeUniqueRoadIds } from "@/lib/domain";
 import { fetchAutobahnRoads } from "@/lib/trip-api";
 
 export type AutobahnCatalogState =
@@ -20,13 +21,13 @@ export function useAutobahnCatalog(
   enabled: boolean,
   initialRoads?: readonly string[],
 ): UseAutobahnCatalogResult {
-  const hasInitialRoads = initialRoads !== undefined;
-  const [attempt, setAttempt] = useState(() => (enabled && !hasInitialRoads ? 1 : 0));
-  const [roadCatalog, setRoadCatalog] = useState<AutobahnCatalogState>(() =>
-    hasInitialRoads ? { status: "ready", roads: initialRoads } : IDLE_CATALOG_STATE,
-  );
+  const [roadCatalog, setRoadCatalog] = useState<AutobahnCatalogState>(() => {
+    const normalized = initialRoads ? normalizeUniqueRoadIds(initialRoads) : [];
+    return normalized.length > 0 ? { status: "ready", roads: normalized } : IDLE_CATALOG_STATE;
+  });
+  const [attempt, setAttempt] = useState(() => (enabled && roadCatalog.status === "idle" ? 1 : 0));
 
-  if (enabled && attempt === 0 && !hasInitialRoads) {
+  if (enabled && attempt === 0 && roadCatalog.status === "idle") {
     setAttempt(1);
   }
 

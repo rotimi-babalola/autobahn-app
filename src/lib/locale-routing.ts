@@ -128,6 +128,16 @@ export function extractLocaleFromPathname(pathname: string): Locale | null {
   return isLocale(firstSegment) ? firstSegment : null;
 }
 
+function stripLeadingLocaleSegments(segments: readonly string[]): readonly string[] {
+  return segments.length > 0 && isLocale(segments[0]) ? segments.slice(1) : segments;
+}
+
+export function stripLocaleFromPathname(pathname: string): string {
+  const { segments } = splitUrlParts(pathname);
+  const remainingSegments = stripLeadingLocaleSegments(segments);
+  return remainingSegments.length === 0 ? "/" : `/${remainingSegments.join("/")}`;
+}
+
 export function buildLocalizedPath(locale: Locale, subPath = ""): `/${Locale}${string}` {
   const { segments, search, hash } = splitUrlParts(subPath);
   return formatLocalizedPath(locale, segments, search, hash);
@@ -135,8 +145,7 @@ export function buildLocalizedPath(locale: Locale, subPath = ""): `/${Locale}${s
 
 export function switchLocaleInPath(path: string, targetLocale: Locale): `/${Locale}${string}` {
   const { segments, search, hash } = splitUrlParts(path);
-  const remainingSegments =
-    segments.length > 0 && isLocale(segments[0]) ? segments.slice(1) : segments;
+  const remainingSegments = stripLeadingLocaleSegments(segments);
   return formatLocalizedPath(targetLocale, remainingSegments, search, hash);
 }
 
