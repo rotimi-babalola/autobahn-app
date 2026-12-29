@@ -1,17 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { memo, useCallback } from "react";
 import { useI18n } from "@/i18n/provider";
 import type { Locale } from "@/i18n/types";
 import { APP_NAME } from "@/lib/brand";
+import { buildLocalizedPath } from "@/lib/locale-routing";
 import { SegmentedPillGroup } from "./SegmentedPillGroup";
 
 export interface AppHeaderProps {
   readonly onBeforeLocaleChange?: (nextLocale: Locale) => void;
+  readonly brandAsHeading?: boolean;
 }
 
-export const AppHeader = memo(function AppHeader({ onBeforeLocaleChange }: AppHeaderProps) {
+export const AppHeader = memo(function AppHeader({
+  onBeforeLocaleChange,
+  brandAsHeading = true,
+}: AppHeaderProps) {
   const { locale, setLocale, t } = useI18n();
+  const homeHref = buildLocalizedPath(locale);
 
   const handleLocaleChange = useCallback(
     (nextLocale: Locale) => {
@@ -30,32 +37,39 @@ export const AppHeader = memo(function AppHeader({ onBeforeLocaleChange }: AppHe
     [locale, onBeforeLocaleChange, setLocale],
   );
 
+  const BrandWrapper = brandAsHeading ? "h1" : "div";
+
   return (
     <header className="fixed inset-x-3 top-3 z-30 flex items-center justify-between gap-3 rounded-card border border-surface-pressed bg-canvas px-4 py-2 shadow-float lg:sticky lg:inset-auto lg:top-0 lg:w-full lg:rounded-none lg:border-0 lg:border-b lg:border-surface-pressed lg:px-6 lg:py-3 lg:shadow-none">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          aria-hidden="true"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-input bg-uber-black text-canvas"
+      <BrandWrapper className="min-w-0">
+        <Link
+          href={homeHref}
+          className="inline-flex min-h-[44px] min-w-[44px] max-w-full items-center gap-2.5 rounded-input text-ink transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 18 18"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
+          <span
+            aria-hidden="true"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-input bg-uber-black text-canvas"
           >
-            <path
-              d="M5.5 15L7.5 3M12.5 15L10.5 3M9 5.5V7.5M9 10.5V13"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-            />
-          </svg>
-        </span>
-        <h1 className="font-display truncate text-base font-bold text-ink lg:text-xl">
-          {APP_NAME}
-        </h1>
-      </div>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 18 18"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M5.5 15L7.5 3M12.5 15L10.5 3M9 5.5V7.5M9 10.5V13"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+              />
+            </svg>
+          </span>
+          <span className="font-display truncate text-base font-bold text-ink lg:text-xl">
+            {APP_NAME}
+          </span>
+        </Link>
+      </BrandWrapper>
 
       <SegmentedPillGroup
         ariaLabel={t("app.languageLabel")}

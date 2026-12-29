@@ -96,6 +96,12 @@ export interface AppShellController {
   readonly setMobileView: (view: MobileView) => void;
 }
 
+export interface AppShellPageHeader {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly breadcrumb?: ReactNode;
+}
+
 export interface AppShellProps {
   readonly renderTripPanel?: (controller: AppShellController) => ReactNode;
   readonly renderCorridorPanel?: (controller: AppShellController) => ReactNode;
@@ -104,7 +110,11 @@ export interface AppShellProps {
   readonly renderMap?: (props: AppShellSlotProps) => ReactNode;
   readonly initialMode?: PlanningMode;
   readonly initialVehicleType?: VehicleFuelType;
+  readonly initialTripDraft?: TripDraftState;
+  readonly initialCorridorDraft?: CorridorDraftState;
+  readonly initialRoads?: readonly string[];
   readonly initialRequestState?: PlanRequestState;
+  readonly pageHeader?: AppShellPageHeader;
 }
 
 interface PlanningControlsHandle {
@@ -113,6 +123,7 @@ interface PlanningControlsHandle {
 
 interface PlanningControlsSectionProps {
   readonly initialControls: PlanningControlsSnapshot;
+  readonly initialRoads?: readonly string[];
   readonly controlsRef: Ref<PlanningControlsHandle>;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: AppShellController["runPlanRequest"];
@@ -125,6 +136,7 @@ interface PlanningControlsSectionProps {
 
 const PlanningControlsSection = memo(function PlanningControlsSection({
   initialControls,
+  initialRoads,
   controlsRef,
   requestState,
   runPlanRequest,
@@ -152,6 +164,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   );
   const { roadCatalog, retryRoads } = useAutobahnCatalog(
     mode === "corridor" && !renderCorridorPanel,
+    initialRoads,
   );
 
   useEffect(() => {
@@ -462,7 +475,11 @@ export function AppShell({
   renderMap,
   initialMode = "trip",
   initialVehicleType = "e10",
+  initialTripDraft,
+  initialCorridorDraft,
+  initialRoads,
   initialRequestState,
+  pageHeader,
 }: AppShellProps) {
   const { locale, t } = useI18n();
   const sheetBodyId = useId();
@@ -479,6 +496,8 @@ export function AppShell({
     defaults: {
       mode: initialMode,
       vehicleType: initialVehicleType,
+      tripDraft: initialTripDraft,
+      corridorDraft: initialCorridorDraft,
       requestState: initialRequestState,
     },
   });
@@ -518,10 +537,13 @@ export function AppShell({
   const isCompactViewport = useCompactViewport();
   const isSheetExpanded = mobileView === "list";
   const isMapObscuredOnMobile = isCompactViewport && isSheetExpanded;
+  const trimmedPageTitle = pageHeader?.title.trim() ?? "";
+  const hasPageHeader = trimmedPageTitle.length > 0;
+  const trimmedPageSubtitle = pageHeader?.subtitle?.trim() ?? "";
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-x-hidden bg-canvas text-ink">
-      <AppHeader onBeforeLocaleChange={handleBeforeLocaleChange} />
+      <AppHeader onBeforeLocaleChange={handleBeforeLocaleChange} brandAsHeading={!hasPageHeader} />
 
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <aside
@@ -566,8 +588,28 @@ export function AppShell({
               isSheetExpanded ? "flex" : "hidden"
             } min-h-0 flex-1 scroll-py-2 flex-col gap-4 overflow-y-auto px-4 pb-5 pt-2 lg:flex lg:p-5`}
           >
+            {hasPageHeader ? (
+              <div
+                data-page-context-header="true"
+                className="flex min-w-0 flex-col gap-1.5 border-b border-surface-pressed pb-3"
+              >
+                {pageHeader?.breadcrumb ? (
+                  <div className="min-w-0">{pageHeader.breadcrumb}</div>
+                ) : null}
+                <h1 className="font-display min-w-0 break-words text-lg font-bold leading-6 text-ink lg:text-xl">
+                  {trimmedPageTitle}
+                </h1>
+                {trimmedPageSubtitle.length > 0 ? (
+                  <p className="min-w-0 break-words text-xs leading-5 text-ink-body">
+                    {trimmedPageSubtitle}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <PlanningControlsSection
               initialControls={initialControls}
+              initialRoads={initialRoads}
               controlsRef={controlsRef}
               requestState={requestState}
               runPlanRequest={runPlanRequest}

@@ -16,11 +16,17 @@ export interface UseAutobahnCatalogResult {
   readonly retryRoads: () => void;
 }
 
-export function useAutobahnCatalog(enabled: boolean): UseAutobahnCatalogResult {
-  const [attempt, setAttempt] = useState(() => (enabled ? 1 : 0));
-  const [roadCatalog, setRoadCatalog] = useState<AutobahnCatalogState>(IDLE_CATALOG_STATE);
+export function useAutobahnCatalog(
+  enabled: boolean,
+  initialRoads?: readonly string[],
+): UseAutobahnCatalogResult {
+  const hasInitialRoads = initialRoads !== undefined;
+  const [attempt, setAttempt] = useState(() => (enabled && !hasInitialRoads ? 1 : 0));
+  const [roadCatalog, setRoadCatalog] = useState<AutobahnCatalogState>(() =>
+    hasInitialRoads ? { status: "ready", roads: initialRoads } : IDLE_CATALOG_STATE,
+  );
 
-  if (enabled && attempt === 0) {
+  if (enabled && attempt === 0 && !hasInitialRoads) {
     setAttempt(1);
   }
 

@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppShell, type AppShellController } from "@/components/AppShell";
+import { INITIAL_VISIBLE_TIMELINE_ITEMS } from "@/components/RouteEventsTimeline";
+import { I18nProvider } from "@/i18n/provider";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import {
   createComponentTestHarness,
@@ -454,5 +457,144 @@ describe("Route Events Timeline — Tabs, Defaults, Keyboard Navigation, and Emp
       expect(panel?.hidden).toBe(false);
       expect(panel?.textContent).toContain(expectedDeEmpty[i]);
     }
+  });
+
+  it("emits the initial page of items for all six categories in raw SSR HTML while keeping hidden on inactive tabpanels and isolating active-tab filter/pagination state", () => {
+    const plan = createSampleTripResponse({
+      autobahn: {
+        roadsQueried: ["A3", "A7"],
+        closures: [
+          createRoadEvent("closure", {
+            id: "ssr-cl-1",
+            roadId: "A3",
+            title: "A3 Full Closure Aschaffenburg",
+          }),
+          createRoadEvent("closure", {
+            id: "ssr-cl-2",
+            roadId: "A7",
+            title: "A7 Ramp Closure Fulda",
+          }),
+        ],
+        warnings: [
+          createRoadEvent("warning", {
+            id: "ssr-wa-1",
+            roadId: "A3",
+            title: "A3 Slow traffic Würzburg",
+          }),
+          createRoadEvent("warning", {
+            id: "ssr-wa-2",
+            roadId: "A7",
+            title: "A7 Debris near Kassel",
+          }),
+        ],
+        roadworks: Array.from({ length: 12 }, (_, index) =>
+          createRoadEvent("roadwork", {
+            id: `ssr-rw-${index + 1}`,
+            roadId: index < 6 ? "A3" : "A7",
+            title: `Bridge maintenance #${index + 1}`,
+          }),
+        ),
+        parking: [],
+        evStations: [],
+        degradedSources: [],
+      },
+      intelligence: {
+        alerts: [
+          createOfficialAlert({
+            id: "ssr-al-1",
+            headline: "DWD Storm Warning Franconia",
+          }),
+        ],
+        holidayAdvisories: [
+          createHolidayAdvisory({
+            state: "BY",
+            name: "Sommerferien Bayern",
+          }),
+        ],
+        weatherAlongRoute: [
+          createWeatherSegment({
+            waypointIndex: 0,
+            etaIso: "2026-11-15T15:30:00Z",
+            condition: "sleet",
+          }),
+        ],
+        summary: { overallRisk: "high", reasons: ["closures_active"] },
+        degradedSources: [],
+      },
+    });
+
+    const ssrHtml = renderToString(
+      <I18nProvider initialLocale="en">
+        <AppShell initialRequestState={{ status: "ready", plan }} />
+      </I18nProvider>,
+    );
+
+    // Parse raw non-JS SSR HTML directly (without client hydration)
+    harness.container.innerHTML = ssrHtml;
+
+    const ssrTabs = getTimelineTabs(harness.container);
+    expect(ssrTabs).toHaveLength(6);
+
+    const panels = ssrTabs.map((tab) => {
+      const panelId = tab.getAttribute("aria-controls")!;
+      return harness.container.querySelector<HTMLElement>(`#${CSS.escape(panelId)}`)!;
+    });
+
+    // Closures is active (visible); all other 5 panels remain hidden with SSR content mounted
+    expect(panels[0]?.hidden).toBe(false);
+    expect(panels[0]?.textContent).toContain("A3 Full Closure Aschaffenburg");
+
+    expect(panels[1]?.hidden).toBe(true);
+    expect(panels[1]?.textContent).toContain("A3 Slow traffic Würzburg");
+
+    expect(panels[2]?.hidden).toBe(true);
+    expect(panels[2]?.querySelectorAll('[data-timeline-card="roadwork"]')).toHaveLength(
+      INITIAL_VISIBLE_TIMELINE_ITEMS,
+    );
+    expect(panels[2]?.textContent).toContain("Bridge maintenance #1");
+    expect(panels[2]?.textContent).not.toContain("Bridge maintenance #12");
+
+    expect(panels[3]?.hidden).toBe(true);
+    expect(panels[3]?.textContent).toContain("DWD Storm Warning Franconia");
+
+    expect(panels[4]?.hidden).toBe(true);
+    expect(panels[4]?.textContent).toContain("Sommerferien Bayern");
+
+    expect(panels[5]?.hidden).toBe(true);
+    expect(panels[5]?.textContent).toContain("Sleet");
+
+    // Interactive check: filtering Closures by A3 must NOT filter inactive Warnings or Roadworks panels
+    harness.container.innerHTML = "";
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan }} />);
+
+    const liveTabs = getTimelineTabs(harness.container);
+    const closuresPanel = harness.container.querySelector<HTMLElement>(
+      `#${CSS.escape(liveTabs[0]!.getAttribute("aria-controls")!)}`,
+    )!;
+    const warningsPanel = harness.container.querySelector<HTMLElement>(
+      `#${CSS.escape(liveTabs[1]!.getAttribute("aria-controls")!)}`,
+    )!;
+    const roadworksPanel = harness.container.querySelector<HTMLElement>(
+      `#${CSS.escape(liveTabs[2]!.getAttribute("aria-controls")!)}`,
+    )!;
+
+    act(() => {
+      closuresPanel.querySelector<HTMLButtonElement>('[data-road-filter-option="A3"]')?.click();
+    });
+    expect(closuresPanel.querySelectorAll('[data-timeline-card="closure"]')).toHaveLength(1);
+    expect(warningsPanel.querySelectorAll('[data-timeline-card="warning"]')).toHaveLength(2);
+    expect(roadworksPanel.querySelectorAll('[data-timeline-card="roadwork"]')).toHaveLength(
+      INITIAL_VISIBLE_TIMELINE_ITEMS,
+    );
+
+    // Expanding pagination on Roadworks does not expand inactive panels
+    act(() => {
+      liveTabs[2]?.click();
+    });
+    act(() => {
+      roadworksPanel.querySelector<HTMLButtonElement>('[data-timeline-show-more="true"]')?.click();
+    });
+    expect(roadworksPanel.querySelectorAll('[data-timeline-card="roadwork"]')).toHaveLength(12);
+    expect(closuresPanel.querySelectorAll('[data-timeline-card="closure"]')).toHaveLength(2);
   });
 });

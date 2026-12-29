@@ -311,6 +311,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
   const renderPaginatedList = <T,>(
     items: readonly T[],
     emptyMessage: string,
+    panelVisibleCount: number,
     getKey: (item: T, index: number) => string,
     renderItem: (item: T) => ReactNode,
   ): ReactNode => {
@@ -318,7 +319,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
       return <TimelineEmptyState message={emptyMessage} />;
     }
 
-    const shownItems = items.slice(0, visibleCount);
+    const shownItems = items.slice(0, panelVisibleCount);
     const remainingCount = items.length - shownItems.length;
     const nextBatch = Math.min(TIMELINE_PAGE_INCREMENT, remainingCount);
 
@@ -342,7 +343,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
                 type="button"
                 data-timeline-show-more="true"
                 onClick={() => showMoreItems(items.length)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
               >
                 {t("timeline.showMore", { count: format.number(nextBatch) })}
               </button>
@@ -351,7 +352,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
                   type="button"
                   data-timeline-show-all="true"
                   onClick={() => showAllItems(items.length)}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
                 >
                   {t("timeline.showAll", { total: format.number(items.length) })}
                 </button>
@@ -386,7 +387,10 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     tabRefs.current[nextCategory]?.focus();
   };
 
-  const renderPanelContent = (category: TimelineCategory): ReactNode => {
+  const renderPanelContent = (category: TimelineCategory, isSelected: boolean): ReactNode => {
+    const panelVisibleCount = isSelected ? visibleCount : INITIAL_VISIBLE_TIMELINE_ITEMS;
+    const panelSelectedRoad = isSelected ? selectedRoad : null;
+
     switch (category) {
       case "closures":
       case "warnings":
@@ -395,8 +399,9 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
         const allItems = config.getItems(autobahn);
         const roadOptions = getRoadFilterOptions(allItems);
         const activeRoadFilter =
-          selectedRoad !== null && roadOptions.some((option) => option.roadId === selectedRoad)
-            ? selectedRoad
+          panelSelectedRoad !== null &&
+          roadOptions.some((option) => option.roadId === panelSelectedRoad)
+            ? panelSelectedRoad
             : null;
         const filteredItems =
           activeRoadFilter === null
@@ -417,7 +422,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
                   aria-pressed={activeRoadFilter === null}
                   data-road-filter-option="all"
                   onClick={() => setSelectedRoad(null)}
-                  className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
                     activeRoadFilter === null
                       ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                       : "bg-surface-soft text-ink hover:bg-surface-pressed"
@@ -444,7 +449,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
                       aria-pressed={isActive}
                       data-road-filter-option={option.roadId}
                       onClick={() => setSelectedRoad(option.roadId)}
-                      className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
                         isActive
                           ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                           : "bg-surface-soft text-ink hover:bg-surface-pressed"
@@ -467,6 +472,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
             {renderPaginatedList(
               filteredItems,
               t(config.emptyKey),
+              panelVisibleCount,
               (item) => item.id,
               (item) => (
                 <RoadEventCard
@@ -484,6 +490,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
         return renderPaginatedList(
           intelligence.alerts,
           t("alerts.empty"),
+          panelVisibleCount,
           (alert) => alert.id,
           (alert) => <AlertCard alert={alert} />,
         );
@@ -491,6 +498,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
         return renderPaginatedList(
           intelligence.holidayAdvisories,
           t("holidays.empty"),
+          panelVisibleCount,
           (advisory, index) =>
             `${advisory.state}-${advisory.kind}-${advisory.name}-${advisory.startDate}-${advisory.endDate}-${index}`,
           (advisory) => <HolidayCard advisory={advisory} />,
@@ -499,6 +507,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
         return renderPaginatedList(
           intelligence.weatherAlongRoute,
           t("weather.empty"),
+          panelVisibleCount,
           (segment) => `${segment.waypointIndex}-${segment.etaIso}`,
           (segment) => {
             const focusId = String(segment.waypointIndex);
@@ -573,7 +582,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
             hidden={!isSelected}
             className="min-w-0"
           >
-            {isSelected ? renderPanelContent(category) : null}
+            {renderPanelContent(category, isSelected)}
           </div>
         );
       })}

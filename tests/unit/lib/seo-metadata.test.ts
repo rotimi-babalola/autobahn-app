@@ -119,6 +119,93 @@ describe("localized SEO metadata builder (src/lib/seo-metadata.ts)", () => {
     expect(enCorridor.openGraph?.url).toBe("/en/autobahn/a3");
   });
 
+  it("supports per-page localized title and description overrides while returning a plain title string for layout templating and leaving social images unset", () => {
+    vi.stubEnv("SITE_URL", "https://autobahn.example");
+
+    const deCorridor = buildLocalizedMetadata("de", "/autobahn/a3/", {
+      title: "A3 Aktuell: Sperrungen, Baustellen & Wetter",
+      description:
+        "Live-Meldungen für die A3: aktuelle Sperrungen, Baustellen, DWD-Wetter, NINA-Warnungen und günstige Tank- & Ladestopps.",
+    });
+
+    const enRoute = buildLocalizedMetadata("en", "/route/munich-hamburg", {
+      title: "Munich to Hamburg Live Autobahn Conditions",
+      description:
+        "Live traffic, closures, roadworks, ETA weather, and off-exit fuel or EV stops along the Munich to Hamburg Autobahn route.",
+    });
+
+    // Child page metadata returns a plain string title so [locale]/layout.tsx's "%s | Bahnblick" template applies
+    expect(deCorridor.title).toBe("A3 Aktuell: Sperrungen, Baustellen & Wetter");
+    expect(deCorridor.description).toBe(
+      "Live-Meldungen für die A3: aktuelle Sperrungen, Baustellen, DWD-Wetter, NINA-Warnungen und günstige Tank- & Ladestopps.",
+    );
+    expect(deCorridor.alternates).toEqual({
+      canonical: "/de/autobahn/a3",
+      languages: {
+        de: "/de/autobahn/a3",
+        en: "/en/autobahn/a3",
+        "x-default": "/en/autobahn/a3",
+      },
+    });
+    expect(deCorridor.openGraph).toEqual({
+      type: "website",
+      siteName: "Bahnblick",
+      title: "A3 Aktuell: Sperrungen, Baustellen & Wetter | Bahnblick",
+      description: deCorridor.description,
+      url: "/de/autobahn/a3",
+      locale: "de_DE",
+      alternateLocale: ["en_US"],
+    });
+    expect(deCorridor.openGraph).not.toHaveProperty("images");
+    expect(deCorridor.twitter).toEqual({
+      card: "summary_large_image",
+      title: "A3 Aktuell: Sperrungen, Baustellen & Wetter | Bahnblick",
+      description: deCorridor.description,
+    });
+    expect(deCorridor.twitter).not.toHaveProperty("images");
+    expect(deCorridor.appleWebApp).toEqual({
+      capable: true,
+      statusBarStyle: "default",
+      title: "Bahnblick",
+    });
+    expect(deCorridor.icons).toBeDefined();
+
+    // English route override
+    expect(enRoute.title).toBe("Munich to Hamburg Live Autobahn Conditions");
+    expect(enRoute.openGraph?.title).toBe("Munich to Hamburg Live Autobahn Conditions | Bahnblick");
+    expect(enRoute.twitter?.title).toBe("Munich to Hamburg Live Autobahn Conditions | Bahnblick");
+    expect(enRoute.openGraph?.url).toBe("/en/route/munich-hamburg");
+    expect(enRoute.openGraph?.locale).toBe("en_US");
+    expect(enRoute.openGraph?.alternateLocale).toEqual(["de_DE"]);
+    expect(enRoute.alternates).toEqual({
+      canonical: "/en/route/munich-hamburg",
+      languages: {
+        de: "/de/route/munich-hamburg",
+        en: "/en/route/munich-hamburg",
+        "x-default": "/en/route/munich-hamburg",
+      },
+    });
+    expect(enRoute.openGraph).not.toHaveProperty("images");
+    expect(enRoute.twitter).not.toHaveProperty("images");
+
+    // Partial and blank overrides fall back cleanly to localized defaults
+    const titleOnly = buildLocalizedMetadata("en", "/autobahn", {
+      title: "  German Autobahnen Directory  ",
+    });
+    expect(titleOnly.title).toBe("German Autobahnen Directory");
+    expect(titleOnly.openGraph?.title).toBe("German Autobahnen Directory | Bahnblick");
+    expect(titleOnly.description).toBe(buildLocalizedMetadata("en").description);
+
+    const blankOverrides = buildLocalizedMetadata("de", "/autobahn", {
+      title: "   ",
+      description: "  ",
+    });
+    const defaultDe = buildLocalizedMetadata("de");
+    expect(blankOverrides.title).toEqual(defaultDe.title);
+    expect(blankOverrides.description).toBe(defaultDe.description);
+    expect(blankOverrides.openGraph?.title).toBe(defaultDe.openGraph?.title);
+  });
+
   it("sets matching og:locale, og:locale:alternate, Twitter large card, and preserved PWA/icon metadata without manual image overrides", () => {
     vi.stubEnv("SITE_URL", "https://autobahn.example");
     const enMeta = buildLocalizedMetadata("en");
