@@ -1,13 +1,11 @@
-import { ImageResponse } from "next/og";
+import type { ImageResponse } from "next/og";
 import { APP_NAME } from "@/lib/brand";
 import {
-  INTER_FONT_FAMILY,
-  loadInterFonts,
   OG_IMAGE_CONTENT_TYPE,
   OG_IMAGE_SIZE,
   OG_PALETTE,
-  OG_RADIUS,
-  renderOgBrandMark,
+  renderOgCardResponse,
+  type OgFeaturePill,
 } from "@/lib/og-image";
 
 export const alt = `${APP_NAME} — Live German Autobahn closures, roadworks, weather alerts, and off-exit fuel or EV stops`;
@@ -16,81 +14,32 @@ export const size = OG_IMAGE_SIZE;
 
 export const contentType = OG_IMAGE_CONTENT_TYPE;
 
-interface FeaturePill {
-  readonly label: string;
-  readonly dotColor: "#e11900" | "#f59e0b" | "#05944f";
-}
-
-const FEATURE_PILLS: readonly FeaturePill[] = [
+const FEATURE_PILLS: readonly OgFeaturePill[] = [
   { label: "Live closures & roadworks", dotColor: "#e11900" },
   { label: "DWD weather & NINA alerts", dotColor: "#f59e0b" },
   { label: "Off-exit fuel & EV stops", dotColor: "#05944f" },
 ];
 
 export default async function OpenGraphImage(): Promise<ImageResponse> {
-  const fonts = await loadInterFonts();
-
-  return new ImageResponse(
-    <div
-      style={{
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        backgroundColor: OG_PALETTE.canvas,
-        color: OG_PALETTE.inkOnDark,
-        padding: "64px 72px",
-        fontFamily: INTER_FONT_FAMILY,
-      }}
-    >
+  return renderOgCardResponse({
+    padding: "64px 72px",
+    headerBrandContent: (
       <div
         style={{
           display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          width: "100%",
+          fontSize: "24px",
+          fontWeight: 500,
+          color: OG_PALETTE.mute,
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: "20px",
-          }}
-        >
-          {renderOgBrandMark()}
-          <div
-            style={{
-              display: "flex",
-              fontSize: "24px",
-              fontWeight: 500,
-              color: OG_PALETTE.mute,
-            }}
-          >
-            Germany · Live route intelligence
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: OG_PALETTE.elevated,
-            color: OG_PALETTE.inkOnDark,
-            borderRadius: OG_RADIUS.pill,
-            padding: "12px 24px",
-            fontSize: "22px",
-            fontWeight: 500,
-          }}
-        >
-          EN / DE
-        </div>
+        Germany · Live route intelligence
       </div>
-
+    ),
+    headerBadge: {
+      label: "EN / DE",
+      fontWeight: 500,
+    },
+    body: (
       <div
         style={{
           display: "flex",
@@ -124,48 +73,8 @@ export default async function OpenGraphImage(): Promise<ImageResponse> {
           off-exit fuel or EV stops.
         </div>
       </div>
-
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: "16px",
-        }}
-      >
-        {FEATURE_PILLS.map((pill) => (
-          <div
-            key={pill.label}
-            style={{
-              display: "flex",
-              flexDirection: "row",
-              alignItems: "center",
-              gap: "12px",
-              backgroundColor: OG_PALETTE.elevated,
-              color: OG_PALETTE.inkOnDark,
-              borderRadius: OG_RADIUS.pill,
-              padding: "15px 24px",
-              fontSize: "21px",
-              fontWeight: 500,
-            }}
-          >
-            <div
-              style={{
-                width: "12px",
-                height: "12px",
-                borderRadius: OG_RADIUS.pill,
-                backgroundColor: pill.dotColor,
-              }}
-            />
-            <div style={{ display: "flex" }}>{pill.label}</div>
-          </div>
-        ))}
-      </div>
-    </div>,
-    {
-      ...size,
-      fonts,
-    },
-  );
+    ),
+    featurePills: FEATURE_PILLS,
+    pillPadding: "15px 24px",
+  });
 }

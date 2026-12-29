@@ -1,4 +1,3 @@
-import type { ResolvedMetadata, ResolvingMetadata } from "next";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { buildFallbackTripRoute, getTripPresetBySlug } from "@/lib/trip-presets"
 import munichHamburgOsrmFixture from "../../fixtures/osrm/munich-hamburg-750km.json";
 import { createFullTripFetchMock } from "../api/trip-fixtures";
 import { jsonResponse } from "../helpers/http";
+import { createResolvingMetadata } from "../helpers/metadata";
 
 class NotFoundSignal extends Error {
   constructor() {
@@ -143,7 +143,7 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
 
   it("generates localized popular route metadata, inherits parent social images, and enforces notFound / permanentRedirect validation", async () => {
     const munichHamburg = getTripPresetBySlug("munich-hamburg")!;
-    const emptyParent = Promise.resolve({}) as unknown as ResolvingMetadata;
+    const emptyParent = createResolvingMetadata();
 
     await expect(
       generateMetadata(
@@ -168,10 +168,10 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
         type: "image/png",
       },
     ];
-    const parentWithRootOg = Promise.resolve({
-      openGraph: { images: rootOgImages },
-      twitter: { images: rootOgImages },
-    } as unknown as ResolvedMetadata) as ResolvingMetadata;
+    const parentWithRootOg = createResolvingMetadata({
+      openGraphImages: rootOgImages,
+      twitterImages: rootOgImages,
+    });
 
     const inheritedRoute = await generateMetadata(
       { params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) },

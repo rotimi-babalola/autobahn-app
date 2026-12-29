@@ -1,17 +1,15 @@
 import { notFound } from "next/navigation";
-import { ImageResponse } from "next/og";
+import type { ImageResponse } from "next/og";
 import { createTranslator, isLocale } from "@/i18n";
-import { resolveStaticCorridorRoadId } from "@/lib/autobahn-catalog";
 import { APP_NAME } from "@/lib/brand";
 import {
-  INTER_FONT_FAMILY,
-  loadInterFonts,
   OG_IMAGE_CONTENT_TYPE,
   OG_IMAGE_SIZE,
   OG_PALETTE,
   OG_RADIUS,
-  renderOgBrandMark,
+  renderOgCardResponse,
 } from "@/lib/og-image";
+import { resolveCanonicalStaticAutobahnId } from "@/lib/static-autobahn-roads";
 
 export const alt = `${APP_NAME} — Live German Autobahn corridor closures, roadworks, weather alerts, and fuel or EV stops`;
 
@@ -43,99 +41,54 @@ export default async function CorridorOpenGraphImage({
     notFound();
   }
 
-  const normalizedRoadId = resolveStaticCorridorRoadId(rawRoadId);
+  // Strictly accept canonical lowercase slugs in the bundled offline static
+  // catalog (2 × 119 = 238 bounded URLs) so OG image generation performs zero
+  // external fetches and non-canonical casing/whitespace variants cannot
+  // fragment caches or amplify CPU usage.
+  const normalizedRoadId = resolveCanonicalStaticAutobahnId(rawRoadId);
   if (normalizedRoadId === undefined) {
     notFound();
   }
 
   const t = createTranslator(locale);
-  const fonts = await loadInterFonts();
 
-  const featurePills = [
-    t("corridorOg.pills.closuresRoadworks"),
-    t("corridorOg.pills.weatherAlerts"),
-    t("corridorOg.pills.fuelEvStops"),
-  ] as const;
-
-  return new ImageResponse(
-    <div
-      style={{
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        backgroundColor: OG_PALETTE.canvas,
-        color: OG_PALETTE.inkOnDark,
-        padding: "56px 72px",
-        fontFamily: INTER_FONT_FAMILY,
-      }}
-    >
+  return renderOgCardResponse({
+    padding: "56px 72px",
+    headerBrandContent: (
       <div
         style={{
           display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          width: "100%",
+          flexDirection: "column",
+          gap: "4px",
         }}
       >
         <div
           style={{
             display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: "20px",
+            fontSize: "28px",
+            fontWeight: 700,
+            color: OG_PALETTE.inkOnDark,
           }}
         >
-          {renderOgBrandMark()}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "4px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                fontSize: "28px",
-                fontWeight: 700,
-                color: OG_PALETTE.inkOnDark,
-              }}
-            >
-              {APP_NAME}
-            </div>
-            <div
-              style={{
-                display: "flex",
-                fontSize: "21px",
-                fontWeight: 500,
-                color: OG_PALETTE.mute,
-              }}
-            >
-              {t("corridorOg.regionLabel")}
-            </div>
-          </div>
+          {APP_NAME}
         </div>
-
         <div
           style={{
             display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: OG_PALETTE.elevated,
-            color: OG_PALETTE.inkOnDark,
-            borderRadius: OG_RADIUS.pill,
-            padding: "12px 24px",
-            fontSize: "22px",
-            fontWeight: 700,
+            fontSize: "21px",
+            fontWeight: 500,
+            color: OG_PALETTE.mute,
           }}
         >
-          {t("corridorOg.localeBadge")}
+          {t("corridorOg.regionLabel")}
         </div>
       </div>
-
+    ),
+    headerBadge: {
+      label: t("corridorOg.localeBadge"),
+      fontWeight: 700,
+    },
+    body: (
       <div
         style={{
           display: "flex",
@@ -157,6 +110,8 @@ export default async function CorridorOpenGraphImage({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              flexShrink: 0,
+              whiteSpace: "nowrap",
               backgroundColor: OG_PALETTE.inkOnDark,
               color: OG_PALETTE.canvas,
               borderRadius: OG_RADIUS.card,
@@ -195,38 +150,12 @@ export default async function CorridorOpenGraphImage({
           {t("corridorPage.subtitle", { roadId: normalizedRoadId })}
         </div>
       </div>
-
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: "16px",
-        }}
-      >
-        {featurePills.map((label) => (
-          <div
-            key={label}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              backgroundColor: OG_PALETTE.elevated,
-              color: OG_PALETTE.inkOnDark,
-              borderRadius: OG_RADIUS.pill,
-              padding: "14px 24px",
-              fontSize: "21px",
-              fontWeight: 500,
-            }}
-          >
-            {label}
-          </div>
-        ))}
-      </div>
-    </div>,
-    {
-      ...size,
-      fonts,
-    },
-  );
+    ),
+    featurePills: [
+      { label: t("corridorOg.pills.closuresRoadworks") },
+      { label: t("corridorOg.pills.weatherAlerts") },
+      { label: t("corridorOg.pills.fuelEvStops") },
+    ],
+    pillPadding: "14px 24px",
+  });
 }

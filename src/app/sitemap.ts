@@ -101,10 +101,7 @@ export function buildSitemapEntries(
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { SITE_URL } = getServerEnv();
-  const [{ roads }, presets] = await Promise.all([
-    getAutobahnRoadCatalog(),
-    Promise.resolve(listTripPresets()),
-  ]);
+  const { roads } = await getAutobahnRoadCatalog();
 
-  return buildSitemapEntries(SITE_URL, buildCatalogSitemapRoutes(roads, presets));
+  return buildSitemapEntries(SITE_URL, buildCatalogSitemapRoutes(roads, listTripPresets()));
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeAutobahnId, toAutobahnSlug } from "@/lib/domain";
 
 /**
  * Lightweight, edge- and server-safe static catalog of all 119 German
@@ -7,6 +8,12 @@ import "server-only";
  * Parity with `listStaticCorridorRoadIds()` is enforced by unit tests so
  * Edge Middleware can check membership without bundling 100 KB of route
  * geometry coordinates and without leaking this list into client bundles.
+ *
+ * This catalog is also the offline allowlist for dynamic corridor Open Graph
+ * cards (`/[locale]/autobahn/[roadId]/opengraph-image`), which intentionally
+ * perform zero external network fetches. Keep this list synchronized with
+ * `corridor-geometries.json` whenever new Bundesautobahnen are added so
+ * live-only corridors also receive dynamic OG images.
  */
 export const STATIC_AUTOBAHN_ROADS: readonly string[] = Object.freeze([
   "A1",
@@ -131,7 +138,44 @@ export const STATIC_AUTOBAHN_ROADS: readonly string[] = Object.freeze([
 ]);
 
 const STATIC_AUTOBAHN_ROAD_SET: ReadonlySet<string> = new Set(STATIC_AUTOBAHN_ROADS);
+const CANONICAL_AUTOBAHN_SLUG_REGEX = /^a\d{1,3}$/;
 
 export function isKnownStaticAutobahnId(roadId: string): boolean {
   return STATIC_AUTOBAHN_ROAD_SET.has(roadId);
+}
+
+/**
+ * Strictly resolves a canonical lowercase corridor slug (e.g. `"a3"`, `"a995"`)
+ * against the bundled static Autobahn catalog with zero decoding, trimming, or
+ * casing tolerance. Returns the normalized uppercase road ID (e.g. `"A3"`) or
+ * `undefined` for any non-canonical or unknown slug.
+ */
+export function resolveCanonicalStaticAutobahnId(rawSlug: string): string | undefined {
+  if (!CANONICAL_AUTOBAHN_SLUG_REGEX.test(rawSlug)) {
+    return undefined;
+  }
+
+  const normalizedRoadId = rawSlug.toUpperCase();
+  return isKnownStaticAutobahnId(normalizedRoadId) ? normalizedRoadId : undefined;
+}
+
+/**
+ * Decodes and normalizes a raw corridor URL segment (e.g. `"A3"`, `"a%20100"`)
+ * into its canonical lowercase slug (e.g. `"a3"`, `"a100"`) if it belongs to
+ * the bundled static Autobahn catalog.
+ */
+export function resolveNormalizedStaticCorridorSlug(rawRoadSegment: string): string | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawRoadSegment);
+  } catch {
+    return undefined;
+  }
+
+  const normalizedRoadId = normalizeAutobahnId(decoded);
+  if (normalizedRoadId === undefined || !isKnownStaticAutobahnId(normalizedRoadId)) {
+    return undefined;
+  }
+
+  return toAutobahnSlug(normalizedRoadId);
 }

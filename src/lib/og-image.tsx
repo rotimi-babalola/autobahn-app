@@ -1,7 +1,8 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ImageResponse } from "next/og";
+import type { ReactNode } from "react";
+import { ImageResponse } from "next/og";
 import { assertServerRuntime } from "@/lib/env";
 
 assertServerRuntime("Open Graph image helper");
@@ -92,5 +93,129 @@ export function renderOgBrandMark() {
         <rect x="248" y="330" width="16" height="62" rx="8" fill={OG_PALETTE.inkOnDark} />
       </svg>
     </div>
+  );
+}
+
+export interface OgFeaturePill {
+  readonly label: string;
+  readonly dotColor?: "#e11900" | "#f59e0b" | "#05944f";
+}
+
+export interface OgCardOptions {
+  readonly padding: string;
+  readonly headerBrandContent: ReactNode;
+  readonly headerBadge: {
+    readonly label: string;
+    readonly fontWeight: 500 | 700;
+  };
+  readonly body: ReactNode;
+  readonly featurePills: readonly OgFeaturePill[];
+  readonly pillPadding: string;
+}
+
+export async function renderOgCardResponse(options: OgCardOptions): Promise<ImageResponse> {
+  const fonts = await loadInterFonts();
+
+  return new ImageResponse(
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        backgroundColor: OG_PALETTE.canvas,
+        color: OG_PALETTE.inkOnDark,
+        padding: options.padding,
+        fontFamily: INTER_FONT_FAMILY,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          width: "100%",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: "20px",
+          }}
+        >
+          {renderOgBrandMark()}
+          {options.headerBrandContent}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: OG_PALETTE.elevated,
+            color: OG_PALETTE.inkOnDark,
+            borderRadius: OG_RADIUS.pill,
+            padding: "12px 24px",
+            fontSize: "22px",
+            fontWeight: options.headerBadge.fontWeight,
+          }}
+        >
+          {options.headerBadge.label}
+        </div>
+      </div>
+
+      {options.body}
+
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "16px",
+        }}
+      >
+        {options.featurePills.map((pill) => (
+          <div
+            key={pill.label}
+            style={{
+              display: "flex",
+              ...(pill.dotColor !== undefined ? { flexDirection: "row", gap: "12px" } : {}),
+              alignItems: "center",
+              backgroundColor: OG_PALETTE.elevated,
+              color: OG_PALETTE.inkOnDark,
+              borderRadius: OG_RADIUS.pill,
+              padding: options.pillPadding,
+              fontSize: "21px",
+              fontWeight: 500,
+            }}
+          >
+            {pill.dotColor !== undefined ? (
+              <>
+                <div
+                  style={{
+                    width: "12px",
+                    height: "12px",
+                    borderRadius: OG_RADIUS.pill,
+                    backgroundColor: pill.dotColor,
+                  }}
+                />
+                <div style={{ display: "flex" }}>{pill.label}</div>
+              </>
+            ) : (
+              pill.label
+            )}
+          </div>
+        ))}
+      </div>
+    </div>,
+    {
+      ...OG_IMAGE_SIZE,
+      fonts,
+    },
   );
 }

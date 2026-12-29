@@ -3,7 +3,6 @@ import {
   getAutobahnRoadCatalog,
   getStaticAutobahnRoads,
   resolveCorridorRoad,
-  resolveStaticCorridorRoadId,
 } from "@/lib/autobahn-catalog";
 import {
   compareAutobahnIds,
@@ -13,7 +12,12 @@ import {
   toAutobahnSlug,
 } from "@/lib/domain";
 import { clearHttpCache } from "@/lib/http";
-import { isKnownStaticAutobahnId, STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
+import {
+  isKnownStaticAutobahnId,
+  resolveCanonicalStaticAutobahnId,
+  resolveNormalizedStaticCorridorSlug,
+  STATIC_AUTOBAHN_ROADS,
+} from "@/lib/static-autobahn-roads";
 import { listStaticCorridorRoadIds } from "@/modules/route-engine";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import { getRequestUrl, jsonResponse } from "../helpers/http";
@@ -268,19 +272,38 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     expect(await resolveCorridorRoad("A999")).toEqual({ status: "not_found" });
   });
 
-  it("validates static corridor road IDs offline with zero network fetches", () => {
+  it("validates strict canonical and normalized static corridor slugs offline with zero network fetches", () => {
     const blockedFetch = vi.fn(() => {
       throw new Error("Unexpected network fetch during offline corridor road validation");
     });
     vi.stubGlobal("fetch", blockedFetch);
 
-    expect(resolveStaticCorridorRoadId("a3")).toBe("A3");
-    expect(resolveStaticCorridorRoadId("A7")).toBe("A7");
-    expect(resolveStaticCorridorRoadId("a%20100")).toBe("A100");
-    expect(resolveStaticCorridorRoadId("invalid")).toBeUndefined();
-    expect(resolveStaticCorridorRoadId("b2")).toBeUndefined();
-    expect(resolveStaticCorridorRoadId("%E0%A4%A")).toBeUndefined();
-    expect(resolveStaticCorridorRoadId("a999")).toBeUndefined();
+    // Strict canonical lookup accepts only exact lowercase slugs in STATIC_AUTOBAHN_ROADS
+    expect(resolveCanonicalStaticAutobahnId("a3")).toBe("A3");
+    expect(resolveCanonicalStaticAutobahnId("a995")).toBe("A995");
+    expect(resolveCanonicalStaticAutobahnId("A3")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("A7")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("a%203")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("%20a3")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("a 3")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId(" a3")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("a3 ")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("a03")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("invalid")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("b2")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("%E0%A4%A")).toBeUndefined();
+    expect(resolveCanonicalStaticAutobahnId("a999")).toBeUndefined();
+
+    // Normalizing lookup decodes/normalizes variants to canonical slugs for middleware redirects
+    expect(resolveNormalizedStaticCorridorSlug("a3")).toBe("a3");
+    expect(resolveNormalizedStaticCorridorSlug("A7")).toBe("a7");
+    expect(resolveNormalizedStaticCorridorSlug("a%20100")).toBe("a100");
+    expect(resolveNormalizedStaticCorridorSlug("%20a3")).toBe("a3");
+    expect(resolveNormalizedStaticCorridorSlug("invalid")).toBeUndefined();
+    expect(resolveNormalizedStaticCorridorSlug("b2")).toBeUndefined();
+    expect(resolveNormalizedStaticCorridorSlug("%E0%A4%A")).toBeUndefined();
+    expect(resolveNormalizedStaticCorridorSlug("a999")).toBeUndefined();
+
     expect(blockedFetch).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,5 @@
 import "server-only";
-import type { Metadata, ResolvingMetadata, Viewport } from "next";
+import type { Metadata, Viewport } from "next";
 import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, translate, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
 import { toAutobahnSlug } from "@/lib/domain";
@@ -129,25 +129,42 @@ export function buildRouteMetadata(locale: Locale, preset: TripRoutePreset): Met
   });
 }
 
+export interface ParentSocialMetadata {
+  readonly openGraph?: {
+    readonly images?: NonNullable<Metadata["openGraph"]>["images"];
+  } | null;
+  readonly twitter?: {
+    readonly images?: NonNullable<Metadata["twitter"]>["images"];
+  } | null;
+}
+
+export type ResolvingParentSocialMetadata = Promise<ParentSocialMetadata>;
+
 export async function inheritParentSocialImages(
   metadata: Metadata,
-  parent?: ResolvingMetadata,
+  parent: ResolvingParentSocialMetadata,
 ): Promise<Metadata> {
   assertServerRuntime("Localized SEO metadata");
-  if (!parent) {
-    return metadata;
-  }
 
   const resolvedParent = await parent;
   const parentOpenGraphImages = resolvedParent.openGraph?.images;
   const parentTwitterImages = resolvedParent.twitter?.images;
-  const hasOpenGraphImages =
-    Array.isArray(parentOpenGraphImages) && parentOpenGraphImages.length > 0;
-  const hasTwitterImages = Array.isArray(parentTwitterImages) && parentTwitterImages.length > 0;
+  const shouldInheritOpenGraph =
+    metadata.openGraph !== undefined &&
+    metadata.openGraph !== null &&
+    metadata.openGraph.images === undefined &&
+    Array.isArray(parentOpenGraphImages) &&
+    parentOpenGraphImages.length > 0;
+  const shouldInheritTwitter =
+    metadata.twitter !== undefined &&
+    metadata.twitter !== null &&
+    metadata.twitter.images === undefined &&
+    Array.isArray(parentTwitterImages) &&
+    parentTwitterImages.length > 0;
 
   return {
     ...metadata,
-    ...(hasOpenGraphImages && metadata.openGraph
+    ...(shouldInheritOpenGraph
       ? {
           openGraph: {
             ...metadata.openGraph,
@@ -155,7 +172,7 @@ export async function inheritParentSocialImages(
           },
         }
       : {}),
-    ...(hasTwitterImages && metadata.twitter
+    ...(shouldInheritTwitter
       ? {
           twitter: {
             ...metadata.twitter,

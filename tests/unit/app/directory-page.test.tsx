@@ -1,4 +1,3 @@
-import type { ResolvedMetadata, ResolvingMetadata } from "next";
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
 import { listTripPresets } from "@/lib/trip-presets";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import { jsonResponse } from "../helpers/http";
+import { createResolvingMetadata } from "../helpers/metadata";
 
 class NotFoundSignal extends Error {
   constructor() {
@@ -68,7 +68,7 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
   });
 
   it("generates localized directory metadata for DE and EN, inherits parent social images, and rejects invalid locales with notFound()", async () => {
-    const emptyParent = Promise.resolve({}) as unknown as ResolvingMetadata;
+    const emptyParent = createResolvingMetadata();
 
     await expect(
       generateMetadata({ params: Promise.resolve({ locale: "de" }) }, emptyParent),
@@ -87,10 +87,10 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
         type: "image/png",
       },
     ];
-    const parentWithRootOg = Promise.resolve({
-      openGraph: { images: rootOgImages },
-      twitter: { images: rootOgImages },
-    } as unknown as ResolvedMetadata) as ResolvingMetadata;
+    const parentWithRootOg = createResolvingMetadata({
+      openGraphImages: rootOgImages,
+      twitterImages: rootOgImages,
+    });
 
     const inheritedEn = await generateMetadata(
       { params: Promise.resolve({ locale: "en" }) },

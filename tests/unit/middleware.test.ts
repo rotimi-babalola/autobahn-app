@@ -21,10 +21,11 @@ function createRequest(
 }
 
 describe("root locale negotiation middleware (src/middleware.ts)", () => {
-  it("scopes Next.js middleware matcher to root '/' and non-canonical corridor/route slugs only", () => {
+  it("scopes Next.js middleware matcher to root '/' and non-canonical corridor/route/OG slugs only", () => {
     expect(config.matcher).toEqual([
       "/",
       "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)",
+      "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}$)[^/]+)/opengraph-image",
       "/:locale(de|en)/route/:slug((?![a-z0-9-]+(?:$|\\.))[^/]+)",
     ]);
 
@@ -36,6 +37,14 @@ describe("root locale negotiation middleware (src/middleware.ts)", () => {
     expect(nonCanonicalCorridorPattern.test("A3")).toBe(true);
     expect(nonCanonicalCorridorPattern.test("a%203")).toBe(true);
     expect(nonCanonicalCorridorPattern.test("A%20100")).toBe(true);
+
+    const nonCanonicalCorridorOgPattern = /^(?!a\d{1,3}$)[^/]+$/;
+    expect(nonCanonicalCorridorOgPattern.test("a3")).toBe(false);
+    expect(nonCanonicalCorridorOgPattern.test("a995")).toBe(false);
+    expect(nonCanonicalCorridorOgPattern.test("A3")).toBe(true);
+    expect(nonCanonicalCorridorOgPattern.test("a%203")).toBe(true);
+    expect(nonCanonicalCorridorOgPattern.test("%20a3")).toBe(true);
+    expect(nonCanonicalCorridorOgPattern.test("invalid")).toBe(true);
 
     const nonCanonicalRoutePattern = /^(?![a-z0-9-]+(?:$|\.))[^/]+$/;
     expect(nonCanonicalRoutePattern.test("munich-hamburg")).toBe(false);
@@ -250,6 +259,34 @@ describe("root locale negotiation middleware (src/middleware.ts)", () => {
       expect(response.status, passthroughPath).toBe(200);
       expect(response.headers.get("location"), passthroughPath).toBeNull();
       expect(response.headers.get("x-middleware-next"), passthroughPath).toBe("1");
+    }
+  });
+
+  it("returns HTTP 404 before ISR cache lookup for non-canonical or unknown corridor OG image paths while passing through canonical static corridor OG paths", () => {
+    for (const validOgPath of [
+      "/de/autobahn/a3/opengraph-image",
+      "/en/autobahn/a7/opengraph-image",
+      "/de/autobahn/a995/opengraph-image",
+    ]) {
+      const response = middleware(createRequest(`https://bahnblick.de${validOgPath}`));
+      expect(response.status, validOgPath).toBe(200);
+      expect(response.headers.get("location"), validOgPath).toBeNull();
+      expect(response.headers.get("x-middleware-next"), validOgPath).toBe("1");
+    }
+
+    for (const rejectedOgPath of [
+      "/de/autobahn/A3/opengraph-image",
+      "/en/autobahn/A7/opengraph-image",
+      "/de/autobahn/a%203/opengraph-image",
+      "/de/autobahn/%20a3/opengraph-image",
+      "/en/autobahn/a03/opengraph-image",
+      "/en/autobahn/a999/opengraph-image",
+      "/de/autobahn/invalid/opengraph-image",
+      "/fr/autobahn/a3/opengraph-image",
+    ]) {
+      const response = middleware(createRequest(`https://bahnblick.de${rejectedOgPath}`));
+      expect(response.status, rejectedOgPath).toBe(404);
+      expect(response.headers.get("location"), rejectedOgPath).toBeNull();
     }
   });
 });

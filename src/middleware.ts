@@ -1,38 +1,25 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocale } from "@/i18n/types";
-import { normalizeAutobahnId, toAutobahnSlug } from "@/lib/domain";
 import { buildLocalizedPath, LOCALE_COOKIE_NAME, negotiateLocale } from "@/lib/locale-routing";
-import { isKnownStaticAutobahnId } from "@/lib/static-autobahn-roads";
+import {
+  resolveCanonicalStaticAutobahnId,
+  resolveNormalizedStaticCorridorSlug,
+} from "@/lib/static-autobahn-roads";
 import { resolveTripPresetSlug } from "@/lib/trip-presets";
 
 const ROOT_NEGOTIATION_VARY = "Accept-Language, Cookie";
+const CORRIDOR_OG_IMAGE_PATH_PATTERN = /^\/([^/]+)\/autobahn\/([^/]+)\/opengraph-image\/?$/;
 
 interface CanonicalSlugRule {
   readonly pattern: RegExp;
   readonly pathPrefix: string;
-  readonly resolveCanonicalSlug: (rawSegment: string) => string | null;
+  readonly resolveCanonicalSlug: (rawSegment: string) => string | undefined;
 }
 
-function resolveCanonicalCorridorSlug(rawRoadSegment: string): string | null {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawRoadSegment);
-  } catch {
-    return null;
-  }
-
-  const normalized = normalizeAutobahnId(decoded);
-  if (normalized === undefined || !isKnownStaticAutobahnId(normalized)) {
-    return null;
-  }
-
-  return toAutobahnSlug(normalized);
-}
-
-function resolveCanonicalRouteSlug(rawSlugSegment: string): string | null {
+function resolveCanonicalRouteSlug(rawSlugSegment: string): string | undefined {
   const resolution = resolveTripPresetSlug(rawSlugSegment);
   if (resolution.status === "not_found") {
-    return null;
+    return undefined;
   }
 
   return resolution.status === "redirect" ? resolution.canonicalSlug : resolution.preset.slug;
@@ -42,7 +29,7 @@ const CANONICAL_SLUG_RULES: readonly CanonicalSlugRule[] = [
   {
     pattern: /^\/([^/]+)\/autobahn\/([^/]+)\/?$/,
     pathPrefix: "/autobahn",
-    resolveCanonicalSlug: resolveCanonicalCorridorSlug,
+    resolveCanonicalSlug: resolveNormalizedStaticCorridorSlug,
   },
   {
     pattern: /^\/([^/]+)\/route\/([^/]+)\/?$/,
@@ -72,7 +59,7 @@ function tryCanonicalizeLocalizedSlugPath(pathname: string): string | null {
     }
 
     const canonicalSlug = rule.resolveCanonicalSlug(rawSegment);
-    if (canonicalSlug === null) {
+    if (canonicalSlug === undefined) {
       return null;
     }
 
@@ -103,6 +90,20 @@ export function middleware(request: NextRequest): NextResponse {
     return response;
   }
 
+  const corridorOgMatch = CORRIDOR_OG_IMAGE_PATH_PATTERN.exec(pathname);
+  if (corridorOgMatch !== null) {
+    const locale = corridorOgMatch[1];
+    const rawRoadSegment = corridorOgMatch[2];
+    if (
+      !isLocale(locale) ||
+      rawRoadSegment === undefined ||
+      resolveCanonicalStaticAutobahnId(rawRoadSegment) === undefined
+    ) {
+      return new NextResponse(null, { status: 404 });
+    }
+    return NextResponse.next();
+  }
+
   const canonicalRedirectPath = tryCanonicalizeLocalizedSlugPath(pathname);
   if (canonicalRedirectPath !== null) {
     const redirectUrl = request.nextUrl.clone();
@@ -114,11 +115,15 @@ export function middleware(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  // Canonical lowercase corridor URLs (`a1`..`a995`) and route slugs
-  // (`munich-hamburg`, plus `.rsc`/`.json` payloads) bypass Edge Middleware entirely.
+  // Canonical lowercase corridor URLs (`a1`..`a995`), canonical corridor OG
+  // image URLs, and route slugs (`munich-hamburg`, plus `.rsc`/`.json`
+  // payloads) bypass Edge Middleware entirely. Non-canonical corridor OG
+  // variants are intercepted before ISR cache lookup to prevent cache-key
+  // fragmentation and case-insensitive disk-cache collisions.
   matcher: [
     "/",
     "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)",
+    "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}$)[^/]+)/opengraph-image",
     "/:locale(de|en)/route/:slug((?![a-z0-9-]+(?:$|\\.))[^/]+)",
   ],
 };

@@ -49,9 +49,7 @@ describe("server-only Open Graph image helper (src/lib/og-image.ts)", () => {
     ]);
 
     for (const font of firstFonts) {
-      const byteLength =
-        font.data instanceof ArrayBuffer ? font.data.byteLength : font.data.byteLength;
-      expect(byteLength).toBeGreaterThan(1000);
+      expect(font.data.byteLength).toBeGreaterThan(1000);
     }
   });
 
