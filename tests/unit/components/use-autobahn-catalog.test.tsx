@@ -5,11 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
 import { I18nProvider } from "@/i18n/provider";
 import { getRequestUrl, jsonResponse } from "../helpers/http";
-import {
-  createComponentTestHarness,
-  createSampleCorridorResponse,
-  getButtonByText,
-} from "./test-helpers";
+import { createComponentTestHarness, createSampleCorridorResponse } from "./test-helpers";
 
 function getTabPanelForTab(container: HTMLElement, tabIndex: number): HTMLElement {
   const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
@@ -89,7 +85,9 @@ describe("useAutobahnCatalog preloaded initialRoads behavior (#135)", () => {
         .filter((v) => v.length > 0),
     ).toEqual(preloadedRoads);
     expect(corridorPanel.querySelector('[role="status"]')).toBeNull();
-    expect(getButtonByText(corridorPanel, "A3")?.getAttribute("aria-pressed")).toBe("true");
+    expect(corridorPanel.querySelector('a[href="/en/autobahn/a3"]')?.textContent?.trim()).toBe(
+      "A3",
+    );
 
     // Switching to Trip Planner and back to Corridor Explorer must still not fetch /api/roads
     const tabs = Array.from(harness.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
@@ -130,9 +128,15 @@ describe("useAutobahnCatalog preloaded initialRoads behavior (#135)", () => {
         .map((opt) => opt.value)
         .filter((v) => v.length > 0),
     ).toEqual(["A3", "A1", "A7"]);
-    expect(getButtonByText(corridorPanel, "A3")?.getAttribute("aria-pressed")).toBe("true");
-    expect(getButtonByText(corridorPanel, "A1")?.getAttribute("aria-pressed")).toBe("false");
-    expect(getButtonByText(corridorPanel, "A7")?.getAttribute("aria-pressed")).toBe("false");
+    expect(corridorPanel.querySelector('a[href="/en/autobahn/a3"]')?.textContent?.trim()).toBe(
+      "A3",
+    );
+    expect(corridorPanel.querySelector('a[href="/en/autobahn/a1"]')?.textContent?.trim()).toBe(
+      "A1",
+    );
+    expect(corridorPanel.querySelector('a[href="/en/autobahn/a7"]')?.textContent?.trim()).toBe(
+      "A7",
+    );
   });
 
   it("falls back to fetching /api/roads when initialRoads is empty or contains no valid Autobahn IDs", async () => {

@@ -4,7 +4,9 @@ import { de } from "@/i18n/de";
 import { en } from "@/i18n/en";
 import { translate } from "@/i18n/translate";
 import { LOCALE_COOKIE_NAME, type Locale } from "@/i18n/types";
+import { MAJOR_AUTOBAHN_IDS, toAutobahnSlug } from "@/lib/domain";
 import { resolveSiteUrl } from "@/lib/site-url";
+import { FEATURED_ROUTE_PRESETS, listTripPresets } from "@/lib/trip-presets";
 import { assertValidPng } from "../helpers/png";
 
 const EXPECTED_OG_IMAGE_DIMENSIONS = { width: 1200, height: 630 } as const;
@@ -73,7 +75,9 @@ interface LocalizedIsrPageSeoAssertion {
   readonly expectedHeading: string;
   readonly expectedOgLocale: string;
   readonly expectedOgAlternateLocale: string;
+  readonly expectedRevalidateSeconds?: number;
   readonly expectedBodyFragments: readonly string[];
+  readonly expectedLinkHrefs?: readonly string[];
 }
 
 async function assertLocalizedIsrPageSeo(params: LocalizedIsrPageSeoAssertion): Promise<void> {
@@ -81,11 +85,14 @@ async function assertLocalizedIsrPageSeo(params: LocalizedIsrPageSeoAssertion): 
   const expectedDeHref = new URL(params.expectedDePath, expectedSiteUrl).href;
   const expectedEnHref = new URL(params.expectedEnPath, expectedSiteUrl).href;
   const expectedCanonicalHref = new URL(params.path, expectedSiteUrl).href;
+  const expectedRevalidateSeconds = params.expectedRevalidateSeconds ?? 300;
 
   const response = await params.request.get(params.path, { maxRedirects: 0 });
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toMatch(/^text\/html\b/i);
-  expect(response.headers()["cache-control"]).toMatch(/s-maxage=300\b/i);
+  expect(response.headers()["cache-control"]).toMatch(
+    new RegExp(`s-maxage=${expectedRevalidateSeconds}\\b`, "i"),
+  );
 
   const html = await response.text();
   const domWindow = new Window({
@@ -150,6 +157,18 @@ async function assertLocalizedIsrPageSeo(params: LocalizedIsrPageSeoAssertion): 
       expect(bodyText, `Expected ${params.path} SSR HTML to include "${fragment}"`).toContain(
         fragment,
       );
+    }
+
+    if (params.expectedLinkHrefs) {
+      const renderedHrefs = new Set(
+        Array.from(document.querySelectorAll("a[href]")).map((link) => link.getAttribute("href")),
+      );
+      for (const expectedHref of params.expectedLinkHrefs) {
+        expect(
+          renderedHrefs.has(expectedHref),
+          `Expected ${params.path} SSR HTML to contain crawlable link <a href="${expectedHref}">`,
+        ).toBe(true);
+      }
     }
   } finally {
     await domWindow.close();
@@ -332,6 +351,30 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
             bodyText,
             `Expected /${localeCase.locale} SSR HTML to include "${visibleString}"`,
           ).toContain(visibleString);
+        }
+
+        // Verify raw non-JS HTML exposes crawlable links to directory, major corridors, and featured routes
+        const renderedHrefs = new Set(
+          Array.from(document.querySelectorAll("a[href]")).map((link) => link.getAttribute("href")),
+        );
+        expect(
+          document.querySelector(`header nav a[href="/${localeCase.locale}/autobahn"]`),
+          `Expected visible header nav link to /${localeCase.locale}/autobahn`,
+        ).not.toBeNull();
+        expect(renderedHrefs.has(`/${localeCase.locale}/autobahn`)).toBe(true);
+        for (const majorRoadId of MAJOR_AUTOBAHN_IDS) {
+          const expectedCorridorHref = `/${localeCase.locale}/autobahn/${toAutobahnSlug(majorRoadId)}`;
+          expect(
+            renderedHrefs.has(expectedCorridorHref),
+            `Expected /${localeCase.locale} SSR HTML to link to ${expectedCorridorHref}`,
+          ).toBe(true);
+        }
+        for (const preset of FEATURED_ROUTE_PRESETS) {
+          const expectedRouteHref = `/${localeCase.locale}/route/${preset.slug}`;
+          expect(
+            renderedHrefs.has(expectedRouteHref),
+            `Expected /${localeCase.locale} SSR HTML to link to ${expectedRouteHref}`,
+          ).toBe(true);
         }
       } finally {
         await domWindow.close();
@@ -696,6 +739,11 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
           corridorCase.expectedTemperatureFragment,
           "JET OFFENBACH SÜDRING",
         ],
+        expectedLinkHrefs: [
+          `/${corridorCase.locale}`,
+          `/${corridorCase.locale}/autobahn`,
+          `/${corridorCase.locale}/autobahn/a3`,
+        ],
       });
     });
   }
@@ -780,11 +828,107 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
           routeCase.expectedTemperatureFragment,
           "JET Würzburg Heidingsfeld",
         ],
+        expectedLinkHrefs: [
+          `/${routeCase.locale}`,
+          `/${routeCase.locale}/autobahn`,
+          `/${routeCase.locale}/autobahn/a9`,
+          `/${routeCase.locale}/autobahn/a3`,
+          `/${routeCase.locale}/autobahn/a7`,
+        ],
       });
     });
   }
 
-  test("raw HTTP GET returns 404 for unknown route slugs and permanent 308 redirect to HTTP 200 canonical pages for mixed-case route slugs", async ({
+  for (const directoryCase of [
+    {
+      locale: "de" as const,
+      expectedOgLocale: "de_DE",
+      expectedOgAlternateLocale: "en_US",
+      expectedNationalHeading: "Fernautobahnen (A1–A9)",
+      expectedRegionalHeading: "Regionale Autobahnen (A10–A99)",
+      expectedUrbanHeading: "Stadt- & Verbindungsautobahnen (A100+)",
+      expectedRoutesHeading: "Beliebte Routen in Deutschland",
+      expectedSampleRoute: "München → Hamburg",
+    },
+    {
+      locale: "en" as const,
+      expectedOgLocale: "en_US",
+      expectedOgAlternateLocale: "de_DE",
+      expectedNationalHeading: "National trunks (A1–A9)",
+      expectedRegionalHeading: "Regional motorways (A10–A99)",
+      expectedUrbanHeading: "Urban & connector motorways (A100+)",
+      expectedRoutesHeading: "Popular German routes",
+      expectedSampleRoute: "Munich → Hamburg",
+    },
+  ]) {
+    test(`raw non-JS GET /${directoryCase.locale}/autobahn returns HTTP 200 ISR HTML with single localized h1, directory metadata, highlighted major motorways, numerically ordered groups, and all popular German routes`, async ({
+      request,
+    }) => {
+      const allPresets = listTripPresets();
+
+      await assertLocalizedIsrPageSeo({
+        request,
+        locale: directoryCase.locale,
+        path: `/${directoryCase.locale}/autobahn`,
+        expectedDePath: "/de/autobahn",
+        expectedEnPath: "/en/autobahn",
+        expectedTitle: `${translate(directoryCase.locale, "seo.directoryTitle")} | Bahnblick`,
+        expectedDescription: translate(directoryCase.locale, "seo.directoryDescription"),
+        expectedHeading: translate(directoryCase.locale, "directoryPage.heading"),
+        expectedOgLocale: directoryCase.expectedOgLocale,
+        expectedOgAlternateLocale: directoryCase.expectedOgAlternateLocale,
+        expectedRevalidateSeconds: 3600,
+        expectedBodyFragments: [
+          directoryCase.expectedNationalHeading,
+          directoryCase.expectedRegionalHeading,
+          directoryCase.expectedUrbanHeading,
+          directoryCase.expectedRoutesHeading,
+          directoryCase.expectedSampleRoute,
+        ],
+        expectedLinkHrefs: [
+          `/${directoryCase.locale}`,
+          ...MAJOR_AUTOBAHN_IDS.map(
+            (id) => `/${directoryCase.locale}/autobahn/${toAutobahnSlug(id)}`,
+          ),
+          ...allPresets.map((preset) => `/${directoryCase.locale}/route/${preset.slug}`),
+        ],
+      });
+
+      // Verify strict numeric ordering (A2 before A10, A99 before A100) in the network directory section
+      const response = await request.get(`/${directoryCase.locale}/autobahn`, { maxRedirects: 0 });
+      const html = await response.text();
+      const domWindow = new Window({
+        settings: {
+          disableJavaScriptEvaluation: true,
+          disableJavaScriptFileLoading: true,
+          disableCSSFileLoading: true,
+          disableIframePageLoading: true,
+        },
+      });
+      try {
+        domWindow.document.write(html);
+        const networkLinks = Array.from(
+          domWindow.document.querySelectorAll('[data-directory-section="network"] a[href]'),
+        ).map((link) => link.getAttribute("href"));
+        expect(networkLinks.length).toBeGreaterThanOrEqual(119);
+        expect(networkLinks.indexOf(`/${directoryCase.locale}/autobahn/a2`)).toBeLessThan(
+          networkLinks.indexOf(`/${directoryCase.locale}/autobahn/a10`),
+        );
+        expect(networkLinks.indexOf(`/${directoryCase.locale}/autobahn/a99`)).toBeLessThan(
+          networkLinks.indexOf(`/${directoryCase.locale}/autobahn/a100`),
+        );
+
+        const routeLinks = domWindow.document.querySelectorAll(
+          '[data-directory-section="routes"] a[href]',
+        );
+        expect(routeLinks).toHaveLength(allPresets.length);
+      } finally {
+        await domWindow.close();
+      }
+    });
+  }
+
+  test("raw HTTP GET returns 404 for unknown route slugs and unsupported directory locales, and permanent 308 redirect to HTTP 200 canonical pages for mixed-case route slugs", async ({
     request,
     baseURL,
   }) => {
@@ -792,6 +936,7 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       request,
       baseURL,
       notFoundPaths: [
+        "/fr/autobahn",
         "/en/route/unknown-drive",
         "/de/route/unknown-drive",
         "/en/route/Unknown-Drive",

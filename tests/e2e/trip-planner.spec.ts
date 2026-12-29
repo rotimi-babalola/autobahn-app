@@ -395,10 +395,21 @@ test.describe("Core A->B Trip Planner E2E", () => {
       );
       await expect(tripPanel.getByRole("combobox", { name: "Destination" })).toHaveValue("Hamburg");
 
-      // Compact sidebar preserves only the 3 featured presets
-      await expect(tripPanel.getByRole("button", { name: "München → Hamburg" })).toBeVisible();
-      await expect(tripPanel.getByRole("button", { name: "Frankfurt → Köln" })).toBeVisible();
-      await expect(tripPanel.getByRole("button", { name: "Berlin → München" })).toBeVisible();
+      // Compact sidebar preserves only the 3 featured presets as crawlable links with active aria-current
+      const munichHamburgLink = tripPanel.getByRole("link", { name: "München → Hamburg" });
+      const frankfurtCologneLink = tripPanel.getByRole("link", { name: "Frankfurt → Köln" });
+      const berlinMunichLink = tripPanel.getByRole("link", { name: "Berlin → München" });
+      await expect(munichHamburgLink).toHaveAttribute("href", "/en/route/munich-hamburg");
+      await expect(munichHamburgLink).toHaveAttribute("aria-current", "page");
+      await expect(frankfurtCologneLink).toHaveAttribute("href", "/en/route/frankfurt-cologne");
+      await expect(frankfurtCologneLink).not.toHaveAttribute("aria-current", "page");
+      await expect(berlinMunichLink).toHaveAttribute("href", "/en/route/berlin-munich");
+
+      await expect(
+        page
+          .getByRole("navigation", { name: "Breadcrumb" })
+          .getByRole("link", { name: "All Autobahnen" }),
+      ).toHaveAttribute("href", "/en/autobahn");
 
       const summaryBanner = page.getByRole("region", { name: "Trip risk summary" });
       await expect(summaryBanner.getByRole("heading", { name: "Route overview" })).toBeVisible();
@@ -482,12 +493,21 @@ test.describe("Core A->B Trip Planner E2E", () => {
         const mobileSwitcher = page.getByRole("group", { name: "Ansicht wechseln" });
         const mapButton = mobileSwitcher.getByRole("button", { name: "Karte", exact: true });
         const listButton = mobileSwitcher.getByRole("button", { name: "Liste", exact: true });
-        const brandLink = page.locator("header a");
+        const brandLink = page.locator("header").getByRole("link", { name: "Bahnblick" });
+        const directoryNavLink = page
+          .locator("header")
+          .getByRole("navigation", { name: "Hauptnavigation" })
+          .getByRole("link", { name: /Autobahnen/ });
+        const breadcrumbLink = page
+          .getByRole("navigation", { name: "Brotkrümelnavigation" })
+          .getByRole("link", { name: "Alle Autobahnen" });
         const tripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
         const swapButton = tripPanelDe.getByRole("button", { name: "Start und Ziel tauschen" });
         const submitButton = tripPanelDe.getByRole("button", { name: "Route planen" });
 
         await expectTouchTargetAtLeast44(brandLink, "Mobile brand home link");
+        await expectTouchTargetAtLeast44(directoryNavLink, "Mobile header directory link");
+        await expectTouchTargetAtLeast44(breadcrumbLink, "Mobile route breadcrumb link");
         await expectTouchTargetAtLeast44(mapButton, "Mobile Map switcher button");
         await expectTouchTargetAtLeast44(listButton, "Mobile List switcher button");
         await expectTouchTargetAtLeast44(swapButton, "Trip swap endpoints button");
@@ -527,6 +547,63 @@ test.describe("Core A->B Trip Planner E2E", () => {
       await expect(summaryDe.getByText("190 km", { exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "A3 | Kreuz Köln-Ost" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "A7 | AS Fulda-Mitte" })).toHaveCount(0);
+      runtimeHealth.assertClean();
+    });
+  });
+
+  test("navigates via featured route preset link, traversed Autobahn summary link, breadcrumb to directory, and directory route link with zero hydration errors", async ({
+    page,
+    runtimeHealth,
+  }) => {
+    await gotoHydratedApp(page, "/en");
+
+    await test.step("Click featured preset link München → Hamburg from /en", async () => {
+      const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
+      const presetLink = tripPanel.getByRole("link", { name: "München → Hamburg" });
+      await expect(presetLink).toHaveAttribute("href", "/en/route/munich-hamburg");
+      await presetLink.click();
+
+      await expect(page).toHaveURL(/\/en\/route\/munich-hamburg$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "routePage.heading", { origin: "Munich", destination: "Hamburg" }),
+      );
+      await expect(
+        page
+          .getByRole("tabpanel", { name: "Trip Planner" })
+          .getByRole("link", { name: "München → Hamburg" }),
+      ).toHaveAttribute("aria-current", "page");
+    });
+
+    await test.step("Drill from traversed Autobahn pill A7 in TripSummaryBanner into /en/autobahn/a7", async () => {
+      const summaryBanner = page.getByRole("region", { name: "Trip risk summary" });
+      const a7BadgeLink = summaryBanner.locator('a[data-autobahn-pill="A7"]');
+      await expect(a7BadgeLink).toHaveAttribute("href", "/en/autobahn/a7");
+      await a7BadgeLink.click();
+
+      await expect(page).toHaveURL(/\/en\/autobahn\/a7$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "corridorPage.heading", { roadId: "A7" }),
+      );
+      await expect(page.getByRole("heading", { name: "A7 | AS Fulda-Mitte" })).toBeVisible();
+    });
+
+    await test.step("Follow breadcrumb to /en/autobahn and open Frankfurt -> Cologne route card", async () => {
+      await page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("link", { name: "All Autobahnen" })
+        .click();
+
+      await expect(page).toHaveURL(/\/en\/autobahn$/);
+      const routeCardLink = page.locator(
+        '[data-directory-section="routes"] a[href="/en/route/frankfurt-cologne"]',
+      );
+      await expect(routeCardLink).toBeVisible();
+      await routeCardLink.click();
+
+      await expect(page).toHaveURL(/\/en\/route\/frankfurt-cologne$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "routePage.heading", { origin: "Frankfurt", destination: "Cologne" }),
+      );
       runtimeHealth.assertClean();
     });
   });

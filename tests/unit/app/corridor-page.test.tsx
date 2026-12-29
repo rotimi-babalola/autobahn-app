@@ -141,6 +141,11 @@ describe("live Autobahn corridor ISR page (src/app/[locale]/autobahn/[roadId]/pa
     expect(deHtml).not.toContain(canaryKey);
     expect(deHtml.match(/<h1\b/g)).toHaveLength(1);
     expect(deHtml).toContain("Autobahn A3 — Aktuelle Verkehrslage");
+    expect(deHtml).toContain('aria-label="Brotkrümelnavigation"');
+    expect(deHtml).toContain('href="/de/autobahn"');
+    expect(deHtml).toContain("Alle Autobahnen");
+    expect(deHtml).toContain('href="/de/autobahn/a3"');
+    expect(deHtml).toContain('aria-current="page"');
     expect(deHtml).toContain("Korridorübersicht");
     expect(deHtml).toContain("Verzögerungen erwarten");
     // Preloaded road catalog options in numeric order
@@ -166,6 +171,9 @@ describe("live Autobahn corridor ISR page (src/app/[locale]/autobahn/[roadId]/pa
     expect(enHtml).not.toContain(canaryKey);
     expect(enHtml.match(/<h1\b/g)).toHaveLength(1);
     expect(enHtml).toContain("Autobahn A3 — Live Conditions");
+    expect(enHtml).toContain('aria-label="Breadcrumb"');
+    expect(enHtml).toContain('href="/en/autobahn"');
+    expect(enHtml).toContain("All Autobahnen");
     expect(enHtml).toContain("Corridor overview");
     expect(enHtml).toContain("Expect Delays");
     expect(enHtml).toContain("Off-exit fuel stops");

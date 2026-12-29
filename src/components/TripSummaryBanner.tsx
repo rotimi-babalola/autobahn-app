@@ -1,9 +1,17 @@
 "use client";
 
-import { memo, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Fragment, memo, type ReactNode } from "react";
 import { translateDegradedSource, translateTripReason, type Locale } from "@/i18n";
 import { useI18n } from "@/i18n/provider";
-import type { RiskLevel, TripReasonKey } from "@/lib/domain";
+import {
+  normalizeAutobahnId,
+  toAutobahnSlug,
+  type RiskLevel,
+  type TripReasonKey,
+} from "@/lib/domain";
+import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import type { TripPlanResponse } from "@/types/trip-plan";
 
 const CLEAR_CONDITIONS_REASON: TripReasonKey = "clear_conditions";
@@ -103,9 +111,13 @@ function MetricTile({
 function AutobahnPills({
   autobahnIds,
   emptyLabel,
+  locale,
+  normalizedPathname,
 }: {
   readonly autobahnIds: readonly string[];
   readonly emptyLabel: string;
+  readonly locale: Locale;
+  readonly normalizedPathname: string;
 }) {
   if (autobahnIds.length === 0) {
     return <span className="text-sm font-medium text-ink">{emptyLabel}</span>;
@@ -113,22 +125,54 @@ function AutobahnPills({
 
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      {autobahnIds.map((roadId, index) => (
-        <span
-          key={`${roadId}-${index}`}
-          data-autobahn-pill={roadId}
-          className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink"
-        >
-          {roadId}
-          {index < autobahnIds.length - 1 ? <span className="sr-only">{", "}</span> : null}
-        </span>
-      ))}
+      {autobahnIds.map((roadId, index) => {
+        const normalizedRoadId = normalizeAutobahnId(roadId);
+        const separator =
+          index < autobahnIds.length - 1 ? <span className="sr-only">{", "}</span> : null;
+
+        if (normalizedRoadId === undefined) {
+          return (
+            <Fragment key={`${roadId}-${index}`}>
+              <span
+                data-autobahn-pill={roadId}
+                className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink"
+              >
+                {roadId}
+              </span>
+              {separator}
+            </Fragment>
+          );
+        }
+
+        const corridorSubPath = `/autobahn/${toAutobahnSlug(normalizedRoadId)}`;
+        const isCurrentCorridor = normalizedPathname === corridorSubPath;
+
+        return (
+          <Fragment key={`${roadId}-${index}`}>
+            <Link
+              href={buildLocalizedPath(locale, corridorSubPath)}
+              data-autobahn-pill={roadId}
+              aria-current={isCurrentCorridor ? "page" : undefined}
+              className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border px-3 text-xs font-medium transition-colors ${
+                isCurrentCorridor
+                  ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated"
+                  : "border-surface-pressed bg-canvas text-ink hover:border-uber-black hover:bg-surface-soft"
+              }`}
+            >
+              {roadId}
+            </Link>
+            {separator}
+          </Fragment>
+        );
+      })}
     </span>
   );
 }
 
 export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripSummaryBannerProps) {
   const { locale, dictionary, format, t } = useI18n();
+  const pathname = usePathname();
+  const normalizedPathname = pathname !== null ? stripLocaleFromPathname(pathname) : "";
   const isCorridor = plan.route.mode === "corridor";
   const heading = isCorridor ? t("app.corridorSummaryHeading") : t("app.resultsLoadedHeading");
   const overallRisk = plan.intelligence.summary.overallRisk;
@@ -177,7 +221,12 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
         {isCorridor ? (
           <dl className="grid grid-cols-2 gap-3">
             <MetricTile label={t("corridorForm.roadLabel")} variant="pills">
-              <AutobahnPills autobahnIds={plan.route.autobahnIds} emptyLabel={t("app.none")} />
+              <AutobahnPills
+                autobahnIds={plan.route.autobahnIds}
+                emptyLabel={t("app.none")}
+                locale={locale}
+                normalizedPathname={normalizedPathname}
+              />
             </MetricTile>
             <MetricTile label={t("timeline.closuresTab")}>
               {format.number(plan.autobahn.closures.length)}
@@ -198,7 +247,12 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
               {hasComputedDuration ? format.durationMinutes(plan.route.durationMinutes) : "—"}
             </MetricTile>
             <MetricTile label={t("risk.autobahnenLabel")} variant="pills">
-              <AutobahnPills autobahnIds={plan.route.autobahnIds} emptyLabel={t("app.none")} />
+              <AutobahnPills
+                autobahnIds={plan.route.autobahnIds}
+                emptyLabel={t("app.none")}
+                locale={locale}
+                normalizedPathname={normalizedPathname}
+              />
             </MetricTile>
             <MetricTile label={t("risk.statesCrossedLabel")} variant="text">
               {statesSummary}

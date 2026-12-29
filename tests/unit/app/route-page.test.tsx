@@ -195,6 +195,14 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(deHtml).not.toContain(canaryKey);
     expect(deHtml.match(/<h1\b/g)).toHaveLength(1);
     expect(deHtml).toContain("München nach Hamburg — Aktuelle Autobahn-Lage");
+    expect(deHtml).toContain('aria-label="Brotkrümelnavigation"');
+    expect(deHtml).toContain('href="/de/autobahn"');
+    expect(deHtml).toContain("Alle Autobahnen");
+    expect(deHtml).toContain('href="/de/route/munich-hamburg"');
+    expect(deHtml).toContain('aria-current="page"');
+    expect(deHtml).toContain('href="/de/autobahn/a9"');
+    expect(deHtml).toContain('href="/de/autobahn/a3"');
+    expect(deHtml).toContain('href="/de/autobahn/a7"');
     expect(deHtml).toContain("Routenübersicht");
     // Pre-filled origin and destination inputs
     expect(deHtml).toContain('value="München, Bayern"');
@@ -229,6 +237,12 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(enHtml).not.toContain(canaryKey);
     expect(enHtml.match(/<h1\b/g)).toHaveLength(1);
     expect(enHtml).toContain("Munich to Hamburg — Live Autobahn Conditions");
+    expect(enHtml).toContain('aria-label="Breadcrumb"');
+    expect(enHtml).toContain('href="/en/autobahn"');
+    expect(enHtml).toContain("All Autobahnen");
+    expect(enHtml).toContain('href="/en/autobahn/a9"');
+    expect(enHtml).toContain('href="/en/autobahn/a3"');
+    expect(enHtml).toContain('href="/en/autobahn/a7"');
     expect(enHtml).toContain("Route overview");
     expect(enHtml).toContain('value="München, Bayern"');
     expect(enHtml).toContain('value="Hamburg"');

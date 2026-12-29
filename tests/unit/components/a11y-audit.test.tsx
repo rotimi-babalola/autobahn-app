@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SubpageBreadcrumb } from "@/components/SubpageBreadcrumb";
 import { MAP_LAYER_IDS } from "@/components/map-markers";
 import { createMapLibreMockState } from "./maplibre-mock";
 import {
@@ -208,10 +209,20 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
     });
 
     // 3. Every interactive button, link, input, and select meets >= 44x44px hit-area classes
+    // including crawlable navigation links in AppHeader, TripPlannerForm, CorridorPicker, and TripSummaryBanner
+    expect(
+      harness.container.querySelector(
+        'header nav[aria-label="Primary navigation"] a[href="/en/autobahn"]',
+      ),
+    ).not.toBeNull();
+    expect(harness.container.querySelector('a[href="/en/route/munich-hamburg"]')).not.toBeNull();
+    expect(harness.container.querySelector('a[href="/en/autobahn/a3"]')).not.toBeNull();
+    expect(harness.container.querySelector('a[data-autobahn-pill="A3"]')).not.toBeNull();
+
     const interactiveControls = Array.from(
       harness.container.querySelectorAll<HTMLElement>("button, a, input, select"),
     );
-    expect(interactiveControls.length).toBeGreaterThan(15);
+    expect(interactiveControls.length).toBeGreaterThan(25);
     for (const control of interactiveControls) {
       const cls = control.className;
       expect(cls, `Control ${control.tagName} "${control.textContent?.trim()}" min-h`).toContain(
@@ -227,6 +238,19 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
         `Control ${control.tagName} "${control.textContent?.trim() || control.getAttribute("aria-label")}" width`,
       ).toBe(true);
     }
+
+    // 4. SubpageBreadcrumb renders accessible nav landmark, aria-current="page", and >=44x44px link
+    harness.unmount();
+    harness.render(<SubpageBreadcrumb locale="de" currentLabel="A3" />);
+    const breadcrumbNav = harness.container.querySelector<HTMLElement>(
+      'nav[aria-label="Brotkrümelnavigation"]',
+    );
+    expect(breadcrumbNav).not.toBeNull();
+    const backLink = breadcrumbNav?.querySelector<HTMLAnchorElement>('a[href="/de/autobahn"]');
+    expect(backLink?.textContent?.trim()).toBe("Alle Autobahnen");
+    expect(backLink?.className).toContain("min-h-[44px]");
+    expect(backLink?.className).toContain("min-w-[44px]");
+    expect(breadcrumbNav?.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe("A3");
   });
 
   it("maintains visible keyboard focus continuity when opening and dismissing the map selection details dialog via Escape and Close button on desktop and mobile", async () => {

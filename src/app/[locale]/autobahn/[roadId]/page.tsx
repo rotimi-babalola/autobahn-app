@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { assembleTripPlan, mergeDegradedSources } from "@/lib/trip-plan";
 import { AppShell } from "@/components/AppShell";
+import { SubpageBreadcrumb } from "@/components/SubpageBreadcrumb";
 import { createTranslator, isLocale, type Locale } from "@/i18n";
 import { resolveCorridorRoad, type AutobahnRoadCatalogResult } from "@/lib/autobahn-catalog";
 import { buildLocalizedPath } from "@/lib/locale-routing";
@@ -88,6 +89,7 @@ export default async function AutobahnCorridorPage({ params }: CorridorPageParam
       pageHeader={{
         title: t("corridorPage.heading", { roadId }),
         subtitle: t("corridorPage.subtitle", { roadId }),
+        breadcrumb: <SubpageBreadcrumb locale={locale} currentLabel={roadId} />,
       }}
     />
   );

@@ -20,6 +20,7 @@ import {
   HAMBURG_SUGGESTION,
   MUNICH_SUGGESTION,
   setNativeInputValue,
+  setNativeSelectValue,
 } from "./test-helpers";
 
 function getTabPanelForTab(container: HTMLElement, tabIndex: number): HTMLElement {
@@ -193,18 +194,21 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        }}
+      />,
+    );
 
     const tabs = Array.from(harness.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const tripPanel = getTabPanelForTab(harness.container, 0);
     const corridorPanel = getTabPanelForTab(harness.container, 1);
     const savedSection = getSavedTripsSection(harness.container);
-
-    // Populate a valid trip via 1-click preset (München → Hamburg)
-    await act(async () => {
-      getButtonByText(tripPanel, "München → Hamburg")!.click();
-      await Promise.resolve();
-    });
 
     const saveTripBtn = getButtonByText(savedSection, "Save trip");
     expect(saveTripBtn).not.toBeNull();
@@ -254,11 +258,12 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     expect(getButtonByText(savedSection, "Saved")).toBeNull();
 
     // Select A3 + EV -> contextual "Save corridor" pill appears
+    const corridorSelect = corridorPanel.querySelector<HTMLSelectElement>("select")!;
     const corridorRadios = Array.from(
       corridorPanel.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
     );
     act(() => {
-      getButtonByText(corridorPanel, "A3")!.click();
+      setNativeSelectValue(corridorSelect, "A3");
       corridorRadios[3]?.click(); // EV
     });
 
@@ -305,7 +310,7 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
 
     // Selecting unsaved Autobahn A7 in DE shows "Korridor speichern"
     act(() => {
-      getButtonByText(corridorPanel, "A7")!.click();
+      setNativeSelectValue(corridorSelect, "A7");
     });
     expect(getButtonByText(savedSection, "Korridor speichern")).not.toBeNull();
 
@@ -379,9 +384,10 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     const corridorDeparture = corridorPanel.querySelector<HTMLInputElement>(
       'input[type="datetime-local"]',
     )!;
+    const corridorSelect = corridorPanel.querySelector<HTMLSelectElement>("select")!;
     act(() => {
       setNativeInputValue(corridorDeparture, "2026-11-15T14:30");
-      getButtonByText(corridorPanel, "A3")!.click();
+      setNativeSelectValue(corridorSelect, "A3");
     });
     act(() => {
       corridorPanel.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
@@ -470,7 +476,16 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        }}
+      />,
+    );
 
     const tabs = Array.from(harness.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const tripPanel = getTabPanelForTab(harness.container, 0);
@@ -487,12 +502,12 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     });
     expect(corridorPanel.querySelectorAll('[role="alert"]')).toHaveLength(1);
 
-    // 2. Switch to Trip Planner, start an in-flight preset request, and clear departure
+    // 2. Switch to Trip Planner, start an in-flight trip request, and clear departure
     act(() => {
       tabs[0]?.click();
     });
     act(() => {
-      getButtonByText(tripPanel, "München → Hamburg")!.click();
+      tripPanel.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     });
     expect(tripSignal?.aborted).toBe(false);
 
@@ -648,18 +663,22 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
     window.localStorage.setItem(SAVED_TRIPS_STORAGE_KEY, "{not-valid-json");
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: BERLIN_SUGGESTION.label,
+          originSuggestion: BERLIN_SUGGESTION,
+          destinationText: MUNICH_SUGGESTION.label,
+          destinationSuggestion: MUNICH_SUGGESTION,
+        }}
+      />,
+    );
     expect(consoleErrorSpy).not.toHaveBeenCalled();
 
     const savedSection = getSavedTripsSection(harness.container);
     expect(savedSection.textContent).toContain("No saved trips or corridors yet.");
 
     // User can still save a new trip and overwrite the corrupted storage cleanly
-    const tripPanel = getTabPanelForTab(harness.container, 0);
-    await act(async () => {
-      getButtonByText(tripPanel, "Berlin → München")!.click();
-      await Promise.resolve();
-    });
     act(() => {
       getButtonByText(savedSection, "Save trip")!.click();
     });
@@ -713,18 +732,32 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
       throw new DOMException("Storage disabled", "SecurityError");
     });
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: "Frankfurt am Main, Hessen",
+          originSuggestion: {
+            label: "Frankfurt am Main, Hessen",
+            city: "Frankfurt am Main",
+            state: "HE",
+            point: { lat: 50.1109, lon: 8.6821 },
+          },
+          destinationText: "Köln, Nordrhein-Westfalen",
+          destinationSuggestion: {
+            label: "Köln, Nordrhein-Westfalen",
+            city: "Köln",
+            state: "NW",
+            point: { lat: 50.9375, lon: 6.9603 },
+          },
+        }}
+      />,
+    );
     expect(getItemSpy).toHaveBeenCalled();
 
-    const tripPanel = getTabPanelForTab(harness.container, 0);
     const savedSection = getSavedTripsSection(harness.container);
     expect(savedSection.textContent).toContain("No saved trips or corridors yet.");
 
     // Save a trip in memory
-    await act(async () => {
-      getButtonByText(tripPanel, "Frankfurt → Köln")!.click();
-      await Promise.resolve();
-    });
     act(() => {
       getButtonByText(savedSection, "Save trip")!.click();
     });
@@ -769,16 +802,20 @@ describe("SavedTripsBar & hydration-safe saved trips store (#72)", () => {
       throw new DOMException("Quota exceeded", "QuotaExceededError");
     });
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: BERLIN_SUGGESTION.label,
+          originSuggestion: BERLIN_SUGGESTION,
+          destinationText: MUNICH_SUGGESTION.label,
+          destinationSuggestion: MUNICH_SUGGESTION,
+        }}
+      />,
+    );
     const quotaSavedSection = getSavedTripsSection(harness.container);
-    const quotaTripPanel = getTabPanelForTab(harness.container, 0);
     expect(quotaSavedSection.querySelectorAll("ul > li")).toHaveLength(1);
 
     // Saving a new trip keeps the pre-existing A3 AND prepends the new trip in memory
-    await act(async () => {
-      getButtonByText(quotaTripPanel, "Berlin → München")!.click();
-      await Promise.resolve();
-    });
     act(() => {
       getButtonByText(quotaSavedSection, "Save trip")!.click();
     });

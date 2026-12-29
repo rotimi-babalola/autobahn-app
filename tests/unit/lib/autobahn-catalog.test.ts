@@ -6,6 +6,7 @@ import {
 } from "@/lib/autobahn-catalog";
 import {
   compareAutobahnIds,
+  groupAutobahnRoads,
   MAJOR_AUTOBAHN_IDS,
   sortAutobahnIds,
   toAutobahnSlug,
@@ -68,6 +69,63 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     expect(toAutobahnSlug("A3")).toBe("a3");
     expect(toAutobahnSlug(" a 100 ")).toBe("a100");
     expect(() => toAutobahnSlug("invalid")).toThrow(/Invalid Autobahn/i);
+  });
+
+  it("groups Autobahn roads into featured major, national (A1–A9), regional (A10–A99), and urban (A100+) sections in strict numeric order", () => {
+    const groups = groupAutobahnRoads([
+      "A100",
+      "A995",
+      "A10",
+      "a 3",
+      "A2",
+      "A99",
+      "A1",
+      "A4",
+      "A9",
+      "A115",
+      "A40",
+      "A7",
+      "A5",
+      "A3",
+      "A0",
+      "B2",
+      "invalid",
+      null,
+    ]);
+
+    expect(groups).toEqual({
+      major: ["A1", "A2", "A3", "A5", "A7", "A9"],
+      national: ["A1", "A2", "A3", "A4", "A5", "A7", "A9"],
+      regional: ["A10", "A40", "A99"],
+      urban: ["A100", "A115", "A995"],
+    });
+
+    // Partitioning the full 119-road static catalog accounts for every motorway with numeric order preserved
+    const fullGroups = groupAutobahnRoads(getStaticAutobahnRoads());
+    expect(fullGroups.major).toEqual(["A1", "A2", "A3", "A5", "A7", "A9"]);
+    expect(fullGroups.national).toEqual(["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]);
+    expect(fullGroups.regional[0]).toBe("A10");
+    expect(fullGroups.regional[fullGroups.regional.length - 1]).toBe("A99");
+    expect(fullGroups.urban[0]).toBe("A100");
+    expect(fullGroups.urban[fullGroups.urban.length - 1]).toBe("A995");
+    expect(fullGroups.national.length + fullGroups.regional.length + fullGroups.urban.length).toBe(
+      119,
+    );
+
+    // Partial road list filters major group to present roads only
+    expect(groupAutobahnRoads(["A9", "A20", "A3"])).toEqual({
+      major: ["A3", "A9"],
+      national: ["A3", "A9"],
+      regional: ["A20"],
+      urban: [],
+    });
+
+    expect(groupAutobahnRoads([])).toEqual({
+      major: [],
+      national: [],
+      regional: [],
+      urban: [],
+    });
   });
 
   it("exposes all 119 bundled static German motorways in numeric order in exact parity with corridor-geometries.json", () => {

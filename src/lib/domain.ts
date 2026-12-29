@@ -107,6 +107,40 @@ export function toAutobahnSlug(roadId: string): string {
   return normalized.toLowerCase();
 }
 
+export interface AutobahnDirectoryGroups {
+  readonly major: readonly string[];
+  readonly national: readonly string[];
+  readonly regional: readonly string[];
+  readonly urban: readonly string[];
+}
+
+export function groupAutobahnRoads(rawRoadIds: readonly unknown[]): AutobahnDirectoryGroups {
+  const sorted = sortAutobahnIds(rawRoadIds);
+  const roadSet = new Set(sorted);
+  const major = MAJOR_AUTOBAHN_IDS.filter((roadId) => roadSet.has(roadId));
+  const national: string[] = [];
+  const regional: string[] = [];
+  const urban: string[] = [];
+
+  for (const roadId of sorted) {
+    const number = parseAutobahnNumber(roadId);
+    if (number >= 1 && number <= 9) {
+      national.push(roadId);
+    } else if (number >= 10 && number <= 99) {
+      regional.push(roadId);
+    } else if (number >= 100 && Number.isFinite(number)) {
+      urban.push(roadId);
+    }
+  }
+
+  return {
+    major,
+    national,
+    regional,
+    urban,
+  };
+}
+
 export type TripReasonKey =
   | "closures_active"
   | "roadworks_active"

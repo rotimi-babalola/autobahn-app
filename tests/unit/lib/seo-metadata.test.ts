@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildCorridorMetadata,
+  buildDirectoryMetadata,
   buildLocalizedMetadata,
   buildRouteMetadata,
   ROOT_VIEWPORT,
@@ -362,6 +363,81 @@ describe("localized SEO metadata builder (src/lib/seo-metadata.ts)", () => {
     expect(enA3.twitter).not.toHaveProperty("images");
 
     expect(() => buildCorridorMetadata("en", "invalid")).toThrow(/Invalid Autobahn/i);
+  });
+
+  it("builds localized Autobahn directory metadata within SERP budgets with self-referencing canonical, reciprocal hreflang, and no manual image overrides", () => {
+    vi.stubEnv("SITE_URL", "https://bahnblick.de");
+
+    const deDirectory = buildDirectoryMetadata("de");
+    const enDirectory = buildDirectoryMetadata("en");
+
+    expect(typeof deDirectory.title).toBe("string");
+    expect(typeof enDirectory.title).toBe("string");
+    expect(deDirectory.title).not.toBe(enDirectory.title);
+    expect(deDirectory.description).not.toBe(enDirectory.description);
+
+    const renderedDeTitle = `${String(deDirectory.title)} | Bahnblick`;
+    const renderedEnTitle = `${String(enDirectory.title)} | Bahnblick`;
+    expect(renderedDeTitle.length).toBeGreaterThanOrEqual(50);
+    expect(renderedDeTitle.length).toBeLessThanOrEqual(65);
+    expect(renderedEnTitle.length).toBeGreaterThanOrEqual(50);
+    expect(renderedEnTitle.length).toBeLessThanOrEqual(65);
+
+    const deDesc = deDirectory.description as string;
+    const enDesc = enDirectory.description as string;
+    expect(deDesc.length).toBeGreaterThanOrEqual(130);
+    expect(deDesc.length).toBeLessThanOrEqual(160);
+    expect(enDesc.length).toBeGreaterThanOrEqual(130);
+    expect(enDesc.length).toBeLessThanOrEqual(160);
+
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/Autobahnen/);
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/routes/i);
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/closures/i);
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/roadworks/i);
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/weather/i);
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/fuel/i);
+    expect(`${renderedEnTitle} ${enDesc}`).toMatch(/\bEV\b/);
+
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/Autobahnen/);
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/Routen/);
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/Sperrungen/);
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/Baustellen/);
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/Wetter/);
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/Tank/i);
+    expect(`${renderedDeTitle} ${deDesc}`).toMatch(/\bEV\b/);
+
+    expect(deDirectory.alternates).toEqual({
+      canonical: "/de/autobahn",
+      languages: {
+        de: "/de/autobahn",
+        en: "/en/autobahn",
+        "x-default": "/en/autobahn",
+      },
+    });
+    expect(enDirectory.alternates).toEqual({
+      canonical: "/en/autobahn",
+      languages: {
+        de: "/de/autobahn",
+        en: "/en/autobahn",
+        "x-default": "/en/autobahn",
+      },
+    });
+
+    expect(deDirectory.openGraph?.url).toBe("/de/autobahn");
+    expect(deDirectory.openGraph?.title).toBe(renderedDeTitle);
+    expect(deDirectory.openGraph?.locale).toBe("de_DE");
+    expect(deDirectory.openGraph?.alternateLocale).toEqual(["en_US"]);
+    expect(deDirectory.openGraph).not.toHaveProperty("images");
+    expect(deDirectory.twitter?.title).toBe(renderedDeTitle);
+    expect(deDirectory.twitter).not.toHaveProperty("images");
+
+    expect(enDirectory.openGraph?.url).toBe("/en/autobahn");
+    expect(enDirectory.openGraph?.title).toBe(renderedEnTitle);
+    expect(enDirectory.openGraph?.locale).toBe("en_US");
+    expect(enDirectory.openGraph?.alternateLocale).toEqual(["de_DE"]);
+    expect(enDirectory.openGraph).not.toHaveProperty("images");
+    expect(enDirectory.twitter?.title).toBe(renderedEnTitle);
+    expect(enDirectory.twitter).not.toHaveProperty("images");
   });
 
   it("builds localized popular route metadata for every curated preset within SERP budgets, with localized city names, canonical URL, and reciprocal hreflang alternates", () => {

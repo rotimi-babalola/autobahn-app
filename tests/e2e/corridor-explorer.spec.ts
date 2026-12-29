@@ -40,19 +40,19 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       await expect(roadSelect.locator('option[value="A3"]')).toHaveCount(1);
 
       const quickPicks = corridorPanel.getByRole("group", { name: "Major Autobahnen" });
-      await expect(quickPicks.getByRole("button", { name: "A3", exact: true })).toBeVisible();
+      await expect(quickPicks.getByRole("link", { name: "A3", exact: true })).toHaveAttribute(
+        "href",
+        "/en/autobahn/a3",
+      );
+      await expect(
+        corridorPanel.getByRole("link", { name: "Browse all Autobahnen" }),
+      ).toHaveAttribute("href", "/en/autobahn");
     });
 
     await test.step("Select A3 and EV vehicle, then fetch /api/corridor/A3", async () => {
       const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
       await roadSelect.selectOption("A3");
       await expect(roadSelect).toHaveValue("A3");
-
-      const quickPicks = corridorPanel.getByRole("group", { name: "Major Autobahnen" });
-      await expect(quickPicks.getByRole("button", { name: "A3", exact: true })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
 
       const vehicleGroup = corridorPanel.getByRole("radiogroup", {
         name: "Vehicle fuel / power",
@@ -304,7 +304,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       await roadsResponsePromise;
 
       const corridorPanelEn = page.getByRole("tabpanel", { name: "Corridor Explorer" });
-      await corridorPanelEn.getByRole("button", { name: "A3", exact: true }).click();
+      await corridorPanelEn.getByLabel("Autobahn", { exact: true }).selectOption("A3");
       await corridorPanelEn
         .getByRole("radiogroup", { name: "Vehicle fuel / power" })
         .getByRole("radio", { name: "EV", exact: true })
@@ -429,6 +429,16 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       await expect(roadSelect).toBeEnabled();
       await expect(roadSelect).toHaveValue("A3");
       await expect(roadSelect.locator('option[value="A7"]')).toHaveCount(1);
+      await expect(
+        corridorPanel
+          .getByRole("group", { name: "Major Autobahnen" })
+          .getByRole("link", { name: "A3", exact: true }),
+      ).toHaveAttribute("aria-current", "page");
+      await expect(
+        page
+          .getByRole("navigation", { name: "Breadcrumb" })
+          .getByRole("link", { name: "All Autobahnen" }),
+      ).toHaveAttribute("href", "/en/autobahn");
 
       await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "A3 | AS Aschaffenburg-West" })).toBeVisible();
@@ -519,12 +529,21 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         const mobileSwitcher = page.getByRole("group", { name: "Ansicht wechseln" });
         const mapButton = mobileSwitcher.getByRole("button", { name: "Karte", exact: true });
         const listButton = mobileSwitcher.getByRole("button", { name: "Liste", exact: true });
-        const brandLink = page.locator("header a");
+        const brandLink = page.locator("header").getByRole("link", { name: "Bahnblick" });
+        const directoryNavLink = page
+          .locator("header")
+          .getByRole("navigation", { name: "Hauptnavigation" })
+          .getByRole("link", { name: /Autobahnen/ });
+        const breadcrumbLink = page
+          .getByRole("navigation", { name: "Brotkrümelnavigation" })
+          .getByRole("link", { name: "Alle Autobahnen" });
         const submitButton = page
           .getByRole("tabpanel", { name: "Korridor-Explorer" })
           .getByRole("button", { name: "Korridor prüfen" });
 
         await expectTouchTargetAtLeast44(brandLink, "Mobile brand home link");
+        await expectTouchTargetAtLeast44(directoryNavLink, "Mobile header directory link");
+        await expectTouchTargetAtLeast44(breadcrumbLink, "Mobile corridor breadcrumb link");
         await expectTouchTargetAtLeast44(mapButton, "Mobile Map switcher button");
         await expectTouchTargetAtLeast44(listButton, "Mobile List switcher button");
         await expectTouchTargetAtLeast44(submitButton, "Corridor submit button");
@@ -559,6 +578,99 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         0,
       );
       expect(offlineApi.roadsRequests).toBe(0);
+      runtimeHealth.assertClean();
+    });
+  });
+
+  test("navigates cleanly across header directory link, EN <-> DE switching on /autobahn, major motorway links, subpage breadcrumb, and brand home link with zero hydration errors", async ({
+    page,
+    runtimeHealth,
+  }, testInfo) => {
+    const isMobile = isMobileProject(testInfo);
+
+    await gotoHydratedApp(page, "/en");
+
+    await test.step("Open /en/autobahn via the visible header directory link", async () => {
+      const headerDirLink = page
+        .locator("header")
+        .getByRole("navigation", { name: "Primary navigation" })
+        .getByRole("link", { name: /Autobahnen/ });
+      await expect(headerDirLink).toHaveAttribute("href", "/en/autobahn");
+      await headerDirLink.click();
+
+      await expect(page).toHaveURL(/\/en\/autobahn$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "directoryPage.heading"),
+      );
+      await expect(headerDirLink).toHaveAttribute("aria-current", "page");
+    });
+
+    await test.step("Toggle EN -> DE -> EN on the directory page preserving /autobahn", async () => {
+      await page
+        .getByRole("group", { name: "Language" })
+        .getByRole("button", { name: "Switch language to German" })
+        .click();
+
+      await expect(page).toHaveURL(/\/de\/autobahn$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(`${translate("de", "seo.directoryTitle")} | Bahnblick`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("de", "directoryPage.heading"),
+      );
+
+      if (isMobile) {
+        const majorA3 = page.locator('[data-directory-section="major"] a[href="/de/autobahn/a3"]');
+        await expectTouchTargetAtLeast44(majorA3, "Mobile directory major A3 link");
+        const headerBox = await page.locator("header").boundingBox();
+        const headingBox = await page.getByRole("heading", { level: 1 }).boundingBox();
+        expect(headerBox).not.toBeNull();
+        expect(headingBox).not.toBeNull();
+        expect((headerBox?.y ?? 0) + (headerBox?.height ?? 0)).toBeLessThanOrEqual(
+          headingBox?.y ?? 0,
+        );
+      }
+
+      await page
+        .getByRole("group", { name: "Sprache" })
+        .getByRole("button", { name: "Sprache auf Englisch umstellen" })
+        .click();
+
+      await expect(page).toHaveURL(/\/en\/autobahn$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "directoryPage.heading"),
+      );
+    });
+
+    await test.step("Click major A3 link on /en/autobahn, follow breadcrumb back to /en/autobahn, and return home via brand link", async () => {
+      await page.locator('[data-directory-section="major"] a[href="/en/autobahn/a3"]').click();
+
+      await expect(page).toHaveURL(/\/en\/autobahn\/a3$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "corridorPage.heading", { roadId: "A3" }),
+      );
+      await expect(
+        page
+          .getByRole("tabpanel", { name: "Corridor Explorer" })
+          .getByRole("group", { name: "Major Autobahnen" })
+          .getByRole("link", { name: "A3", exact: true }),
+      ).toHaveAttribute("aria-current", "page");
+
+      await page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("link", { name: "All Autobahnen" })
+        .click();
+
+      await expect(page).toHaveURL(/\/en\/autobahn$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "directoryPage.heading"),
+      );
+
+      await page.locator("header").getByRole("link", { name: "Bahnblick" }).click();
+      await expect(page).toHaveURL(/\/en$/);
+      await expect(page.getByRole("heading", { level: 1, name: "Bahnblick" })).toBeVisible();
       runtimeHealth.assertClean();
     });
   });

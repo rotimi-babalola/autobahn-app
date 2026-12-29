@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
-import { ensureValidDeparture, localDateTimeToIso } from "@/lib/departure-time";
+import { localDateTimeToIso } from "@/lib/departure-time";
+import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import { isDistinctTripEndpoints } from "@/lib/saved-trips";
 import { isSameSuggestionLabel } from "@/lib/trip-api";
-import { FEATURED_ROUTE_PRESETS, type TripRoutePreset } from "@/lib/trip-presets";
+import { FEATURED_ROUTE_PRESETS } from "@/lib/trip-presets";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
@@ -31,7 +34,9 @@ interface TripValidationErrors {
 const EMPTY_TRIP_VALIDATION_ERRORS: TripValidationErrors = {};
 
 export function TripPlannerForm({ controller }: TripPlannerFormProps) {
-  const { dictionary, t } = useI18n();
+  const { locale, dictionary, t } = useI18n();
+  const pathname = usePathname();
+  const normalizedPathname = pathname !== null ? stripLocaleFromPathname(pathname) : "";
   const baseId = useId();
   const originInputId = `${baseId}-origin`;
   const destinationInputId = `${baseId}-destination`;
@@ -39,6 +44,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
   const originErrorId = `${baseId}-origin-error`;
   const destinationErrorId = `${baseId}-destination-error`;
   const departureErrorId = `${baseId}-departure-error`;
+  const presetsHeadingId = `${baseId}-presets`;
 
   const [validationErrors, setValidationErrors] = useState<TripValidationErrors>(
     EMPTY_TRIP_VALIDATION_ERRORS,
@@ -186,28 +192,6 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
     });
   };
 
-  const handlePresetClick = (preset: TripRoutePreset) => {
-    setValidationErrors(EMPTY_TRIP_VALIDATION_ERRORS);
-    setTripDraft({
-      originText: preset.origin.label,
-      originSuggestion: preset.origin,
-      destinationText: preset.destination.label,
-      destinationSuggestion: preset.destination,
-    });
-
-    const resolvedDeparture = ensureValidDeparture(departureValue);
-    if (resolvedDeparture.updated) {
-      setDepartureValue(resolvedDeparture.localValue);
-    }
-
-    void submitTrip({
-      origin: preset.origin.point,
-      destination: preset.destination.point,
-      departureIso: resolvedDeparture.iso,
-      vehicleType,
-    });
-  };
-
   return (
     <div className="flex flex-col gap-4 rounded-card border border-surface-pressed bg-canvas p-4">
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -318,18 +302,28 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
       </form>
 
       <div className="flex flex-col gap-2 border-t border-surface-pressed pt-3">
-        <p className="text-xs font-medium text-ink-body">{t("tripForm.presetsHeading")}</p>
-        <div className="flex flex-wrap gap-2">
-          {FEATURED_ROUTE_PRESETS.map((preset) => (
-            <button
-              key={preset.slug}
-              type="button"
-              onClick={() => handlePresetClick(preset)}
-              className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"
-            >
-              {dictionary.tripForm.presets[preset.id]}
-            </button>
-          ))}
+        <p id={presetsHeadingId} className="text-xs font-medium text-ink-body">
+          {t("tripForm.presetsHeading")}
+        </p>
+        <div role="group" aria-labelledby={presetsHeadingId} className="flex flex-wrap gap-2">
+          {FEATURED_ROUTE_PRESETS.map((preset) => {
+            const routeSubPath = `/route/${preset.slug}`;
+            const isCurrentRoute = normalizedPathname === routeSubPath;
+            return (
+              <Link
+                key={preset.slug}
+                href={buildLocalizedPath(locale, routeSubPath)}
+                aria-current={isCurrentRoute ? "page" : undefined}
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill px-3.5 text-xs font-medium transition-colors ${
+                  isCurrentRoute
+                    ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
+                    : "bg-surface-soft text-ink hover:bg-surface-pressed"
+                }`}
+              >
+                {dictionary.tripForm.presets[preset.id]}
+              </Link>
+            );
+          })}
         </div>
       </div>
     </div>
