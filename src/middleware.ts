@@ -123,7 +123,7 @@ export const config = {
   matcher: [
     "/",
     "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)",
-    "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}$)[^/]+)/opengraph-image",
+    "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}/)[^/]+)/opengraph-image",
     "/:locale(de|en)/route/:slug((?![a-z0-9-]+(?:$|\\.))[^/]+)",
   ],
 };

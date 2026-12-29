@@ -207,7 +207,11 @@ test.describe("Dynamic Corridor Open Graph Images & Extended Async Sitemap", () 
     }
 
     expect(pngPayloads).toHaveLength(2);
-    expect(Buffer.compare(pngPayloads[0]!, pngPayloads[1]!)).not.toBe(0);
+    const [deA3Png, enA7Png] = pngPayloads;
+    if (!deA3Png || !enA7Png) {
+      throw new Error("Expected two distinct corridor OG PNG payloads");
+    }
+    expect(Buffer.compare(deA3Png, enA7Png)).not.toBe(0);
 
     // Invalid locales, unknown IDs, and non-canonical casing/whitespace variants all return HTTP 404 without redirect
     for (const invalidOgPath of [

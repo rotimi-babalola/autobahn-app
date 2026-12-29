@@ -66,7 +66,7 @@ export async function loadInterFonts(): Promise<ImageResponseFonts> {
   return cachedInterFontsPromise;
 }
 
-export function renderOgBrandMark() {
+function renderOgBrandMark() {
   return (
     <div
       style={{

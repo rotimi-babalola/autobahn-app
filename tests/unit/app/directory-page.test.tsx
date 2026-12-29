@@ -9,7 +9,7 @@ import { STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
 import { listTripPresets } from "@/lib/trip-presets";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import { jsonResponse } from "../helpers/http";
-import { createResolvingMetadata } from "../helpers/metadata";
+import { createResolvingMetadata, ROOT_OG_IMAGES_FIXTURE } from "../helpers/metadata";
 
 class NotFoundSignal extends Error {
   constructor() {
@@ -78,26 +78,17 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
       generateMetadata({ params: Promise.resolve({ locale: "en" }) }, emptyParent),
     ).resolves.toEqual(buildDirectoryMetadata("en"));
 
-    const rootOgImages = [
-      {
-        url: new URL("https://bahnblick.de/opengraph-image"),
-        width: 1200,
-        height: 630,
-        alt: "Bahnblick — Live German Autobahn conditions",
-        type: "image/png",
-      },
-    ];
     const parentWithRootOg = createResolvingMetadata({
-      openGraphImages: rootOgImages,
-      twitterImages: rootOgImages,
+      openGraphImages: ROOT_OG_IMAGES_FIXTURE,
+      twitterImages: ROOT_OG_IMAGES_FIXTURE,
     });
 
     const inheritedEn = await generateMetadata(
       { params: Promise.resolve({ locale: "en" }) },
       parentWithRootOg,
     );
-    expect(inheritedEn.openGraph?.images).toEqual(rootOgImages);
-    expect(inheritedEn.twitter?.images).toEqual(rootOgImages);
+    expect(inheritedEn.openGraph?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
+    expect(inheritedEn.twitter?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
 
     await expect(
       generateMetadata({ params: Promise.resolve({ locale: "fr" }) }, emptyParent),

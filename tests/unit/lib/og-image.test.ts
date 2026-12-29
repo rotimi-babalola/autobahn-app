@@ -8,7 +8,7 @@ import {
   OG_RADIUS,
 } from "@/lib/og-image";
 
-describe("server-only Open Graph image helper (src/lib/og-image.ts)", () => {
+describe("server-only Open Graph image helper (src/lib/og-image.tsx)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });

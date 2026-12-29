@@ -20,40 +20,129 @@ function createRequest(
   return new NextRequest(url, { headers });
 }
 
+function escapeRegExpLiteral(char: string): string {
+  return /[.*+?^${}()|[\]\\]/.test(char) ? `\\${char}` : char;
+}
+
+/**
+ * Compiles a Next.js `config.matcher` path-to-regexp source into a full-path
+ * `RegExp` (preserving trailing segments such as `/opengraph-image` and
+ * Next.js's optional `.json`/`.rsc` suffix) so non-terminal lookaheads are
+ * verified against complete request pathnames rather than isolated fragments.
+ */
+function compileNextMatcher(source: string): RegExp {
+  if (source === "/") {
+    return /^\/$/;
+  }
+
+  let pattern = "^";
+  let index = 0;
+
+  while (index < source.length) {
+    const char = source[index];
+    if (char === ":") {
+      let nameEnd = index + 1;
+      while (nameEnd < source.length && /[A-Za-z0-9_]/.test(source[nameEnd] ?? "")) {
+        nameEnd += 1;
+      }
+
+      if (source[nameEnd] === "(") {
+        let depth = 0;
+        let cursor = nameEnd;
+        while (cursor < source.length) {
+          const current = source[cursor];
+          if (current === "\\") {
+            cursor += 2;
+            continue;
+          }
+          if (current === "(") {
+            depth += 1;
+          } else if (current === ")") {
+            depth -= 1;
+            if (depth === 0) {
+              break;
+            }
+          }
+          cursor += 1;
+        }
+        pattern += source.slice(nameEnd, cursor + 1);
+        index = cursor + 1;
+        continue;
+      }
+
+      pattern += "([^/]+)";
+      index = nameEnd;
+      continue;
+    }
+
+    pattern += escapeRegExpLiteral(char ?? "");
+    index += 1;
+  }
+
+  return new RegExp(`${pattern}(?:\\.json|\\.rsc)?/?$`);
+}
+
 describe("root locale negotiation middleware (src/middleware.ts)", () => {
   it("scopes Next.js middleware matcher to root '/' and non-canonical corridor/route/OG slugs only", () => {
     expect(config.matcher).toEqual([
       "/",
       "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)",
-      "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}$)[^/]+)/opengraph-image",
+      "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}/)[^/]+)/opengraph-image",
       "/:locale(de|en)/route/:slug((?![a-z0-9-]+(?:$|\\.))[^/]+)",
     ]);
 
-    const nonCanonicalCorridorPattern = /^(?!a\d{1,3}(?:$|\.))[^/]+$/;
-    expect(nonCanonicalCorridorPattern.test("a3")).toBe(false);
-    expect(nonCanonicalCorridorPattern.test("a100")).toBe(false);
-    expect(nonCanonicalCorridorPattern.test("a3.rsc")).toBe(false);
-    expect(nonCanonicalCorridorPattern.test("a100.json")).toBe(false);
-    expect(nonCanonicalCorridorPattern.test("A3")).toBe(true);
-    expect(nonCanonicalCorridorPattern.test("a%203")).toBe(true);
-    expect(nonCanonicalCorridorPattern.test("A%20100")).toBe(true);
+    const compiledMatchers = config.matcher.map(compileNextMatcher);
+    const matchesMiddleware = (pathname: string): boolean =>
+      compiledMatchers.some((matcher) => matcher.test(pathname));
 
-    const nonCanonicalCorridorOgPattern = /^(?!a\d{1,3}$)[^/]+$/;
-    expect(nonCanonicalCorridorOgPattern.test("a3")).toBe(false);
-    expect(nonCanonicalCorridorOgPattern.test("a995")).toBe(false);
-    expect(nonCanonicalCorridorOgPattern.test("A3")).toBe(true);
-    expect(nonCanonicalCorridorOgPattern.test("a%203")).toBe(true);
-    expect(nonCanonicalCorridorOgPattern.test("%20a3")).toBe(true);
-    expect(nonCanonicalCorridorOgPattern.test("invalid")).toBe(true);
+    expect(matchesMiddleware("/")).toBe(true);
 
-    const nonCanonicalRoutePattern = /^(?![a-z0-9-]+(?:$|\.))[^/]+$/;
-    expect(nonCanonicalRoutePattern.test("munich-hamburg")).toBe(false);
-    expect(nonCanonicalRoutePattern.test("munich-hamburg.rsc")).toBe(false);
-    expect(nonCanonicalRoutePattern.test("munich-hamburg.json")).toBe(false);
-    expect(nonCanonicalRoutePattern.test("unknown-drive")).toBe(false);
-    expect(nonCanonicalRoutePattern.test("Munich-Hamburg")).toBe(true);
-    expect(nonCanonicalRoutePattern.test("FRANKFURT-COLOGNE")).toBe(true);
-    expect(nonCanonicalRoutePattern.test("munich%20hamburg")).toBe(true);
+    // Canonical corridor pages and RSC/JSON payloads bypass Edge Middleware
+    for (const bypassedPath of [
+      "/de",
+      "/en",
+      "/de/autobahn",
+      "/en/autobahn",
+      "/de/autobahn/a3",
+      "/en/autobahn/a100",
+      "/de/autobahn/a3.rsc",
+      "/en/autobahn/a100.json",
+      "/de/autobahn/a3/opengraph-image",
+      "/en/autobahn/a7/opengraph-image",
+      "/de/autobahn/a995/opengraph-image",
+      "/en/autobahn/a999/opengraph-image",
+      "/en/autobahn/a03/opengraph-image",
+      "/fr/autobahn/a3/opengraph-image",
+      "/en/route/munich-hamburg",
+      "/en/route/munich-hamburg.rsc",
+      "/de/route/munich-hamburg.json",
+      "/en/route/unknown-drive",
+      "/opengraph-image",
+      "/sitemap.xml",
+      "/api/roads",
+    ]) {
+      expect(matchesMiddleware(bypassedPath), `Expected bypass for ${bypassedPath}`).toBe(false);
+    }
+
+    // Non-canonical corridor pages, corridor OG variants, and route slugs invoke Edge Middleware
+    for (const interceptedPath of [
+      "/de/autobahn/A3",
+      "/en/autobahn/a%203",
+      "/de/autobahn/A%20100",
+      "/de/autobahn/A3/opengraph-image",
+      "/en/autobahn/A7/opengraph-image",
+      "/de/autobahn/a%203/opengraph-image",
+      "/de/autobahn/%20a3/opengraph-image",
+      "/de/autobahn/a3x/opengraph-image",
+      "/de/autobahn/invalid/opengraph-image",
+      "/en/route/Munich-Hamburg",
+      "/de/route/FRANKFURT-COLOGNE",
+      "/de/route/munich%20hamburg",
+    ]) {
+      expect(matchesMiddleware(interceptedPath), `Expected match for ${interceptedPath}`).toBe(
+        true,
+      );
+    }
   });
 
   it("redirects GET / with HTTP 307 and Vary: Accept-Language, Cookie honoring NEXT_LOCALE cookie over Accept-Language", () => {

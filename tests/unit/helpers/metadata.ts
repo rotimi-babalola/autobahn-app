@@ -8,6 +8,16 @@ export interface ParentSocialImageFixture {
   readonly twitterImages?: ResolvedTwitterImages;
 }
 
+export const ROOT_OG_IMAGES_FIXTURE = [
+  {
+    url: new URL("https://bahnblick.de/opengraph-image"),
+    width: 1200,
+    height: 630,
+    alt: "Bahnblick — Live German Autobahn conditions",
+    type: "image/png",
+  },
+];
+
 const EMPTY_TITLE = { absolute: "", template: null };
 
 /**

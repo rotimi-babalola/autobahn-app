@@ -8,7 +8,7 @@ import { buildFallbackTripRoute, getTripPresetBySlug } from "@/lib/trip-presets"
 import munichHamburgOsrmFixture from "../../fixtures/osrm/munich-hamburg-750km.json";
 import { createFullTripFetchMock } from "../api/trip-fixtures";
 import { jsonResponse } from "../helpers/http";
-import { createResolvingMetadata } from "../helpers/metadata";
+import { createResolvingMetadata, ROOT_OG_IMAGES_FIXTURE } from "../helpers/metadata";
 
 class NotFoundSignal extends Error {
   constructor() {
@@ -159,26 +159,17 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
       ),
     ).resolves.toEqual(buildRouteMetadata("en", munichHamburg));
 
-    const rootOgImages = [
-      {
-        url: new URL("https://bahnblick.de/opengraph-image"),
-        width: 1200,
-        height: 630,
-        alt: "Bahnblick — Live German Autobahn conditions",
-        type: "image/png",
-      },
-    ];
     const parentWithRootOg = createResolvingMetadata({
-      openGraphImages: rootOgImages,
-      twitterImages: rootOgImages,
+      openGraphImages: ROOT_OG_IMAGES_FIXTURE,
+      twitterImages: ROOT_OG_IMAGES_FIXTURE,
     });
 
     const inheritedRoute = await generateMetadata(
       { params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) },
       parentWithRootOg,
     );
-    expect(inheritedRoute.openGraph?.images).toEqual(rootOgImages);
-    expect(inheritedRoute.twitter?.images).toEqual(rootOgImages);
+    expect(inheritedRoute.openGraph?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
+    expect(inheritedRoute.twitter?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
 
     // Invalid locale or unknown slug -> notFound()
     await expect(

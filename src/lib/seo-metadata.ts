@@ -1,5 +1,5 @@
 import "server-only";
-import type { Metadata, Viewport } from "next";
+import type { Metadata, ResolvedMetadata, Viewport } from "next";
 import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, translate, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
 import { toAutobahnSlug } from "@/lib/domain";
@@ -131,10 +131,10 @@ export function buildRouteMetadata(locale: Locale, preset: TripRoutePreset): Met
 
 export interface ParentSocialMetadata {
   readonly openGraph?: {
-    readonly images?: NonNullable<Metadata["openGraph"]>["images"];
+    readonly images?: NonNullable<ResolvedMetadata["openGraph"]>["images"];
   } | null;
   readonly twitter?: {
-    readonly images?: NonNullable<Metadata["twitter"]>["images"];
+    readonly images?: NonNullable<ResolvedMetadata["twitter"]>["images"];
   } | null;
 }
 
