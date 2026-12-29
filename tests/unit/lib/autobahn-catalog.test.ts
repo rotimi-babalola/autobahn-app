@@ -3,6 +3,7 @@ import {
   getAutobahnRoadCatalog,
   getStaticAutobahnRoads,
   resolveCorridorRoad,
+  resolveStaticCorridorRoadId,
 } from "@/lib/autobahn-catalog";
 import {
   compareAutobahnIds,
@@ -265,6 +266,22 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     // Valid syntax but absent from resolved Autobahn catalog returns not_found
     expect(await resolveCorridorRoad("a999")).toEqual({ status: "not_found" });
     expect(await resolveCorridorRoad("A999")).toEqual({ status: "not_found" });
+  });
+
+  it("validates static corridor road IDs offline with zero network fetches", () => {
+    const blockedFetch = vi.fn(() => {
+      throw new Error("Unexpected network fetch during offline corridor road validation");
+    });
+    vi.stubGlobal("fetch", blockedFetch);
+
+    expect(resolveStaticCorridorRoadId("a3")).toBe("A3");
+    expect(resolveStaticCorridorRoadId("A7")).toBe("A7");
+    expect(resolveStaticCorridorRoadId("a%20100")).toBe("A100");
+    expect(resolveStaticCorridorRoadId("invalid")).toBeUndefined();
+    expect(resolveStaticCorridorRoadId("b2")).toBeUndefined();
+    expect(resolveStaticCorridorRoadId("%E0%A4%A")).toBeUndefined();
+    expect(resolveStaticCorridorRoadId("a999")).toBeUndefined();
+    expect(blockedFetch).not.toHaveBeenCalled();
   });
 
   it("rejects browser runtimes via server-only enforcement", async () => {

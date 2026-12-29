@@ -1,3 +1,4 @@
+import type { ResolvedMetadata, ResolvingMetadata } from "next";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -140,37 +141,80 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(generateStaticParams()).toEqual([]);
   });
 
-  it("generates localized popular route metadata and enforces notFound / permanentRedirect validation", async () => {
+  it("generates localized popular route metadata, inherits parent social images, and enforces notFound / permanentRedirect validation", async () => {
     const munichHamburg = getTripPresetBySlug("munich-hamburg")!;
+    const emptyParent = Promise.resolve({}) as unknown as ResolvingMetadata;
 
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "de", slug: "munich-hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "de", slug: "munich-hamburg" }) },
+        emptyParent,
+      ),
     ).resolves.toEqual(buildRouteMetadata("de", munichHamburg));
 
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) },
+        emptyParent,
+      ),
     ).resolves.toEqual(buildRouteMetadata("en", munichHamburg));
+
+    const rootOgImages = [
+      {
+        url: new URL("https://bahnblick.de/opengraph-image"),
+        width: 1200,
+        height: 630,
+        alt: "Bahnblick — Live German Autobahn conditions",
+        type: "image/png",
+      },
+    ];
+    const parentWithRootOg = Promise.resolve({
+      openGraph: { images: rootOgImages },
+      twitter: { images: rootOgImages },
+    } as unknown as ResolvedMetadata) as ResolvingMetadata;
+
+    const inheritedRoute = await generateMetadata(
+      { params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) },
+      parentWithRootOg,
+    );
+    expect(inheritedRoute.openGraph?.images).toEqual(rootOgImages);
+    expect(inheritedRoute.twitter?.images).toEqual(rootOgImages);
 
     // Invalid locale or unknown slug -> notFound()
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "fr", slug: "munich-hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "fr", slug: "munich-hamburg" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(NotFoundSignal);
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "en", slug: "unknown-drive" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "en", slug: "unknown-drive" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(NotFoundSignal);
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "de", slug: "munich%20hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "de", slug: "munich%20hamburg" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(NotFoundSignal);
     expect(notFoundMock).toHaveBeenCalledTimes(3);
 
     // Mixed-case valid slug -> permanentRedirect() to canonical lowercase slug
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "en", slug: "Munich-Hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "en", slug: "Munich-Hamburg" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(PermanentRedirectSignal);
     expect(permanentRedirectMock).toHaveBeenLastCalledWith("/en/route/munich-hamburg");
 
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "de", slug: "FRANKFURT-COLOGNE" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "de", slug: "FRANKFURT-COLOGNE" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(PermanentRedirectSignal);
     expect(permanentRedirectMock).toHaveBeenLastCalledWith("/de/route/frankfurt-cologne");
   });

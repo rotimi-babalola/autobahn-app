@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ResolvedMetadata, ResolvingMetadata } from "next";
 import {
   buildCorridorMetadata,
   buildDirectoryMetadata,
   buildLocalizedMetadata,
   buildRouteMetadata,
+  inheritParentSocialImages,
   ROOT_VIEWPORT,
 } from "@/lib/seo-metadata";
 import { getTripPresetBySlug, listTripPresets } from "@/lib/trip-presets";
@@ -540,6 +542,44 @@ describe("localized SEO metadata builder (src/lib/seo-metadata.ts)", () => {
       seenEnDescriptions.add(enDesc);
       seenDeDescriptions.add(deDesc);
     }
+  });
+
+  it("preserves parent Open Graph and Twitter social images when inheriting root /opengraph-image on child pages", async () => {
+    vi.stubEnv("SITE_URL", "https://bahnblick.de");
+    const baseDirectoryMeta = buildDirectoryMetadata("en");
+
+    // Without parent metadata, returns base metadata untouched
+    await expect(inheritParentSocialImages(baseDirectoryMeta)).resolves.toEqual(baseDirectoryMeta);
+
+    // With resolved parent social images, preserves both openGraph.images and twitter.images
+    const parentImages = [
+      {
+        url: new URL("https://bahnblick.de/opengraph-image"),
+        width: 1200,
+        height: 630,
+        alt: "Bahnblick — Live German Autobahn conditions",
+        type: "image/png",
+      },
+    ];
+    const mockParent = Promise.resolve({
+      openGraph: { images: parentImages },
+      twitter: { images: parentImages },
+    } as unknown as ResolvedMetadata) as ResolvingMetadata;
+
+    const merged = await inheritParentSocialImages(baseDirectoryMeta, mockParent);
+    expect(merged.openGraph?.images).toEqual(parentImages);
+    expect(merged.twitter?.images).toEqual(parentImages);
+    expect(merged.title).toBe(baseDirectoryMeta.title);
+    expect(merged.openGraph?.url).toBe("/en/autobahn");
+
+    // Empty parent images leave metadata unchanged
+    const emptyParent = Promise.resolve({
+      openGraph: { images: [] },
+      twitter: { images: [] },
+    } as unknown as ResolvedMetadata) as ResolvingMetadata;
+    const unmerged = await inheritParentSocialImages(baseDirectoryMeta, emptyParent);
+    expect(unmerged.openGraph).not.toHaveProperty("images");
+    expect(unmerged.twitter).not.toHaveProperty("images");
   });
 
   it("rejects browser runtimes and invalid SITE_URL values via server-only enforcement", async () => {

@@ -1,3 +1,4 @@
+import type { ResolvedMetadata, ResolvingMetadata } from "next";
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,18 +67,41 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
     expect(revalidate).toBe(3600);
   });
 
-  it("generates localized directory metadata for DE and EN and rejects invalid locales with notFound()", async () => {
-    await expect(generateMetadata({ params: Promise.resolve({ locale: "de" }) })).resolves.toEqual(
-      buildDirectoryMetadata("de"),
-    );
+  it("generates localized directory metadata for DE and EN, inherits parent social images, and rejects invalid locales with notFound()", async () => {
+    const emptyParent = Promise.resolve({}) as unknown as ResolvingMetadata;
 
-    await expect(generateMetadata({ params: Promise.resolve({ locale: "en" }) })).resolves.toEqual(
-      buildDirectoryMetadata("en"),
-    );
+    await expect(
+      generateMetadata({ params: Promise.resolve({ locale: "de" }) }, emptyParent),
+    ).resolves.toEqual(buildDirectoryMetadata("de"));
 
-    await expect(generateMetadata({ params: Promise.resolve({ locale: "fr" }) })).rejects.toThrow(
-      NotFoundSignal,
+    await expect(
+      generateMetadata({ params: Promise.resolve({ locale: "en" }) }, emptyParent),
+    ).resolves.toEqual(buildDirectoryMetadata("en"));
+
+    const rootOgImages = [
+      {
+        url: new URL("https://bahnblick.de/opengraph-image"),
+        width: 1200,
+        height: 630,
+        alt: "Bahnblick — Live German Autobahn conditions",
+        type: "image/png",
+      },
+    ];
+    const parentWithRootOg = Promise.resolve({
+      openGraph: { images: rootOgImages },
+      twitter: { images: rootOgImages },
+    } as unknown as ResolvedMetadata) as ResolvingMetadata;
+
+    const inheritedEn = await generateMetadata(
+      { params: Promise.resolve({ locale: "en" }) },
+      parentWithRootOg,
     );
+    expect(inheritedEn.openGraph?.images).toEqual(rootOgImages);
+    expect(inheritedEn.twitter?.images).toEqual(rootOgImages);
+
+    await expect(
+      generateMetadata({ params: Promise.resolve({ locale: "fr" }) }, emptyParent),
+    ).rejects.toThrow(NotFoundSignal);
     expect(notFoundMock).toHaveBeenCalledTimes(1);
   });
 

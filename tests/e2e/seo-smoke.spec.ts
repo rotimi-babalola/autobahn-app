@@ -54,10 +54,13 @@ function assertSocialImageContract(params: {
   readonly height: string;
   readonly alt: string;
   readonly expectedOrigin: string;
+  readonly expectedPathname?: string;
 }): URL {
   const parsedUrl = new URL(params.rawUrl);
   expect(parsedUrl.origin, `${params.label} origin`).toBe(params.expectedOrigin);
-  expect(parsedUrl.pathname, `${params.label} pathname`).toBe("/opengraph-image");
+  expect(parsedUrl.pathname, `${params.label} pathname`).toBe(
+    params.expectedPathname ?? "/opengraph-image",
+  );
   expect(params.width, `${params.label} width`).toBe(String(EXPECTED_OG_IMAGE_DIMENSIONS.width));
   expect(params.height, `${params.label} height`).toBe(String(EXPECTED_OG_IMAGE_DIMENSIONS.height));
   expect(params.alt, `${params.label} alt`).toContain("Bahnblick");
@@ -75,6 +78,7 @@ interface LocalizedIsrPageSeoAssertion {
   readonly expectedHeading: string;
   readonly expectedOgLocale: string;
   readonly expectedOgAlternateLocale: string;
+  readonly expectedOgImagePathname?: string;
   readonly expectedRevalidateSeconds?: number;
   readonly expectedBodyFragments: readonly string[];
   readonly expectedLinkHrefs?: readonly string[];
@@ -151,6 +155,33 @@ async function assertLocalizedIsrPageSeo(params: LocalizedIsrPageSeoAssertion): 
     expect(getUniqueHeadAttribute(head, 'meta[name="twitter:title"]', "content")).toBe(
       params.expectedTitle,
     );
+
+    if (params.expectedOgImagePathname !== undefined) {
+      const expectedOrigin = new URL(expectedSiteUrl).origin;
+      const ogImageUrl = assertSocialImageContract({
+        label: `${params.path} og:image`,
+        rawUrl: getUniqueHeadAttribute(head, 'meta[property="og:image"]', "content"),
+        width: getUniqueHeadAttribute(head, 'meta[property="og:image:width"]', "content"),
+        height: getUniqueHeadAttribute(head, 'meta[property="og:image:height"]', "content"),
+        alt: getUniqueHeadAttribute(head, 'meta[property="og:image:alt"]', "content"),
+        expectedOrigin,
+        expectedPathname: params.expectedOgImagePathname,
+      });
+      expect(getUniqueHeadAttribute(head, 'meta[property="og:image:type"]', "content")).toBe(
+        "image/png",
+      );
+
+      const twitterImageUrl = assertSocialImageContract({
+        label: `${params.path} twitter:image`,
+        rawUrl: getUniqueHeadAttribute(head, 'meta[name="twitter:image"]', "content"),
+        width: getUniqueHeadAttribute(head, 'meta[name="twitter:image:width"]', "content"),
+        height: getUniqueHeadAttribute(head, 'meta[name="twitter:image:height"]', "content"),
+        alt: getUniqueHeadAttribute(head, 'meta[name="twitter:image:alt"]', "content"),
+        expectedOrigin,
+        expectedPathname: params.expectedOgImagePathname,
+      });
+      expect(twitterImageUrl.href).toBe(ogImageUrl.href);
+    }
 
     const bodyText = document.body.textContent ?? "";
     for (const fragment of params.expectedBodyFragments) {
@@ -568,14 +599,9 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       expect(body).toContain(`Sitemap: ${expectedSiteUrl}/sitemap.xml`);
     });
 
-    await test.step("Verify /sitemap.xml returns valid localized XML with reciprocal hreflang alternates without redirect", async () => {
-      const expectedDeUrl = `${expectedSiteUrl}/de`;
-      const expectedEnUrl = `${expectedSiteUrl}/en`;
-      const expectedAlternates = {
-        de: expectedDeUrl,
-        en: expectedEnUrl,
-        "x-default": expectedEnUrl,
-      };
+    await test.step("Verify /sitemap.xml returns valid localized XML covering home, directory, valid Autobahn corridors, and all curated routes with priority tiers and reciprocal hreflang alternates", async () => {
+      const allPresets = listTripPresets();
+      const majorSlugs = new Set(MAJOR_AUTOBAHN_IDS.map((id) => toAutobahnSlug(id)));
 
       const response = await request.get("/sitemap.xml", {
         maxRedirects: 0,
@@ -609,15 +635,37 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
         const urlElements = Array.from(urlset.children).filter(
           (child) => child.tagName.toLowerCase() === "url",
         );
-        expect(urlElements).toHaveLength(2);
+        expect(urlElements.length).toBeGreaterThanOrEqual((1 + 1 + 119 + allPresets.length) * 2);
 
-        const parsedEntries = urlElements.map((urlEl) => {
+        const byLoc = new Map<
+          string,
+          {
+            readonly loc: string;
+            readonly changefreq: string;
+            readonly priority: number;
+            readonly alternates: Record<string, string>;
+          }
+        >();
+
+        for (const urlEl of urlElements) {
           const children = Array.from(urlEl.children);
           const locElements = children.filter((child) => child.tagName.toLowerCase() === "loc");
           expect(locElements).toHaveLength(1);
           const loc = locElements[0]?.textContent?.trim() ?? "";
           expect(loc).toMatch(/^https?:\/\//);
           expect(loc).not.toMatch(/\/$/);
+          expect(byLoc.has(loc), `Expected unique <loc> URL in /sitemap.xml: ${loc}`).toBe(false);
+
+          const changefreq =
+            children
+              .find((child) => child.tagName.toLowerCase() === "changefreq")
+              ?.textContent?.trim() ?? "";
+          const priorityText =
+            children
+              .find((child) => child.tagName.toLowerCase() === "priority")
+              ?.textContent?.trim() ?? "";
+          const priority = Number(priorityText);
+          expect(Number.isFinite(priority), `Expected numeric <priority> for ${loc}`).toBe(true);
 
           const xhtmlLinks = children.filter(
             (child) => child.tagName.toLowerCase() === "xhtml:link",
@@ -637,13 +685,76 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
             alternates[hreflang] = href;
           }
 
-          return { loc, alternates };
-        });
+          const parsedLoc = new URL(loc);
+          const subPath = parsedLoc.pathname.replace(/^\/(de|en)/, "");
+          const expectedDe = `${expectedSiteUrl}/de${subPath}`;
+          const expectedEn = `${expectedSiteUrl}/en${subPath}`;
+          expect(alternates, `Expected reciprocal alternates for ${loc}`).toEqual({
+            de: expectedDe,
+            en: expectedEn,
+            "x-default": expectedEn,
+          });
 
-        expect(parsedEntries).toEqual([
-          { loc: expectedDeUrl, alternates: expectedAlternates },
-          { loc: expectedEnUrl, alternates: expectedAlternates },
-        ]);
+          byLoc.set(loc, { loc, changefreq, priority, alternates });
+        }
+
+        // Home entries: priority 1.0, daily
+        for (const locale of ["de", "en"] as const) {
+          expect(byLoc.get(`${expectedSiteUrl}/${locale}`)).toMatchObject({
+            changefreq: "daily",
+            priority: 1,
+          });
+        }
+
+        // Directory entries: priority 0.9, daily
+        for (const locale of ["de", "en"] as const) {
+          expect(byLoc.get(`${expectedSiteUrl}/${locale}/autobahn`)).toMatchObject({
+            changefreq: "daily",
+            priority: 0.9,
+          });
+        }
+
+        // Major motorways (A1, A2, A3, A5, A7, A9): priority 0.9, hourly
+        for (const majorRoadId of MAJOR_AUTOBAHN_IDS) {
+          const slug = toAutobahnSlug(majorRoadId);
+          for (const locale of ["de", "en"] as const) {
+            expect(byLoc.get(`${expectedSiteUrl}/${locale}/autobahn/${slug}`)).toMatchObject({
+              changefreq: "hourly",
+              priority: 0.9,
+            });
+          }
+        }
+
+        // Remaining valid motorways across national/regional/urban groups: priority 0.7, hourly
+        const corridorSlugsDe = new Set<string>();
+        for (const [loc, entry] of byLoc) {
+          const match = /^\/de\/autobahn\/(a\d{1,3})$/.exec(new URL(loc).pathname);
+          if (!match) {
+            continue;
+          }
+          const slug = match[1] ?? "";
+          corridorSlugsDe.add(slug);
+          expect(entry.changefreq).toBe("hourly");
+          expect(entry.priority).toBe(majorSlugs.has(slug) ? 0.9 : 0.7);
+          expect(byLoc.get(`${expectedSiteUrl}/en/autobahn/${slug}`)).toMatchObject({
+            changefreq: "hourly",
+            priority: majorSlugs.has(slug) ? 0.9 : 0.7,
+          });
+        }
+        expect(corridorSlugsDe.size).toBeGreaterThanOrEqual(119);
+        for (const sampleRemainingSlug of ["a4", "a10", "a99", "a100", "a995"]) {
+          expect(corridorSlugsDe.has(sampleRemainingSlug)).toBe(true);
+        }
+
+        // All curated popular German city-pair routes: priority 0.8, hourly
+        for (const preset of allPresets) {
+          for (const locale of ["de", "en"] as const) {
+            expect(byLoc.get(`${expectedSiteUrl}/${locale}/route/${preset.slug}`)).toMatchObject({
+              changefreq: "hourly",
+              priority: 0.8,
+            });
+          }
+        }
       } finally {
         await domWindow.close();
       }
@@ -730,6 +841,7 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
         expectedHeading: translate(corridorCase.locale, "corridorPage.heading", { roadId: "A3" }),
         expectedOgLocale: corridorCase.expectedOgLocale,
         expectedOgAlternateLocale: corridorCase.expectedOgAlternateLocale,
+        expectedOgImagePathname: `/${corridorCase.locale}/autobahn/a3/opengraph-image`,
         expectedBodyFragments: [
           corridorCase.expectedSummaryHeading,
           corridorCase.expectedStopsHeading,
@@ -817,6 +929,7 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
         }),
         expectedOgLocale: routeCase.expectedOgLocale,
         expectedOgAlternateLocale: routeCase.expectedOgAlternateLocale,
+        expectedOgImagePathname: "/opengraph-image",
         expectedBodyFragments: [
           routeCase.expectedSummaryHeading,
           routeCase.expectedStopsHeading,
@@ -877,6 +990,7 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
         expectedHeading: translate(directoryCase.locale, "directoryPage.heading"),
         expectedOgLocale: directoryCase.expectedOgLocale,
         expectedOgAlternateLocale: directoryCase.expectedOgAlternateLocale,
+        expectedOgImagePathname: "/opengraph-image",
         expectedRevalidateSeconds: 3600,
         expectedBodyFragments: [
           directoryCase.expectedNationalHeading,
@@ -947,5 +1061,97 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
         { from: "/de/route/FRANKFURT-COLOGNE", expectedPathname: "/de/route/frankfurt-cologne" },
       ],
     });
+  });
+
+  test("corridor og:image and twitter:image URLs advertised on /de/autobahn/a3 and /en/autobahn/a7 serve valid 1200x630 PNGs while invalid corridor OG paths return HTTP 404", async ({
+    request,
+  }) => {
+    const expectedOrigin = new URL(resolveSiteUrl(process.env.SITE_URL)).origin;
+    const pngPayloads: Uint8Array[] = [];
+
+    for (const corridorOgCase of [
+      {
+        pagePath: "/de/autobahn/a3",
+        expectedOgPathname: "/de/autobahn/a3/opengraph-image",
+      },
+      {
+        pagePath: "/en/autobahn/a7",
+        expectedOgPathname: "/en/autobahn/a7/opengraph-image",
+      },
+    ]) {
+      const pageResponse = await request.get(corridorOgCase.pagePath, { maxRedirects: 0 });
+      expect(pageResponse.status()).toBe(200);
+      const html = await pageResponse.text();
+
+      const domWindow = new Window({
+        settings: {
+          disableJavaScriptEvaluation: true,
+          disableJavaScriptFileLoading: true,
+          disableCSSFileLoading: true,
+          disableIframePageLoading: true,
+        },
+      });
+
+      let advertisedOgUrl: URL;
+      try {
+        domWindow.document.write(html);
+        const { head } = domWindow.document;
+
+        advertisedOgUrl = assertSocialImageContract({
+          label: `${corridorOgCase.pagePath} og:image`,
+          rawUrl: getUniqueHeadAttribute(head, 'meta[property="og:image"]', "content"),
+          width: getUniqueHeadAttribute(head, 'meta[property="og:image:width"]', "content"),
+          height: getUniqueHeadAttribute(head, 'meta[property="og:image:height"]', "content"),
+          alt: getUniqueHeadAttribute(head, 'meta[property="og:image:alt"]', "content"),
+          expectedOrigin,
+          expectedPathname: corridorOgCase.expectedOgPathname,
+        });
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:image:type"]', "content")).toBe(
+          "image/png",
+        );
+
+        const advertisedTwitterUrl = assertSocialImageContract({
+          label: `${corridorOgCase.pagePath} twitter:image`,
+          rawUrl: getUniqueHeadAttribute(head, 'meta[name="twitter:image"]', "content"),
+          width: getUniqueHeadAttribute(head, 'meta[name="twitter:image:width"]', "content"),
+          height: getUniqueHeadAttribute(head, 'meta[name="twitter:image:height"]', "content"),
+          alt: getUniqueHeadAttribute(head, 'meta[name="twitter:image:alt"]', "content"),
+          expectedOrigin,
+          expectedPathname: corridorOgCase.expectedOgPathname,
+        });
+        expect(advertisedTwitterUrl.href).toBe(advertisedOgUrl.href);
+      } finally {
+        await domWindow.close();
+      }
+
+      const imageResponse = await request.get(
+        `${advertisedOgUrl.pathname}${advertisedOgUrl.search}`,
+        { maxRedirects: 0 },
+      );
+      expect(imageResponse.status(), `Expected 200 for ${advertisedOgUrl.pathname}`).toBe(200);
+      expect(imageResponse.headers()["content-type"]).toMatch(/^image\/png\b/i);
+
+      const bytes = new Uint8Array(await imageResponse.body());
+      assertValidPng(bytes, EXPECTED_OG_IMAGE_DIMENSIONS);
+      pngPayloads.push(bytes);
+    }
+
+    expect(pngPayloads).toHaveLength(2);
+    expect(Buffer.compare(pngPayloads[0]!, pngPayloads[1]!)).not.toBe(0);
+
+    // Invalid locales or invalid/unknown corridor IDs return HTTP 404 without redirect
+    for (const invalidOgPath of [
+      "/de/autobahn/invalid/opengraph-image",
+      "/en/autobahn/a999/opengraph-image",
+      "/en/autobahn/A999/opengraph-image",
+      "/fr/autobahn/a3/opengraph-image",
+    ]) {
+      const invalidResponse = await request.get(invalidOgPath, { maxRedirects: 0 });
+      expect(invalidResponse.status(), `Expected 404 for ${invalidOgPath}`).toBe(404);
+      expect(
+        invalidResponse.headers()["location"],
+        `Expected no redirect for ${invalidOgPath}`,
+      ).toBeUndefined();
+    }
   });
 });

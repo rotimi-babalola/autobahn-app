@@ -1,7 +1,7 @@
 import "server-only";
 import { normalizeAutobahnId, sortAutobahnIds, toAutobahnSlug } from "@/lib/domain";
 import { assertServerRuntime } from "@/lib/env";
-import { STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
+import { isKnownStaticAutobahnId, STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
 import { listAutobahnRoads } from "@/modules/autobahn-feed";
 
 assertServerRuntime("Autobahn road catalog");
@@ -38,6 +38,22 @@ function decodeRouteParam(raw: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function resolveStaticCorridorRoadId(rawRoadParam: string): string | undefined {
+  assertServerRuntime("Autobahn road catalog");
+
+  const decoded = decodeRouteParam(rawRoadParam);
+  if (decoded === undefined) {
+    return undefined;
+  }
+
+  const normalizedRoadId = normalizeAutobahnId(decoded);
+  if (normalizedRoadId === undefined || !isKnownStaticAutobahnId(normalizedRoadId)) {
+    return undefined;
+  }
+
+  return normalizedRoadId;
 }
 
 export async function getAutobahnRoadCatalog(): Promise<AutobahnRoadCatalogResult> {

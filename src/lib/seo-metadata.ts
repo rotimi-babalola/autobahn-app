@@ -1,5 +1,5 @@
 import "server-only";
-import type { Metadata, Viewport } from "next";
+import type { Metadata, ResolvingMetadata, Viewport } from "next";
 import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, translate, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
 import { toAutobahnSlug } from "@/lib/domain";
@@ -127,4 +127,41 @@ export function buildRouteMetadata(locale: Locale, preset: TripRoutePreset): Met
     title: translate(locale, "seo.routeTitle", { origin, destination }),
     description: translate(locale, "seo.routeDescription", { origin, destination }),
   });
+}
+
+export async function inheritParentSocialImages(
+  metadata: Metadata,
+  parent?: ResolvingMetadata,
+): Promise<Metadata> {
+  assertServerRuntime("Localized SEO metadata");
+  if (!parent) {
+    return metadata;
+  }
+
+  const resolvedParent = await parent;
+  const parentOpenGraphImages = resolvedParent.openGraph?.images;
+  const parentTwitterImages = resolvedParent.twitter?.images;
+  const hasOpenGraphImages =
+    Array.isArray(parentOpenGraphImages) && parentOpenGraphImages.length > 0;
+  const hasTwitterImages = Array.isArray(parentTwitterImages) && parentTwitterImages.length > 0;
+
+  return {
+    ...metadata,
+    ...(hasOpenGraphImages && metadata.openGraph
+      ? {
+          openGraph: {
+            ...metadata.openGraph,
+            images: parentOpenGraphImages,
+          },
+        }
+      : {}),
+    ...(hasTwitterImages && metadata.twitter
+      ? {
+          twitter: {
+            ...metadata.twitter,
+            images: parentTwitterImages,
+          },
+        }
+      : {}),
+  };
 }

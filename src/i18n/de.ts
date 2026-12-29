@@ -113,6 +113,15 @@ export const de = {
     subtitle:
       "Aktuelle Sperrungen, Baustellen, Warnungen, Wetter sowie Tank- und Ladestopps auf der {roadId}.",
   },
+  corridorOg: {
+    regionLabel: "Deutschland · Live-Korridorlage",
+    localeBadge: "DE",
+    pills: {
+      closuresRoadworks: "Sperrungen & Baustellen",
+      weatherAlerts: "DWD-Wetter & NINA-Warnungen",
+      fuelEvStops: "Tank- & EV-Ladestopps",
+    },
+  },
   routePage: {
     heading: "{origin} nach {destination} — Aktuelle Autobahn-Lage",
     subtitle:
