@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  compareAutobahnIds,
   getAutobahnRoadCatalog,
   getStaticAutobahnRoads,
-  MAJOR_AUTOBAHN_IDS,
   resolveCorridorRoad,
+} from "@/lib/autobahn-catalog";
+import {
+  compareAutobahnIds,
+  MAJOR_AUTOBAHN_IDS,
   sortAutobahnIds,
   toAutobahnSlug,
-} from "@/lib/autobahn-catalog";
-import { STATIC_AUTOBAHN_IDS } from "@/lib/domain";
+} from "@/lib/domain";
 import { clearHttpCache } from "@/lib/http";
+import { isKnownStaticAutobahnId, STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
+import { listStaticCorridorRoadIds } from "@/modules/route-engine";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import { getRequestUrl, jsonResponse } from "../helpers/http";
 
@@ -30,6 +33,20 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     expect(compareAutobahnIds("A99", "A100")).toBeLessThan(0);
     expect(compareAutobahnIds("A10", "A2")).toBeGreaterThan(0);
     expect(compareAutobahnIds("A3", "A3")).toBe(0);
+
+    // Non-Autobahn inputs fall back cleanly to deterministic lexicographic ordering (never NaN)
+    expect(compareAutobahnIds("B10", "B2")).toBe(-1);
+    expect(compareAutobahnIds("B2", "B10")).toBe(1);
+    expect(compareAutobahnIds("B2", "B2")).toBe(0);
+    expect(compareAutobahnIds("A995", "B2")).toBeLessThan(0);
+    expect(compareAutobahnIds("B2", "A1")).toBeGreaterThan(0);
+    expect(["B2", "A10", "B10", "A2", "invalid"].sort(compareAutobahnIds)).toEqual([
+      "A2",
+      "A10",
+      "B10",
+      "B2",
+      "invalid",
+    ]);
 
     expect(
       sortAutobahnIds([
@@ -53,34 +70,43 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     expect(() => toAutobahnSlug("invalid")).toThrow(/Invalid Autobahn/i);
   });
 
-  it("exposes all 119 bundled static German motorways in numeric order matching STATIC_AUTOBAHN_IDS", () => {
+  it("exposes all 119 bundled static German motorways in numeric order in exact parity with corridor-geometries.json", () => {
     const staticRoads = getStaticAutobahnRoads();
+    const geometryRoads = sortAutobahnIds(listStaticCorridorRoadIds());
+
     expect(staticRoads).toHaveLength(119);
-    expect(staticRoads).toEqual([...STATIC_AUTOBAHN_IDS]);
+    expect(staticRoads).toBe(STATIC_AUTOBAHN_ROADS);
+    expect(staticRoads).toEqual(geometryRoads);
     expect(new Set(staticRoads).size).toBe(119);
     expect(staticRoads[0]).toBe("A1");
     expect(staticRoads.indexOf("A2")).toBeLessThan(staticRoads.indexOf("A10"));
     expect(staticRoads.indexOf("A99")).toBeLessThan(staticRoads.indexOf("A100"));
     expect(staticRoads[staticRoads.length - 1]).toBe("A995");
+    expect(isKnownStaticAutobahnId("A3")).toBe(true);
+    expect(isKnownStaticAutobahnId("A4")).toBe(true);
+    expect(isKnownStaticAutobahnId("A999")).toBe(false);
     for (const major of MAJOR_AUTOBAHN_IDS) {
       expect(staticRoads).toContain(major);
     }
   });
 
-  it("returns numerically sorted normalized live roads with isDegraded: false when upstream succeeds", async () => {
+  it("merges normalized live roads with the 119-road static baseline in numeric order with isDegraded: false when upstream succeeds", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
-        roads: ["A100", "A10", "a 3", "A2", "A99", "A1", "A3", "B10", "A995", "A7"],
+        roads: ["A101", "A100", "A10", "a 3", "A2", "A99", "A1", "A3", "B10", "A995", "A7"],
       }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
     const catalog = await getAutobahnRoadCatalog();
 
-    expect(catalog).toEqual({
-      roads: ["A1", "A2", "A3", "A7", "A10", "A99", "A100", "A995"],
-      isDegraded: false,
-    });
+    expect(catalog.isDegraded).toBe(false);
+    expect(catalog.roads).toHaveLength(120);
+    expect(catalog.roads).toContain("A4");
+    expect(catalog.roads).toContain("A101");
+    expect(catalog.roads.indexOf("A100")).toBeLessThan(catalog.roads.indexOf("A101"));
+    expect(catalog.roads.indexOf("A101")).toBeLessThan(catalog.roads.indexOf("A103"));
+    expect(catalog.roads).not.toContain("B10");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(getRequestUrl(fetchMock.mock.calls[0][0])).toBe(
       "https://verkehr.autobahn.de/o/autobahn/",
@@ -119,7 +145,7 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     expect(degradedOnEmptyRoads.roads).toHaveLength(119);
   });
 
-  it("validates and canonicalizes corridor road params: valid lowercase passes, uppercase/spaced redirects, invalid/absent/malformed returns not_found", async () => {
+  it("validates and canonicalizes corridor road params: valid lowercase passes, uppercase/spaced redirects, static baseline always resolves, and invalid/absent returns not_found", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(roadsFixture));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -136,10 +162,25 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
       roadId: "A3",
       canonicalSlug: "a3",
       catalog: {
-        roads: ["A1", "A2", "A3", "A5", "A7", "A9", "A100", "A995"],
+        roads: getStaticAutobahnRoads(),
         isDegraded: false,
       },
     });
+
+    // Static-baseline road omitted from the compact live fixture still resolves so middleware 308 never targets a 404
+    const staticBaselineValid = await resolveCorridorRoad("a4");
+    expect(staticBaselineValid.status).toBe("valid");
+    if (staticBaselineValid.status === "valid") {
+      expect(staticBaselineValid.roadId).toBe("A4");
+      expect(staticBaselineValid.canonicalSlug).toBe("a4");
+    }
+
+    const staticBaselineRedirect = await resolveCorridorRoad("A4");
+    expect(staticBaselineRedirect.status).toBe("redirect");
+    if (staticBaselineRedirect.status === "redirect") {
+      expect(staticBaselineRedirect.roadId).toBe("A4");
+      expect(staticBaselineRedirect.canonicalSlug).toBe("a4");
+    }
 
     // Non-canonical uppercase or spaced/percent-encoded slugs signal permanent redirect
     const uppercase = await resolveCorridorRoad("A3");
@@ -164,11 +205,8 @@ describe("server-only Autobahn road catalog & corridor validation (src/lib/autob
     }
 
     // Valid syntax but absent from resolved Autobahn catalog returns not_found
-    const absent = await resolveCorridorRoad("a999");
-    expect(absent.status).toBe("not_found");
-
-    const absentUpper = await resolveCorridorRoad("A999");
-    expect(absentUpper.status).toBe("not_found");
+    expect(await resolveCorridorRoad("a999")).toEqual({ status: "not_found" });
+    expect(await resolveCorridorRoad("A999")).toEqual({ status: "not_found" });
   });
 
   it("rejects browser runtimes via server-only enforcement", async () => {

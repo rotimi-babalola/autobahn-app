@@ -2,7 +2,7 @@ import "server-only";
 import type { Metadata, Viewport } from "next";
 import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, translate, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
-import { normalizeAutobahnId } from "@/lib/domain";
+import { toAutobahnSlug } from "@/lib/domain";
 import { assertServerRuntime, getServerEnv } from "@/lib/env";
 import { buildLocalizedPath, stripQueryAndHash } from "@/lib/locale-routing";
 
@@ -102,12 +102,8 @@ export function buildLocalizedMetadata(
 
 export function buildCorridorMetadata(locale: Locale, roadId: string): Metadata {
   assertServerRuntime("Localized SEO metadata");
-  const normalizedRoadId = normalizeAutobahnId(roadId);
-  if (normalizedRoadId === undefined) {
-    throw new RangeError(`Invalid Autobahn road identifier: "${roadId}".`);
-  }
-
-  const canonicalSlug = normalizedRoadId.toLowerCase();
+  const canonicalSlug = toAutobahnSlug(roadId);
+  const normalizedRoadId = canonicalSlug.toUpperCase();
   return buildLocalizedMetadata(locale, `/autobahn/${canonicalSlug}`, {
     title: translate(locale, "seo.corridorTitle", { roadId: normalizedRoadId }),
     description: translate(locale, "seo.corridorDescription", { roadId: normalizedRoadId }),

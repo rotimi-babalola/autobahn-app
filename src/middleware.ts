@@ -1,11 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocale } from "@/i18n/types";
-import { isKnownStaticAutobahnId, normalizeAutobahnId } from "@/lib/domain";
+import { normalizeAutobahnId, toAutobahnSlug } from "@/lib/domain";
 import { buildLocalizedPath, LOCALE_COOKIE_NAME, negotiateLocale } from "@/lib/locale-routing";
+import { isKnownStaticAutobahnId } from "@/lib/static-autobahn-roads";
 
 const ROOT_NEGOTIATION_VARY = "Accept-Language, Cookie";
 const CORRIDOR_PATH_PATTERN = /^\/([^/]+)\/autobahn\/([^/]+)\/?$/;
 
+/**
+ * Canonicalizes non-canonical corridor slugs (e.g. `/de/autobahn/A3`,
+ * `/en/autobahn/a%203`) before ISR cache lookup so casing variants cannot
+ * collide on case-insensitive disk caches or fragment ISR cache keys, while
+ * preserving query strings. Only redirects roads in `STATIC_AUTOBAHN_ROADS`,
+ * which is guaranteed to be a subset of `getAutobahnRoadCatalog().roads`.
+ */
 function tryCanonicalizeCorridorPath(pathname: string): string | null {
   const match = CORRIDOR_PATH_PATTERN.exec(pathname);
   if (!match) {
@@ -30,7 +38,7 @@ function tryCanonicalizeCorridorPath(pathname: string): string | null {
     return null;
   }
 
-  const canonicalSlug = normalized.toLowerCase();
+  const canonicalSlug = toAutobahnSlug(normalized);
   if (rawRoadSegment === canonicalSlug && !pathname.endsWith("/")) {
     return null;
   }
@@ -66,5 +74,7 @@ export function middleware(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/", "/de/autobahn/:roadId", "/en/autobahn/:roadId"],
+  // Canonical lowercase corridor URLs (`a1`..`a995` and their `.rsc`/`.json`
+  // payloads) bypass Edge Middleware entirely.
+  matcher: ["/", "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)"],
 };

@@ -102,8 +102,17 @@ function jsonResponse(payload, status = 200) {
 
 function buildAlignedBrightSkyWeather(parsedUrl) {
   const dateParam = parsedUrl.searchParams.get("date");
+  const lastDateParam = parsedUrl.searchParams.get("last_date");
   const requestedStartMs = dateParam ? Date.parse(dateParam) : Number.NaN;
-  const anchorMs = Number.isFinite(requestedStartMs) ? requestedStartMs + HOUR_MS : Date.now();
+  const requestedEndMs = lastDateParam ? Date.parse(lastDateParam) : Number.NaN;
+  const anchorMs =
+    Number.isFinite(requestedStartMs) &&
+    Number.isFinite(requestedEndMs) &&
+    requestedEndMs >= requestedStartMs
+      ? Math.round((requestedStartMs + requestedEndMs) / 2)
+      : Number.isFinite(requestedStartMs)
+        ? requestedStartMs + HOUR_MS
+        : Date.now();
 
   let validIndex = 0;
   const weather = BRIGHTSKY_WEATHER_TEMPLATE.weather.map((entry) => {

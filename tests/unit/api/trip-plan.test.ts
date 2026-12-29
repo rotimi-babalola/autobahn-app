@@ -38,12 +38,9 @@ vi.mock("@/modules/fuel-ev-stops", async (importOriginal) => {
   };
 });
 
-import { assembleTripPlan, mergeDegradedSources } from "@/app/api/_lib/trip-plan";
+import { assembleTripPlan, mergeDegradedSources } from "@/lib/trip-plan";
 
-const TRIP_PLAN_ASSEMBLER_PATH = path.resolve(
-  import.meta.dirname,
-  "../../../src/app/api/_lib/trip-plan.ts",
-);
+const TRIP_PLAN_ASSEMBLER_PATH = path.resolve(import.meta.dirname, "../../../src/lib/trip-plan.ts");
 
 function createSampleRoute(overrides?: Partial<RouteContext>): RouteContext {
   return {
@@ -96,7 +93,7 @@ function createHealthyStops(
   };
 }
 
-describe("server-only trip-plan assembler (src/app/api/_lib/trip-plan.ts)", () => {
+describe("server-only trip-plan assembler (src/lib/trip-plan.ts)", () => {
   afterEach(() => {
     vi.resetAllMocks();
   });

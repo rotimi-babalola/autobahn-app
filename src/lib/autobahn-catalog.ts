@@ -1,18 +1,10 @@
 import "server-only";
-import {
-  compareAutobahnIds,
-  MAJOR_AUTOBAHN_IDS,
-  normalizeAutobahnId,
-  sortAutobahnIds,
-  toAutobahnSlug,
-} from "@/lib/domain";
+import { normalizeAutobahnId, sortAutobahnIds, toAutobahnSlug } from "@/lib/domain";
 import { assertServerRuntime } from "@/lib/env";
+import { STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
 import { listAutobahnRoads } from "@/modules/autobahn-feed";
-import { listStaticCorridorRoadIds } from "@/modules/route-engine";
 
 assertServerRuntime("Autobahn road catalog");
-
-export { compareAutobahnIds, MAJOR_AUTOBAHN_IDS, sortAutobahnIds, toAutobahnSlug };
 
 export interface AutobahnRoadCatalogResult {
   readonly roads: readonly string[];
@@ -34,12 +26,7 @@ export type CorridorRoadResolution =
     }
   | {
       readonly status: "not_found";
-      readonly catalog?: AutobahnRoadCatalogResult;
     };
-
-const STATIC_AUTOBAHN_ROADS: readonly string[] = Object.freeze(
-  sortAutobahnIds(listStaticCorridorRoadIds()),
-);
 
 export function getStaticAutobahnRoads(): readonly string[] {
   return STATIC_AUTOBAHN_ROADS;
@@ -58,10 +45,10 @@ export async function getAutobahnRoadCatalog(): Promise<AutobahnRoadCatalogResul
 
   try {
     const liveRoads = await listAutobahnRoads();
-    const sorted = sortAutobahnIds(liveRoads);
-    if (sorted.length > 0) {
+    const sortedLive = sortAutobahnIds(liveRoads);
+    if (sortedLive.length > 0) {
       return {
-        roads: sorted,
+        roads: sortAutobahnIds([...STATIC_AUTOBAHN_ROADS, ...sortedLive]),
         isDegraded: false,
       };
     }
@@ -90,10 +77,10 @@ export async function resolveCorridorRoad(rawRoadParam: string): Promise<Corrido
 
   const catalog = await getAutobahnRoadCatalog();
   if (!catalog.roads.includes(normalizedRoadId)) {
-    return { status: "not_found", catalog };
+    return { status: "not_found" };
   }
 
-  const canonicalSlug = normalizedRoadId.toLowerCase();
+  const canonicalSlug = toAutobahnSlug(normalizedRoadId);
   if (rawRoadParam !== canonicalSlug) {
     return {
       status: "redirect",

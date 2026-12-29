@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
-import { assembleTripPlan, mergeDegradedSources } from "@/app/api/_lib/trip-plan";
+import { assembleTripPlan, mergeDegradedSources } from "@/lib/trip-plan";
 import { AppShell } from "@/components/AppShell";
 import { createTranslator, isLocale, type Locale } from "@/i18n";
 import { resolveCorridorRoad, type AutobahnRoadCatalogResult } from "@/lib/autobahn-catalog";

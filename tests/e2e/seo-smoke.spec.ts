@@ -638,11 +638,16 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
     });
   }
 
-  test("raw HTTP GET returns 404 for invalid/absent corridor IDs and permanent 308 redirect for uppercase or spaced corridor IDs", async ({
+  test("raw HTTP GET returns 404 for invalid/absent corridor IDs and permanent 308 redirect to HTTP 200 canonical pages for uppercase or spaced corridor IDs", async ({
     request,
     baseURL,
   }) => {
-    for (const invalidPath of ["/de/autobahn/invalid", "/en/autobahn/a999", "/fr/autobahn/a3"]) {
+    for (const invalidPath of [
+      "/de/autobahn/invalid",
+      "/en/autobahn/a999",
+      "/en/autobahn/A999",
+      "/fr/autobahn/a3",
+    ]) {
       const response = await request.get(invalidPath, { maxRedirects: 0 });
       expect(response.status(), `Expected 404 for ${invalidPath}`).toBe(404);
       expect(
@@ -655,6 +660,7 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       { from: "/de/autobahn/A3", expectedPathname: "/de/autobahn/a3" },
       { from: "/en/autobahn/a%203", expectedPathname: "/en/autobahn/a3" },
       { from: "/de/autobahn/A%203", expectedPathname: "/de/autobahn/a3" },
+      { from: "/de/autobahn/A4", expectedPathname: "/de/autobahn/a4" },
     ]) {
       const response = await request.get(redirectCase.from, { maxRedirects: 0 });
       expect(response.status(), `Expected 308 permanent redirect for ${redirectCase.from}`).toBe(
@@ -666,6 +672,12 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       expect(resolved.pathname, `Expected canonical redirect target for ${redirectCase.from}`).toBe(
         redirectCase.expectedPathname,
       );
+
+      const targetResponse = await request.get(redirectCase.expectedPathname, { maxRedirects: 0 });
+      expect(
+        targetResponse.status(),
+        `Expected canonical target ${redirectCase.expectedPathname} to return HTTP 200 (never 404)`,
+      ).toBe(200);
     }
   });
 });

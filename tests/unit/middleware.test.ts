@@ -21,8 +21,20 @@ function createRequest(
 }
 
 describe("root locale negotiation middleware (src/middleware.ts)", () => {
-  it("scopes Next.js middleware matcher to root '/' and localized corridor routes", () => {
-    expect(config.matcher).toEqual(["/", "/de/autobahn/:roadId", "/en/autobahn/:roadId"]);
+  it("scopes Next.js middleware matcher to root '/' and non-canonical corridor routes only", () => {
+    expect(config.matcher).toEqual([
+      "/",
+      "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)",
+    ]);
+
+    const nonCanonicalSlugPattern = /^(?!a\d{1,3}(?:$|\.))[^/]+$/;
+    expect(nonCanonicalSlugPattern.test("a3")).toBe(false);
+    expect(nonCanonicalSlugPattern.test("a100")).toBe(false);
+    expect(nonCanonicalSlugPattern.test("a3.rsc")).toBe(false);
+    expect(nonCanonicalSlugPattern.test("a100.json")).toBe(false);
+    expect(nonCanonicalSlugPattern.test("A3")).toBe(true);
+    expect(nonCanonicalSlugPattern.test("a%203")).toBe(true);
+    expect(nonCanonicalSlugPattern.test("A%20100")).toBe(true);
   });
 
   it("redirects GET / with HTTP 307 and Vary: Accept-Language, Cookie honoring NEXT_LOCALE cookie over Accept-Language", () => {

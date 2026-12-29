@@ -439,7 +439,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       ).toBeVisible();
     });
 
-    await test.step("Re-submit preloaded A3 corridor with EV and Diesel vehicle types", async () => {
+    await test.step("Re-submit preloaded A3 corridor with EV, Diesel, and updated departure time", async () => {
       const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
       const vehicleGroup = corridorPanel.getByRole("radiogroup", {
         name: "Vehicle fuel / power",
@@ -459,6 +459,8 @@ test.describe("Corridor Explorer (A3) E2E", () => {
           .getByRole("heading", { name: "Fastned A3 Limburg-Süd" }),
       ).toBeVisible();
 
+      const departureInput = corridorPanel.getByLabel("Departure", { exact: true });
+      await departureInput.fill("2026-11-16T12:30");
       await vehicleGroup.getByRole("radio", { name: "Diesel", exact: true }).click();
       const dieselResponsePromise = waitForApiResponse(page, {
         path: "/api/corridor/A3",
@@ -472,6 +474,12 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         roadId: "A3",
         vehicleType: "diesel",
       });
+      expect(Date.parse(offlineApi.corridorRequests[1]?.departureIso ?? "")).toBe(
+        Date.parse("2026-11-16T12:30"),
+      );
+      expect(offlineApi.corridorRequests[1]?.departureIso).not.toBe(
+        offlineApi.corridorRequests[0]?.departureIso,
+      );
       expect(offlineApi.roadsRequests).toBe(0);
     });
 
