@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
@@ -12,7 +11,7 @@ import { FEATURED_ROUTE_PRESETS } from "@/lib/trip-presets";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
-import { LinkPendingIndicator } from "./LinkPendingIndicator";
+import { OnDemandLink } from "./OnDemandLink";
 import { PlaceAutocomplete } from "./PlaceAutocomplete";
 import { VehicleSelector } from "./VehicleSelector";
 
@@ -311,20 +310,18 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
             const routeSubPath = `/route/${preset.slug}`;
             const isCurrentRoute = normalizedPathname === routeSubPath;
             return (
-              <Link
+              <OnDemandLink
                 key={preset.slug}
                 href={buildLocalizedPath(locale, routeSubPath)}
-                prefetch={false}
                 aria-current={isCurrentRoute ? "page" : undefined}
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pill px-3.5 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill px-3.5 text-xs font-medium transition-colors ${
                   isCurrentRoute
-                    ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-                    : "bg-surface-soft text-ink hover:bg-surface-pressed"
+                    ? "bg-uber-black text-canvas hover:bg-uber-black-elevated has-[[data-link-pending=true]]:bg-uber-black-elevated"
+                    : "bg-surface-soft text-ink hover:bg-surface-pressed has-[[data-link-pending=true]]:bg-surface-pressed"
                 }`}
               >
                 {dictionary.tripForm.presets[preset.id]}
-                <LinkPendingIndicator />
-              </Link>
+              </OnDemandLink>
             );
           })}
         </div>

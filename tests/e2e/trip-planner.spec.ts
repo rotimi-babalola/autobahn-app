@@ -629,11 +629,12 @@ test.describe("Core A->B Trip Planner E2E", () => {
     const routesSection = page.locator('[data-directory-section="routes"]');
     await expect(routesSection).toBeVisible();
     await routesSection.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    expect(prefetchedDetailUrls).toEqual([]);
 
     const routeCardLink = routesSection.locator('a[href="/en/route/munich-stuttgart"]');
     await expect(routeCardLink).toBeVisible();
+    await routeCardLink.hover();
+    await page.waitForTimeout(500);
+    expect(prefetchedDetailUrls).toEqual([]);
 
     let releaseNavigation!: () => void;
     const navigationGate = new Promise<void>((resolve) => {
@@ -643,24 +644,28 @@ test.describe("Core A->B Trip Planner E2E", () => {
     const routePattern = "**/en/route/munich-stuttgart*";
     await page.route(routePattern, async (route) => {
       await navigationGate;
-      await route.continue();
+      await route.fallback();
     });
 
     try {
-      await routeCardLink.click();
-      await expect(routeCardLink.locator('[data-link-pending="true"]')).toBeVisible();
+      try {
+        await routeCardLink.click();
+        await expect(routeCardLink.locator('[data-link-pending="true"]')).toBeVisible();
+      } finally {
+        releaseNavigation();
+      }
+
+      await expect(page).toHaveURL(/\/en\/route\/munich-stuttgart$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "routePage.heading", { origin: "Munich", destination: "Stuttgart" }),
+      );
+      await expect(
+        page.locator('[data-map-canvas="true"], [data-map-fallback]').first(),
+      ).toBeVisible();
     } finally {
       releaseNavigation();
+      await page.unroute(routePattern);
     }
-
-    await expect(page).toHaveURL(/\/en\/route\/munich-stuttgart$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      translate("en", "routePage.heading", { origin: "Munich", destination: "Stuttgart" }),
-    );
-    await expect(
-      page.locator('[data-map-canvas="true"], [data-map-fallback]').first(),
-    ).toBeVisible();
-    await page.unroute(routePattern);
     runtimeHealth.assertClean();
   });
 });

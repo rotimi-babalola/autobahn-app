@@ -3,6 +3,7 @@ import Link from "next/link";
 import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OnDemandLink } from "@/components/OnDemandLink";
 import { I18nProvider } from "@/i18n/provider";
 import { MAJOR_AUTOBAHN_IDS, toAutobahnSlug } from "@/lib/domain";
 import { clearHttpCache } from "@/lib/http";
@@ -254,14 +255,15 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
     expect(deHtml).toContain("Die Autobahn GmbH Live-Daten");
   });
 
-  it("disables prefetching on all corridor and popular route detail links", async () => {
+  it("routes all corridor and popular route detail links through OnDemandLink instead of raw Link", async () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(roadsFixture)));
 
     const element = await AutobahnDirectoryPage({
       params: Promise.resolve({ locale: "en" }),
     });
 
-    const detailLinks: Array<{ href: string; prefetch: unknown }> = [];
+    const onDemandDetailLinks: string[] = [];
+    const rawDetailLinks: string[] = [];
     const visit = (node: ReactNode): void => {
       if (Array.isArray(node)) {
         for (const item of node) {
@@ -269,25 +271,26 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
         }
         return;
       }
-      if (!isValidElement<{ href?: unknown; prefetch?: unknown; children?: ReactNode }>(node)) {
+      if (!isValidElement<{ href?: unknown; children?: ReactNode }>(node)) {
         return;
       }
       if (
-        node.type === Link &&
         typeof node.props.href === "string" &&
         /^\/en\/(autobahn|route)\//.test(node.props.href)
       ) {
-        detailLinks.push({ href: node.props.href, prefetch: node.props.prefetch });
+        if (node.type === OnDemandLink) {
+          onDemandDetailLinks.push(node.props.href);
+        } else if (node.type === Link) {
+          rawDetailLinks.push(node.props.href);
+        }
       }
       visit(node.props.children);
     };
 
     visit(element);
 
-    expect(detailLinks.length).toBeGreaterThanOrEqual(150);
-    for (const link of detailLinks) {
-      expect(link.prefetch, `expected prefetch={false} on ${link.href}`).toBe(false);
-    }
+    expect(onDemandDetailLinks.length).toBeGreaterThanOrEqual(150);
+    expect(rawDetailLinks).toEqual([]);
   });
 
   it("invokes notFound() for unsupported locales", async () => {
