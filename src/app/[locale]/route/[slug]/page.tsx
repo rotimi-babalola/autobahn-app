@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { SubpageBreadcrumb } from "@/components/SubpageBreadcrumb";
 import { createTranslator, isLocale, type Locale } from "@/i18n";
 import { buildLocalizedPath } from "@/lib/locale-routing";
 import { buildRouteMetadata } from "@/lib/seo-metadata";
@@ -107,6 +108,9 @@ export default async function PopularRoutePage({ params }: RoutePageParams) {
       pageHeader={{
         title: t("routePage.heading", { origin: originName, destination: destinationName }),
         subtitle: t("routePage.subtitle", { origin: originName, destination: destinationName }),
+        breadcrumb: (
+          <SubpageBreadcrumb locale={locale} currentLabel={`${originName} → ${destinationName}`} />
+        ),
       }}
     />
   );

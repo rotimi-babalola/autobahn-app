@@ -20,10 +20,17 @@ import {
   setNativeInputValue,
 } from "./test-helpers";
 
+const mockedPathname = vi.hoisted(() => ({ current: "/en" }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => mockedPathname.current,
+}));
+
 describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", () => {
   const harness = createComponentTestHarness();
 
   beforeEach(() => {
+    mockedPathname.current = "/en";
     harness.setup();
   });
 
@@ -245,7 +252,16 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        }}
+      />,
+    );
 
     const radioGroup = harness.container.querySelector('[role="radiogroup"]');
     expect(radioGroup).not.toBeNull();
@@ -352,16 +368,72 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
     });
     expect(radios[3]?.getAttribute("aria-checked")).toBe("true");
 
-    // Trigger preset -> sends vehicleType: "ev"
+    // Submit form -> sends vehicleType: "ev"
     await act(async () => {
-      getButtonByText(harness.container, "München → Hamburg")!.click();
+      harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
       await Promise.resolve();
     });
     expect(tripBodies).toHaveLength(1);
     expect(tripBodies[0]?.vehicleType).toBe("ev");
   });
 
-  it("launches all 3 German route presets with fallback departure time, clears prior errors, updates results, and cancels superseded requests cleanly", async () => {
+  it("renders featured German route presets as crawlable localized links in SSR HTML with >=44px touch targets and aria-current='page' on the active route, while keeping form submission and request cancellation intact", async () => {
+    // 1. SSR HTML in EN and DE contains crawlable localized <a href> links and aria-current="page"
+    mockedPathname.current = "/en/route/munich-hamburg";
+    const enSsrHtml = renderToString(
+      <I18nProvider initialLocale="en">
+        <AppShell />
+      </I18nProvider>,
+    );
+    expect(enSsrHtml).toContain('href="/en/route/munich-hamburg"');
+    expect(enSsrHtml).toContain('href="/en/route/frankfurt-cologne"');
+    expect(enSsrHtml).toContain('href="/en/route/berlin-munich"');
+    expect(enSsrHtml).toContain('aria-current="page"');
+
+    harness.render(<AppShell />);
+
+    const presetGroup = harness.container.querySelector<HTMLElement>(
+      '[role="group"][aria-labelledby]',
+    );
+    expect(presetGroup).not.toBeNull();
+    const presetLinks = Array.from(presetGroup!.querySelectorAll<HTMLAnchorElement>("a[href]"));
+    expect(presetLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/en/route/munich-hamburg",
+      "/en/route/frankfurt-cologne",
+      "/en/route/berlin-munich",
+    ]);
+    expect(presetLinks.map((link) => link.textContent?.trim())).toEqual([
+      "München → Hamburg",
+      "Frankfurt → Köln",
+      "Berlin → München",
+    ]);
+    expect(presetLinks[0]?.getAttribute("aria-current")).toBe("page");
+    expect(presetLinks[1]?.getAttribute("aria-current")).toBeNull();
+    expect(presetLinks[2]?.getAttribute("aria-current")).toBeNull();
+    for (const link of presetLinks) {
+      expect(link.className).toContain("min-h-[44px]");
+      expect(link.className).toContain("min-w-[44px]");
+      expect(link.className).toContain("rounded-pill");
+    }
+
+    // Switching to DE updates localized preset hrefs to /de/route/* while keeping aria-current="page"
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    expect(presetLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/de/route/munich-hamburg",
+      "/de/route/frankfurt-cologne",
+      "/de/route/berlin-munich",
+    ]);
+    expect(presetLinks[0]?.getAttribute("aria-current")).toBe("page");
+
+    // 2. Form submission cancels superseded in-flight trip requests cleanly and updates results
+    harness.unmount();
+    window.localStorage.clear();
+    mockedPathname.current = "/en";
+
     const deferreds: Array<ReturnType<typeof createDeferred<Response>>> = [];
     const signals: Array<AbortSignal | undefined> = [];
     const tripBodies: TripPlanRequest[] = [];
@@ -382,39 +454,37 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: GERMAN_ROUTE_PRESETS[0]!.origin.label,
+          originSuggestion: GERMAN_ROUTE_PRESETS[0]!.origin,
+          destinationText: GERMAN_ROUTE_PRESETS[0]!.destination.label,
+          destinationSuggestion: GERMAN_ROUTE_PRESETS[0]!.destination,
+        }}
+      />,
+    );
 
-    const originInput = getInputByLabel(harness.container, "Origin")!;
-    const destinationInput = getInputByLabel(harness.container, "Destination")!;
-    const departureInput = harness.container.querySelector<HTMLInputElement>(
-      'input[type="datetime-local"]',
-    )!;
+    const ctaBtn = harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
+    // Submit first trip
     act(() => {
-      setNativeInputValue(departureInput, "");
-      getButtonByText(harness.container, "Plan trip")!.click();
+      ctaBtn.click();
     });
-    expect(harness.container.querySelectorAll('[role="alert"]').length).toBeGreaterThan(0);
-
-    // 1. Click München → Hamburg
-    act(() => {
-      getButtonByText(harness.container, "München → Hamburg")!.click();
-    });
-    expect(harness.container.querySelectorAll('[role="alert"]')).toHaveLength(0);
-    expect(originInput.value).toBe(GERMAN_ROUTE_PRESETS[0]!.origin.label);
-    expect(destinationInput.value).toBe(GERMAN_ROUTE_PRESETS[0]!.destination.label);
-    expect(localDateTimeToIso(departureInput.value)).not.toBeNull();
     expect(tripBodies).toHaveLength(1);
     expect(tripBodies[0]?.origin).toEqual(GERMAN_ROUTE_PRESETS[0]!.origin.point);
     expect(tripBodies[0]?.destination).toEqual(GERMAN_ROUTE_PRESETS[0]!.destination.point);
-
-    const ctaBtn = harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(ctaBtn.textContent?.trim()).toBe("Planning trip…");
     expect(ctaBtn.getAttribute("aria-busy")).toBe("true");
 
-    // 2. Supersede with Frankfurt → Köln
+    // Swap endpoints and supersede in-flight request
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Swap origin and destination"]')!
+        .click();
+    });
     await act(async () => {
-      getButtonByText(harness.container, "Frankfurt → Köln")!.click();
+      ctaBtn.click();
       await Promise.resolve();
     });
     expect(signals[0]?.aborted).toBe(true);
@@ -422,10 +492,8 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
     expect(
       harness.container.querySelector('[aria-label="Trip results"] [role="alert"]'),
     ).toBeNull();
-    expect(originInput.value).toBe(GERMAN_ROUTE_PRESETS[1]!.origin.label);
-    expect(destinationInput.value).toBe(GERMAN_ROUTE_PRESETS[1]!.destination.label);
-    expect(tripBodies[1]?.origin).toEqual(GERMAN_ROUTE_PRESETS[1]!.origin.point);
-    expect(tripBodies[1]?.destination).toEqual(GERMAN_ROUTE_PRESETS[1]!.destination.point);
+    expect(tripBodies[1]?.origin).toEqual(GERMAN_ROUTE_PRESETS[0]!.destination.point);
+    expect(tripBodies[1]?.destination).toEqual(GERMAN_ROUTE_PRESETS[0]!.origin.point);
 
     await act(async () => {
       deferreds[1]!.resolve(jsonResponse(createSampleTripResponse()));
@@ -437,20 +505,6 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
       harness.container.querySelector('[aria-label="Trip results"]')?.textContent ?? "";
     expect(resultsText).toContain("775 km");
     expect(resultsText).toContain("A9, A7");
-
-    // 3. Click Berlin → München preset
-    act(() => {
-      getButtonByText(harness.container, "Berlin → München")!.click();
-    });
-    expect(originInput.value).toBe(GERMAN_ROUTE_PRESETS[2]!.origin.label);
-    expect(destinationInput.value).toBe(GERMAN_ROUTE_PRESETS[2]!.destination.label);
-    expect(tripBodies[2]?.origin).toEqual(GERMAN_ROUTE_PRESETS[2]!.origin.point);
-    expect(tripBodies[2]?.destination).toEqual(GERMAN_ROUTE_PRESETS[2]!.destination.point);
-
-    await act(async () => {
-      deferreds[2]!.resolve(jsonResponse(createSampleTripResponse()));
-      await Promise.resolve();
-    });
   });
 
   it("maps non-2xx ApiErrorResponse codes, malformed 200 payloads, non-JSON 502s, and network failures to localized EN/DE errors while preserving entered form fields", async () => {
@@ -514,7 +568,16 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(() => activeCase.response());
     vi.stubGlobal("fetch", fetchMock);
 
-    harness.render(<AppShell />);
+    harness.render(
+      <AppShell
+        initialTripDraft={{
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        }}
+      />,
+    );
 
     const originInput = getInputByLabel(harness.container, "Origin")!;
     const destinationInput = getInputByLabel(harness.container, "Destination")!;
@@ -523,7 +586,7 @@ describe("TripPlannerForm, VehicleSelector, DeparturePicker & Presets (#70)", ()
       activeCase = testCase;
 
       await act(async () => {
-        getButtonByText(harness.container, "München → Hamburg")!.click();
+        harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
         await Promise.resolve();
       });
 

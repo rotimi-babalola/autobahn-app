@@ -101,6 +101,14 @@ export function buildLocalizedMetadata(
   };
 }
 
+export function buildDirectoryMetadata(locale: Locale): Metadata {
+  assertServerRuntime("Localized SEO metadata");
+  return buildLocalizedMetadata(locale, "/autobahn", {
+    title: translate(locale, "seo.directoryTitle"),
+    description: translate(locale, "seo.directoryDescription"),
+  });
+}
+
 export function buildCorridorMetadata(locale: Locale, roadId: string): Metadata {
   assertServerRuntime("Localized SEO metadata");
   const canonicalSlug = toAutobahnSlug(roadId);

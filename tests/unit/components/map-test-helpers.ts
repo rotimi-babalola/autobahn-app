@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { vi } from "vitest";
 import { AppShell } from "@/components/AppShell";
-import type { MapFocusKind } from "@/components/app-shell-types";
+import type { MapFocusKind, TripDraftState } from "@/components/app-shell-types";
 import type { TripPlanResponse } from "@/types/trip-plan";
 import {
   createMockMapInstance,
@@ -78,9 +78,17 @@ export async function mountReadyAppShell(
   harness: ComponentTestHarness,
   mockState: MapLibreMockState,
   plan: TripPlanResponse,
-  options: { readonly emitStyleLoad?: boolean } = {},
+  options: {
+    readonly emitStyleLoad?: boolean;
+    readonly initialTripDraft?: TripDraftState;
+  } = {},
 ): Promise<MockMapInstance> {
-  harness.render(createElement(AppShell, { initialRequestState: { status: "ready", plan } }));
+  harness.render(
+    createElement(AppShell, {
+      initialRequestState: { status: "ready", plan },
+      ...(options.initialTripDraft ? { initialTripDraft: options.initialTripDraft } : {}),
+    }),
+  );
   await flushAsyncImports();
 
   const map = mockState.instances[0]!;

@@ -25,7 +25,7 @@ import {
   stubMatchMedia,
   stubResizeObserver,
 } from "./map-test-helpers";
-import { createComponentTestHarness, getButtonByText } from "./test-helpers";
+import { createComponentTestHarness, HAMBURG_SUGGESTION, MUNICH_SUGGESTION } from "./test-helpers";
 import { getTimelineTabs } from "./timeline-test-fixtures";
 
 const maplibreMockState = vi.hoisted(() => ({
@@ -478,7 +478,15 @@ describe("Interactive map selection, selected route segment, and bidirectional s
       harness,
       getMapLibreMockState(),
       createRichTripPlan("e10"),
-      { emitStyleLoad: false },
+      {
+        emitStyleLoad: false,
+        initialTripDraft: {
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        },
+      },
     );
     expect(map.styleLoaded).toBe(false);
 
@@ -509,7 +517,7 @@ describe("Interactive map selection, selected route segment, and bidirectional s
       }),
     );
 
-    // Transitioning to a new plan via preset clears open popup and map highlight layers
+    // Transitioning to a new plan via form submission clears open popup and map highlight layers
     const nextPlan = createRichTripPlan("ev");
     const fetchMock = vi
       .fn()
@@ -526,7 +534,7 @@ describe("Interactive map selection, selected route segment, and bidirectional s
     vi.stubGlobal("fetch", fetchMock);
 
     act(() => {
-      getButtonByText(harness.container, "München → Hamburg")!.click();
+      harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     });
     await flushAsyncImports();
 
@@ -546,7 +554,7 @@ describe("Interactive map selection, selected route segment, and bidirectional s
     expect(harness.container.querySelector('[data-map-popup="ev_stop"]')).not.toBeNull();
 
     act(() => {
-      getButtonByText(harness.container, "Berlin → München")!.click();
+      harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     });
     await flushAsyncImports();
 

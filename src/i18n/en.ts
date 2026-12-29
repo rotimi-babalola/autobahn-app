@@ -26,6 +26,16 @@ export const en = {
     routeTitle: "{origin} to {destination}: Live Autobahn Traffic",
     routeDescription:
       "Live {origin} to {destination} Autobahn route: active closures, roadworks, ETA DWD weather, NINA alerts, and cheap off-exit fuel or EV stops.",
+    directoryTitle: "All German Autobahnen & Popular Routes Live",
+    directoryDescription:
+      "Browse all German Autobahnen (A1–A995) and popular intercity routes with live closures, roadworks, DWD weather, NINA alerts, and fuel or EV stops.",
+  },
+  navigation: {
+    primaryLabel: "Primary navigation",
+    directoryLink: "Autobahnen",
+    directoryLinkLabel: "Browse all German Autobahnen and popular routes",
+    breadcrumbLabel: "Breadcrumb",
+    allAutobahnen: "All Autobahnen",
   },
   app: {
     tagline:
@@ -98,6 +108,7 @@ export const en = {
     roadsError: "Unable to load Autobahn list. Please try again.",
     retryRoads: "Retry",
     quickPicksHeading: "Major Autobahnen",
+    browseAllAutobahnen: "Browse all Autobahnen",
     submit: "Inspect corridor",
     submitting: "Loading corridor…",
     validation: {
@@ -117,6 +128,30 @@ export const en = {
     heading: "{origin} to {destination} — Live Autobahn Conditions",
     subtitle:
       "Live closures, roadworks, traffic warnings, ETA weather, and off-exit fuel or EV stops from {origin} to {destination}.",
+  },
+  directoryPage: {
+    heading: "German Autobahnen & popular routes",
+    subtitle:
+      "Live closures, roadworks, weather alerts, and off-exit fuel or EV stops across {roadCount} Autobahnen and {routeCount} popular German routes.",
+    majorHeading: "Major Autobahnen",
+    majorDescription: "Germany's busiest north–south and east–west motorway corridors.",
+    networkHeading: "All German Autobahnen",
+    groupCount: "{count} motorways",
+    groups: {
+      nationalHeading: "National trunks (A1–A9)",
+      nationalDescription: "Primary single-digit long-distance Autobahnen spanning Germany.",
+      regionalHeading: "Regional motorways (A10–A99)",
+      regionalDescription: "Two-digit motorways connecting German regions and metropolitan areas.",
+      urbanHeading: "Urban & connector motorways (A100+)",
+      urbanDescription: "Three-digit city rings, airport feeders, and regional connectors.",
+    },
+    popularRoutesHeading: "Popular German routes",
+    popularRoutesDescription:
+      "Pre-rendered live traffic, weather, and fuel/EV briefings for major German city pairs.",
+    roadLinkLabel: "Autobahn {roadId} live conditions",
+    routeLinkLabel: "{origin} to {destination} live Autobahn conditions",
+    degradedNotice:
+      "Live Autobahn road list ({source}) could not be reached. Showing the bundled German Autobahn directory.",
   },
   fuelTypes: {
     e10: "E10",

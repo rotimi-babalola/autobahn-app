@@ -16,7 +16,14 @@ import {
   getButtonByText,
   getInputByLabel,
   setNativeInputValue,
+  setNativeSelectValue,
 } from "./test-helpers";
+
+const mockedPathname = vi.hoisted(() => ({ current: "/en" }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => mockedPathname.current,
+}));
 
 function getTabPanelForTab(container: HTMLElement, tabIndex: number): HTMLElement {
   const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
@@ -38,12 +45,6 @@ function getSelectByLabel(container: HTMLElement, labelText: string): HTMLSelect
     return null;
   }
   return container.querySelector<HTMLSelectElement>(`#${CSS.escape(matchingLabel.htmlFor)}`);
-}
-
-function setNativeSelectValue(select: HTMLSelectElement, value: string): void {
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
-  descriptor?.set?.call(select, value);
-  select.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 function createSampleCorridorResponse(
@@ -116,6 +117,7 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
   const harness = createComponentTestHarness();
 
   beforeEach(() => {
+    mockedPathname.current = "/en";
     harness.setup();
   });
 
@@ -123,7 +125,7 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
     harness.teardown();
   });
 
-  it("lazily fetches GET /api/roads when Corridor Explorer activates, populates the selector and major quick-pick pills, and caches across mode, language, and mobile view switches", async () => {
+  it("lazily fetches GET /api/roads when Corridor Explorer activates, renders crawlable major Autobahn links and directory link unconditionally in SSR HTML with aria-current='page', and caches across mode, language, and mobile view switches", async () => {
     const roadsList = ["A1", "A3", "A7", "A9", "A100", "A995"];
     let roadsFetchCount = 0;
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
@@ -135,6 +137,20 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
       return jsonResponse([]);
     });
     vi.stubGlobal("fetch", fetchMock);
+
+    // Unconditional SSR HTML renders all 6 major Autobahn links + directory link before /api/roads runs
+    mockedPathname.current = "/en/autobahn/a3";
+    const ssrHtml = renderToString(
+      <I18nProvider initialLocale="en">
+        <AppShell />
+      </I18nProvider>,
+    );
+    expect(roadsFetchCount).toBe(0);
+    for (const slug of ["a1", "a2", "a3", "a5", "a7", "a9"]) {
+      expect(ssrHtml).toContain(`href="/en/autobahn/${slug}"`);
+    }
+    expect(ssrHtml).toContain('href="/en/autobahn"');
+    expect(ssrHtml).toContain('aria-current="page"');
 
     harness.render(<AppShell />);
 
@@ -158,8 +174,8 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
       .filter((v) => v.length > 0);
     expect(optionValues).toEqual(roadsList);
 
-    // Monochrome quick-pick pills shown only for major Autobahnen present in the catalog,
-    // grouped accessibly under their visible heading
+    // Monochrome quick-pick links rendered unconditionally for all 6 major Autobahnen,
+    // grouped accessibly under their visible heading with aria-current="page" on active corridor
     const quickPickGroup = corridorPanel.querySelector<HTMLElement>(
       '[role="group"][aria-labelledby]',
     );
@@ -169,20 +185,46 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
       "Major Autobahnen",
     );
 
-    const a3Pill = getButtonByText(corridorPanel, "A3");
-    const a1Pill = getButtonByText(corridorPanel, "A1");
-    expect(a3Pill).not.toBeNull();
-    expect(a1Pill).not.toBeNull();
-    expect(getButtonByText(corridorPanel, "A2")).toBeNull();
-    expect(getButtonByText(corridorPanel, "A995")).toBeNull();
+    const quickPickLinks = Array.from(
+      quickPickGroup!.querySelectorAll<HTMLAnchorElement>("a[href]"),
+    );
+    expect(quickPickLinks.map((link) => link.textContent?.trim())).toEqual([
+      "A1",
+      "A2",
+      "A3",
+      "A5",
+      "A7",
+      "A9",
+    ]);
+    expect(quickPickLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/en/autobahn/a1",
+      "/en/autobahn/a2",
+      "/en/autobahn/a3",
+      "/en/autobahn/a5",
+      "/en/autobahn/a7",
+      "/en/autobahn/a9",
+    ]);
 
-    // Selecting a quick-pick pill updates the selector and aria-pressed state
+    const a3Link = quickPickLinks.find((link) => link.textContent?.trim() === "A3");
+    const a1Link = quickPickLinks.find((link) => link.textContent?.trim() === "A1");
+    expect(a3Link?.getAttribute("aria-current")).toBe("page");
+    expect(a1Link?.getAttribute("aria-current")).toBeNull();
+    for (const link of quickPickLinks) {
+      expect(link.className).toContain("min-h-[44px]");
+      expect(link.className).toContain("min-w-[44px]");
+      expect(link.className).toContain("rounded-pill");
+    }
+
+    const browseAllLink = corridorPanel.querySelector<HTMLAnchorElement>('a[href="/en/autobahn"]');
+    expect(browseAllLink?.textContent?.trim()).toBe("Browse all Autobahnen");
+    expect(browseAllLink?.className).toContain("min-h-[44px]");
+    expect(browseAllLink?.className).toContain("min-w-[44px]");
+
+    // Selecting via native <select> updates the selector state
     act(() => {
-      a3Pill!.click();
+      setNativeSelectValue(roadSelect!, "A3");
     });
     expect(roadSelect!.value).toBe("A3");
-    expect(a3Pill!.getAttribute("aria-pressed")).toBe("true");
-    expect(a1Pill!.getAttribute("aria-pressed")).toBe("false");
 
     // Toggling back and forth across modes, language, and mobile view must NOT refetch /api/roads
     await act(async () => {
@@ -205,14 +247,16 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
 
     expect(roadsFetchCount).toBe(1);
     expect(roadSelect!.value).toBe("A3");
-    expect(a3Pill!.getAttribute("aria-pressed")).toBe("true");
+    expect(a3Link?.getAttribute("href")).toBe("/de/autobahn/a3");
+    expect(corridorPanel.querySelector('a[href="/de/autobahn"]')?.textContent?.trim()).toBe(
+      "Alle Autobahnen ansehen",
+    );
 
-    // Also works via native <select> change
+    // Also works for non-major Autobahnen via native <select> change
     act(() => {
       setNativeSelectValue(roadSelect!, "A100");
     });
     expect(roadSelect!.value).toBe("A100");
-    expect(a3Pill!.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("renders localized loading, empty, and error states for GET /api/roads and recovers on Retry", async () => {
@@ -390,7 +434,7 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
 
     // 3. Selecting a road and clicking "Jetzt" clears both errors immediately
     act(() => {
-      getButtonByText(corridorPanel, "A3")!.click();
+      setNativeSelectValue(roadSelect, "A3");
     });
     expect(roadSelect.getAttribute("aria-invalid")).toBeNull();
     expect(corridorPanel.querySelector(`#${CSS.escape(roadErrId)}`)).toBeNull();
@@ -447,7 +491,7 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
 
     // In Corridor Explorer, pick A7, switch vehicle to EV, and update departure
     act(() => {
-      getButtonByText(corridorPanel, "A7")!.click();
+      setNativeSelectValue(getSelectByLabel(corridorPanel, "Autobahn")!, "A7");
       corridorRadios[3]?.click(); // EV
       setNativeInputValue(corridorDeparture, "2026-12-21T16:45");
     });
@@ -518,9 +562,10 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
     const ctaBtn = corridorPanel.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
     // Select A3 + default E10 + explicit departure, then submit
+    const roadSelect = getSelectByLabel(corridorPanel, "Autobahn")!;
     act(() => {
       setNativeInputValue(departureInput, "2026-11-15T14:30");
-      getButtonByText(corridorPanel, "A3")!.click();
+      setNativeSelectValue(roadSelect, "A3");
     });
     act(() => {
       ctaBtn.click();
@@ -536,7 +581,7 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
 
     // Supersede with A7 + EV while A3 is still in flight -> A3 aborts cleanly with no error alert
     act(() => {
-      getButtonByText(corridorPanel, "A7")!.click();
+      setNativeSelectValue(roadSelect, "A7");
       corridorRadios[3]?.click(); // EV
     });
     await act(async () => {
@@ -811,14 +856,13 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
     expect(corridorRequests).toHaveLength(0);
     expect(roadSelect.getAttribute("aria-invalid")).toBe("true");
 
-    // Once the catalog loads with A3, the normalized draft matches <select>, quick-pick pill, and submit
+    // Once the catalog loads with A3, the normalized draft matches <select> and submit
     await act(async () => {
       firstCatalog.resolve(jsonResponse(["A1", "A3", "A7"]));
       await Promise.resolve();
     });
     expect(roadSelect.value).toBe("A3");
     expect(roadSelect.getAttribute("aria-invalid")).toBeNull();
-    expect(getButtonByText(corridorPanel, "A3")?.getAttribute("aria-pressed")).toBe("true");
 
     await act(async () => {
       submitBtn.click();
@@ -827,14 +871,13 @@ describe("CorridorPicker & shell Autobahn catalog cache (#71)", () => {
     expect(corridorRequests).toHaveLength(1);
     expect(new URL(corridorRequests[0]!, "http://localhost").pathname).toBe("/api/corridor/A3");
 
-    // A draft absent from the loaded catalog shows placeholder, unselected pills, and blocks submit
+    // A draft absent from the loaded catalog shows placeholder and blocks submit
     act(() => {
       harness.container
         .querySelector<HTMLButtonElement>('[data-testid="draft-unknown-a999"]')
         ?.click();
     });
     expect(roadSelect.value).toBe("");
-    expect(getButtonByText(corridorPanel, "A3")?.getAttribute("aria-pressed")).toBe("false");
     act(() => {
       submitBtn.click();
     });

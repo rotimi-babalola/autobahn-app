@@ -14,6 +14,16 @@ export const de = {
     routeTitle: "{origin} – {destination}: Stau, Baustellen & Wetter",
     routeDescription:
       "Aktuelle Autobahn-Route {origin} nach {destination}: Sperrungen, Baustellen, DWD-Wetter, NINA-Warnungen sowie günstige Tank- und EV-Ladestopps.",
+    directoryTitle: "Alle deutschen Autobahnen & beliebte Routen",
+    directoryDescription:
+      "Alle deutschen Autobahnen (A1–A995) und beliebte Fernstrecken: aktuelle Sperrungen, Baustellen, DWD-Wetter, NINA-Warnungen sowie Tank- und EV-Stopps.",
+  },
+  navigation: {
+    primaryLabel: "Hauptnavigation",
+    directoryLink: "Autobahnen",
+    directoryLinkLabel: "Alle deutschen Autobahnen und beliebte Routen durchsuchen",
+    breadcrumbLabel: "Brotkrümelnavigation",
+    allAutobahnen: "Alle Autobahnen",
   },
   app: {
     tagline:
@@ -86,6 +96,7 @@ export const de = {
     roadsError: "Autobahnliste konnte nicht geladen werden. Bitte erneut versuchen.",
     retryRoads: "Erneut versuchen",
     quickPicksHeading: "Wichtige Autobahnen",
+    browseAllAutobahnen: "Alle Autobahnen ansehen",
     submit: "Korridor prüfen",
     submitting: "Korridor wird geladen…",
     validation: {
@@ -106,6 +117,31 @@ export const de = {
     heading: "{origin} nach {destination} — Aktuelle Autobahn-Lage",
     subtitle:
       "Aktuelle Sperrungen, Baustellen, Verkehrswarnungen, ETA-Wetter sowie Tank- und Ladestopps von {origin} nach {destination}.",
+  },
+  directoryPage: {
+    heading: "Deutsche Autobahnen & beliebte Routen",
+    subtitle:
+      "Aktuelle Sperrungen, Baustellen, Wetterwarnungen sowie Tank- und EV-Stopps für {roadCount} Autobahnen und {routeCount} beliebte Fernstrecken.",
+    majorHeading: "Wichtige Autobahnen",
+    majorDescription: "Deutschlands meistbefahrene Nord-Süd- und Ost-West-Autobahnen.",
+    networkHeading: "Alle deutschen Autobahnen",
+    groupCount: "{count} Autobahnen",
+    groups: {
+      nationalHeading: "Fernautobahnen (A1–A9)",
+      nationalDescription: "Überregionale einstellige Bundesautobahnen durch ganz Deutschland.",
+      regionalHeading: "Regionale Autobahnen (A10–A99)",
+      regionalDescription:
+        "Zweistellige Autobahnen zur Verbindung deutscher Regionen und Ballungsräume.",
+      urbanHeading: "Stadt- & Verbindungsautobahnen (A100+)",
+      urbanDescription: "Dreistellige Stadtautobahnen, Zubringer und regionale Verbindungen.",
+    },
+    popularRoutesHeading: "Beliebte Routen in Deutschland",
+    popularRoutesDescription:
+      "Aktuelle Verkehrs-, Wetter- und Tank-/EV-Übersichten für wichtige deutsche Fernstrecken.",
+    roadLinkLabel: "Autobahn {roadId} aktuelle Verkehrslage",
+    routeLinkLabel: "{origin} nach {destination} aktuelle Autobahn-Lage",
+    degradedNotice:
+      "Die aktuelle Autobahnliste ({source}) konnte nicht erreicht werden. Es wird das integrierte deutsche Autobahn-Verzeichnis angezeigt.",
   },
   fuelTypes: {
     e10: "E10",

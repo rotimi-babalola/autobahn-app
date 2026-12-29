@@ -16,6 +16,12 @@ import {
   createSampleTripResponse,
 } from "./test-helpers";
 
+const mockedPathname = vi.hoisted(() => ({ current: "/en" }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => mockedPathname.current,
+}));
+
 function createRiskTripResponse(
   overallRisk: RiskLevel,
   reasons: TripReasonKey[],
@@ -156,6 +162,7 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     harness.container.querySelector(`[data-testid="${testId}"]`)?.textContent;
 
   beforeEach(() => {
+    mockedPathname.current = "/en";
     harness.setup();
   });
 
@@ -392,14 +399,41 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(tabularMetrics.some((el) => el.textContent?.includes("775 km"))).toBe(true);
     expect(tabularMetrics.some((el) => el.textContent?.includes("7 h 45 min"))).toBe(true);
 
-    // Compact Autobahn pills render each motorway ID distinctly
+    // Compact Autobahn pills render normalized motorways as crawlable localized corridor links (>=44px)
     const autobahnPills = Array.from(
-      tripBanner?.querySelectorAll<HTMLElement>("[data-autobahn-pill]") ?? [],
+      tripBanner?.querySelectorAll<HTMLAnchorElement>("a[data-autobahn-pill]") ?? [],
     );
     expect(autobahnPills.map((el) => el.getAttribute("data-autobahn-pill"))).toEqual(["A9", "A7"]);
+    expect(autobahnPills.map((el) => el.getAttribute("href"))).toEqual([
+      "/en/autobahn/a9",
+      "/en/autobahn/a7",
+    ]);
+    for (const pill of autobahnPills) {
+      expect(pill.className).toContain("min-h-[44px]");
+      expect(pill.className).toContain("min-w-[44px]");
+      expect(pill.getAttribute("aria-current")).toBeNull();
+    }
 
-    // Corridor Mode omits 0 km / 0 min and renders inspected Autobahn pill + tabular event counts
+    // Switching to DE localizes traversed Autobahn link hrefs to /de/autobahn/*
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+        ?.click();
+    });
+    expect(
+      Array.from(
+        harness.container.querySelectorAll<HTMLAnchorElement>("a[data-autobahn-pill]"),
+      ).map((el) => el.getAttribute("href")),
+    ).toEqual(["/de/autobahn/a9", "/de/autobahn/a7"]);
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Sprache auf Englisch umstellen"]')
+        ?.click();
+    });
+
+    // Corridor Mode omits 0 km / 0 min and marks active corridor pill with aria-current="page"
     const corridorPlan = createSampleCorridorResponse();
+    mockedPathname.current = "/en/autobahn/a3";
 
     harness.unmount();
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: corridorPlan }} />);
@@ -415,9 +449,34 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(corridorBanner?.textContent).not.toContain("0 km");
     expect(corridorBanner?.textContent).not.toContain("0 min");
     const corridorPills = Array.from(
-      corridorBanner?.querySelectorAll<HTMLElement>("[data-autobahn-pill]") ?? [],
+      corridorBanner?.querySelectorAll<HTMLAnchorElement>("a[data-autobahn-pill]") ?? [],
     );
     expect(corridorPills.map((el) => el.getAttribute("data-autobahn-pill"))).toEqual(["A3"]);
+    expect(corridorPills[0]?.getAttribute("href")).toBe("/en/autobahn/a3");
+    expect(corridorPills[0]?.getAttribute("aria-current")).toBe("page");
+
+    // Non-normalizable road labels render safely as non-link spans alongside normalized corridor links
+    mockedPathname.current = "/en";
+    const mixedRoadPlan = createSampleTripResponse({
+      route: {
+        ...createSampleTripResponse().route,
+        autobahnIds: ["A 3", "B2"],
+      },
+    });
+    harness.unmount();
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: mixedRoadPlan }} />);
+    const mixedBanner = harness.container.querySelector<HTMLElement>(
+      '[aria-label="Trip risk summary"]',
+    );
+    const normalizedA3Link = mixedBanner?.querySelector<HTMLAnchorElement>(
+      'a[data-autobahn-pill="A 3"]',
+    );
+    expect(normalizedA3Link?.getAttribute("href")).toBe("/en/autobahn/a3");
+    const nonAutobahnB2Span = mixedBanner?.querySelector<HTMLSpanElement>(
+      'span[data-autobahn-pill="B2"]',
+    );
+    expect(nonAutobahnB2Span?.textContent?.trim()).toBe("B2");
+    expect(mixedBanner?.querySelector('a[data-autobahn-pill="B2"]')).toBeNull();
 
     // Degraded trip fallback (distanceKm: 0, durationMinutes: 0) renders '—' instead of '0 km' / '0 min'
     const degradedTripPlan = createSampleTripResponse({

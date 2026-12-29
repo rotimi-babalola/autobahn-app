@@ -198,6 +198,12 @@ export function setNativeInputValue(input: HTMLInputElement, value: string): voi
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+export function setNativeSelectValue(select: HTMLSelectElement, value: string): void {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  descriptor?.set?.call(select, value);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 export function getButtonByText(container: HTMLElement, text: string): HTMLButtonElement | null {
   const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>("button"));
   return buttons.find((button) => button.textContent?.trim() === text) ?? null;

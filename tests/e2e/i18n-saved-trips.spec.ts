@@ -204,8 +204,25 @@ test.describe("Bilingual EN <-> DE URL-backed switching & reload persistence", (
 
     await test.step("Switch live from DE back to EN with active results, verify URL navigation, zero extra API calls, and reload persistence", async () => {
       // Load a trip while in DE so live DE -> EN translation is verified across risk, timeline, stops, and demo prices too.
+      const tripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
+      const originInputDe = tripPanelDe.getByRole("combobox", { name: "Start" });
+      await originInputDe.click();
+      await originInputDe.fill("Frankfurt");
+      await tripPanelDe
+        .getByRole("listbox", { name: "Start" })
+        .getByRole("option", { name: "Frankfurt am Main, Hessen" })
+        .click();
+
+      const destInputDe = tripPanelDe.getByRole("combobox", { name: "Ziel" });
+      await destInputDe.click();
+      await destInputDe.fill("Würzburg");
+      await tripPanelDe
+        .getByRole("listbox", { name: "Ziel" })
+        .getByRole("option", { name: "Würzburg, Bayern" })
+        .click();
+
       const deTripPromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
-      await page.getByRole("button", { name: "München → Hamburg" }).click();
+      await tripPanelDe.getByRole("button", { name: "Route planen" }).click();
       await deTripPromise;
       expect(offlineApi.tripRequests).toHaveLength(2);
 
@@ -412,7 +429,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
       await roadsResponsePromise;
 
       const corridorPanel = page.getByRole("tabpanel", { name: "Corridor Explorer" });
-      await corridorPanel.getByRole("button", { name: "A3", exact: true }).click();
+      await corridorPanel.getByLabel("Autobahn", { exact: true }).selectOption("A3");
       await corridorPanel
         .getByRole("radiogroup", { name: "Vehicle fuel / power" })
         .getByRole("radio", { name: "EV", exact: true })
@@ -579,7 +596,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
       await roadsPromise;
 
       const corridorPanelEn = page.getByRole("tabpanel", { name: "Corridor Explorer" });
-      await corridorPanelEn.getByRole("button", { name: "A3", exact: true }).click();
+      await corridorPanelEn.getByLabel("Autobahn", { exact: true }).selectOption("A3");
       await corridorPanelEn
         .getByRole("radiogroup", { name: "Vehicle fuel / power" })
         .getByRole("radio", { name: "EV", exact: true })

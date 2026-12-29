@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
-import { MAJOR_AUTOBAHN_IDS, normalizeAutobahnId } from "@/lib/domain";
+import { MAJOR_AUTOBAHN_IDS, normalizeAutobahnId, toAutobahnSlug } from "@/lib/domain";
+import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
 import { VehicleSelector } from "./VehicleSelector";
@@ -25,7 +28,9 @@ interface CorridorValidationErrors {
 const EMPTY_CORRIDOR_VALIDATION_ERRORS: CorridorValidationErrors = {};
 
 export function CorridorPicker({ controller }: CorridorPickerProps) {
-  const { dictionary, t } = useI18n();
+  const { locale, dictionary, t } = useI18n();
+  const pathname = usePathname();
+  const normalizedPathname = pathname !== null ? stripLocaleFromPathname(pathname) : "";
   const baseId = useId();
   const roadSelectId = `${baseId}-road`;
   const roadErrorId = `${baseId}-road-error`;
@@ -58,10 +63,6 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
 
   const roads = roadCatalog.status === "ready" ? roadCatalog.roads : EMPTY_ROADS;
   const roadSet = useMemo(() => new Set(roads), [roads]);
-  const quickPickRoads = useMemo(
-    () => MAJOR_AUTOBAHN_IDS.filter((id) => roadSet.has(id)),
-    [roadSet],
-  );
 
   const normalizedDraftRoad = normalizeAutobahnId(corridorDraft.roadId);
   const selectedRoadId =
@@ -199,37 +200,37 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
           ) : null}
         </div>
 
-        {roadCatalog.status === "ready" && quickPickRoads.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <p id={quickPicksHeadingId} className="text-xs font-medium text-ink-body">
-              {t("corridorForm.quickPicksHeading")}
-            </p>
-            <div
-              role="group"
-              aria-labelledby={quickPicksHeadingId}
-              className="flex flex-wrap gap-2"
-            >
-              {quickPickRoads.map((roadId) => {
-                const isSelected = selectedRoadId === roadId;
-                return (
-                  <button
-                    key={roadId}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleRoadChange(roadId)}
-                    className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill px-3.5 text-xs font-medium transition-colors ${
-                      isSelected
-                        ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-                        : "bg-surface-soft text-ink hover:bg-surface-pressed"
-                    }`}
-                  >
-                    {roadId}
-                  </button>
-                );
-              })}
-            </div>
+        <div className="flex flex-col gap-2">
+          <p id={quickPicksHeadingId} className="text-xs font-medium text-ink-body">
+            {t("corridorForm.quickPicksHeading")}
+          </p>
+          <div role="group" aria-labelledby={quickPicksHeadingId} className="flex flex-wrap gap-2">
+            {MAJOR_AUTOBAHN_IDS.map((roadId) => {
+              const corridorSubPath = `/autobahn/${toAutobahnSlug(roadId)}`;
+              const isCurrentCorridor = normalizedPathname === corridorSubPath;
+              return (
+                <Link
+                  key={roadId}
+                  href={buildLocalizedPath(locale, corridorSubPath)}
+                  aria-current={isCurrentCorridor ? "page" : undefined}
+                  className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill px-3.5 text-xs font-medium transition-colors ${
+                    isCurrentCorridor
+                      ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
+                      : "bg-surface-soft text-ink hover:bg-surface-pressed"
+                  }`}
+                >
+                  {roadId}
+                </Link>
+              );
+            })}
           </div>
-        ) : null}
+          <Link
+            href={buildLocalizedPath(locale, "/autobahn")}
+            className="inline-flex min-h-[44px] min-w-[44px] w-full items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-4 text-xs font-medium text-ink transition-colors hover:border-uber-black hover:bg-surface-soft"
+          >
+            {t("corridorForm.browseAllAutobahnen")}
+          </Link>
+        </div>
 
         <div className="flex flex-col gap-1.5">
           <DeparturePicker

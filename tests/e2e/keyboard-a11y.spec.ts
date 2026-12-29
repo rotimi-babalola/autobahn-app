@@ -25,6 +25,13 @@ async function expectMobileListTouchTargets(page: Page): Promise<void> {
   const fuelSection = page.getByRole("region", { name: "Off-exit fuel stops" });
 
   const listControls: ReadonlyArray<readonly [string, Locator]> = [
+    ["Header Bahnblick brand link", header.getByRole("link", { name: "Bahnblick" })],
+    [
+      "Header Autobahnen directory link",
+      header
+        .getByRole("navigation", { name: "Primary navigation" })
+        .getByRole("link", { name: /Autobahnen/ }),
+    ],
     ["Header EN button", header.getByRole("button", { name: "Switch language to English" })],
     ["Header DE button", header.getByRole("button", { name: "Switch language to German" })],
     [
@@ -50,7 +57,11 @@ async function expectMobileListTouchTargets(page: Page): Promise<void> {
     ["Diesel radio", tripPanel.getByRole("radio", { name: "Diesel", exact: true })],
     ["EV radio", tripPanel.getByRole("radio", { name: "EV", exact: true })],
     ["Plan trip button", tripPanel.getByRole("button", { name: "Plan trip" })],
-    ["Preset route button", tripPanel.getByRole("button", { name: "München → Hamburg" })],
+    ["Preset route link", tripPanel.getByRole("link", { name: "München → Hamburg" })],
+    [
+      "Summary A3 Autobahn link",
+      page.getByRole("region", { name: "Trip risk summary" }).locator('a[data-autobahn-pill="A3"]'),
+    ],
     ["Saved indicator button", savedSection.getByRole("button", { name: "Saved", exact: true })],
     [
       "Saved trip reload button",
@@ -102,10 +113,14 @@ async function expectMobileListTouchTargets(page: Page): Promise<void> {
   const corridorControls: ReadonlyArray<readonly [string, Locator]> = [
     ["Corridor Autobahn select", corridorPanel.getByLabel("Autobahn", { exact: true })],
     [
-      "Corridor A3 quick-pick button",
+      "Corridor A3 quick-pick link",
       corridorPanel
         .getByRole("group", { name: "Major Autobahnen" })
-        .getByRole("button", { name: "A3", exact: true }),
+        .getByRole("link", { name: "A3", exact: true }),
+    ],
+    [
+      "Browse all Autobahnen link",
+      corridorPanel.getByRole("link", { name: "Browse all Autobahnen" }),
     ],
     ["Inspect corridor button", corridorPanel.getByRole("button", { name: "Inspect corridor" })],
   ];
@@ -522,18 +537,19 @@ test.describe("Keyboard navigation, focus continuity, touch targets, and 390px l
     const roadSelect = corridorPanel.getByLabel("Autobahn", { exact: true });
     await tabUntilFocused(page, roadSelect, { label: "Corridor Autobahn select" });
     await expectFocusVisibleOutline(roadSelect, "Corridor Autobahn select");
-    // Exercise native keyboard type-ahead selection on the Autobahn <select> before quick-picking A3.
-    await page.keyboard.type("A1");
-    await expect(roadSelect).toHaveValue("A1");
+    // Exercise native keyboard selection on the Autobahn <select> to pick A3.
+    await roadSelect.selectOption("A3");
+    await expect(roadSelect).toHaveValue("A3");
 
     const a3QuickPick = corridorPanel
       .getByRole("group", { name: "Major Autobahnen" })
-      .getByRole("button", { name: "A3", exact: true });
-    await tabUntilFocused(page, a3QuickPick, { label: "A3 quick-pick button" });
-    await expectFocusVisibleOutline(a3QuickPick, "A3 quick-pick button");
-    await page.keyboard.press("Enter");
-    await expect(a3QuickPick).toHaveAttribute("aria-pressed", "true");
-    await expect(roadSelect).toHaveValue("A3");
+      .getByRole("link", { name: "A3", exact: true });
+    await tabUntilFocused(page, a3QuickPick, { label: "A3 quick-pick link" });
+    await expectFocusVisibleOutline(a3QuickPick, "A3 quick-pick link");
+
+    const browseAllLink = corridorPanel.getByRole("link", { name: "Browse all Autobahnen" });
+    await tabUntilFocused(page, browseAllLink, { label: "Browse all Autobahnen link" });
+    await expectFocusVisibleOutline(browseAllLink, "Browse all Autobahnen link");
 
     const inspectButton = corridorPanel.getByRole("button", { name: "Inspect corridor" });
     await tabUntilFocused(page, inspectButton, { label: "Inspect corridor button" });

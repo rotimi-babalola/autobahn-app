@@ -15,6 +15,12 @@ import {
   MUNICH_SUGGESTION,
 } from "./test-helpers";
 
+const mockedPathname = vi.hoisted(() => ({ current: "/en" }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => mockedPathname.current,
+}));
+
 const SAMPLE_TRIP_PLAN: TripPlanResponse = createSampleTripResponse({
   route: {
     mode: "trip",
@@ -38,6 +44,7 @@ describe("AppHeader home link and AppShell preloaded ISR hydration (#135)", () =
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    mockedPathname.current = "/en";
     harness.setup();
     container = harness.container;
   });
@@ -65,7 +72,17 @@ describe("AppHeader home link and AppShell preloaded ISR hydration (#135)", () =
     expect(enLink?.className).toContain("min-w-[44px]");
     expect(homeH1s[0]?.contains(enLink!)).toBe(true);
 
-    // Switching to German updates the crawlable brand link href to /de
+    // Compact crawlable Autobahn directory link in visible navigation chrome
+    const enNav = header?.querySelector<HTMLElement>('nav[aria-label="Primary navigation"]');
+    expect(enNav).not.toBeNull();
+    const enDirectoryLink = enNav?.querySelector<HTMLAnchorElement>('a[href="/en/autobahn"]');
+    expect(enDirectoryLink).not.toBeNull();
+    expect(enDirectoryLink?.textContent?.trim()).toBe("Autobahnen");
+    expect(enDirectoryLink?.getAttribute("aria-current")).toBeNull();
+    expect(enDirectoryLink?.className).toContain("min-h-[44px]");
+    expect(enDirectoryLink?.className).toContain("min-w-[44px]");
+
+    // Switching to German updates both brand and directory links to /de and /de/autobahn
     act(() => {
       header
         ?.querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
@@ -74,8 +91,13 @@ describe("AppHeader home link and AppShell preloaded ISR hydration (#135)", () =
     const deLink = header?.querySelector<HTMLAnchorElement>('a[href="/de"]');
     expect(deLink).not.toBeNull();
     expect(deLink?.textContent).toBe("Bahnblick");
+    const deDirectoryLink = header?.querySelector<HTMLAnchorElement>('a[href="/de/autobahn"]');
+    expect(deDirectoryLink).not.toBeNull();
+    expect(deDirectoryLink?.textContent?.trim()).toBe("Autobahnen");
 
     // Child pages that supply their own <h1> render the brand mark as a non-heading element
+    // and mark the directory link aria-current="page" on /[locale]/autobahn
+    mockedPathname.current = "/de/autobahn";
     harness.unmount();
     harness.render(<AppHeader brandAsHeading={false} />);
 
@@ -86,6 +108,9 @@ describe("AppHeader home link and AppShell preloaded ISR hydration (#135)", () =
     expect(subpageLink?.textContent).toBe("Bahnblick");
     expect(subpageLink?.className).toContain("min-h-[44px]");
     expect(subpageLink?.className).toContain("min-w-[44px]");
+    const activeDirectoryLink =
+      subpageHeader?.querySelector<HTMLAnchorElement>('a[href="/de/autobahn"]');
+    expect(activeDirectoryLink?.getAttribute("aria-current")).toBe("page");
   });
 
   it("renders optional pageHeader with a single semantic h1 and breadcrumb slot above planning controls, and hydrates preloaded corridor and trip states with zero mismatches", async () => {
