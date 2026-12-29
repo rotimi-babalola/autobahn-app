@@ -13,6 +13,7 @@ import {
 } from "@/lib/domain";
 import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import { LinkPendingIndicator } from "./LinkPendingIndicator";
 import { Pill } from "./Pill";
 
 const CLEAR_CONDITIONS_REASON: TripReasonKey = "clear_conditions";
@@ -152,15 +153,17 @@ function AutobahnPills({
           <Fragment key={`${roadId}-${index}`}>
             <Link
               href={buildLocalizedPath(locale, corridorSubPath)}
+              prefetch={false}
               data-autobahn-pill={roadId}
               aria-current={isCurrentCorridor ? "page" : undefined}
-              className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border px-3 text-xs font-medium transition-colors ${
+              className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pill border px-3 text-xs font-medium transition-colors ${
                 isCurrentCorridor
                   ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated"
                   : "border-surface-pressed bg-canvas text-ink hover:border-uber-black hover:bg-surface-soft"
               }`}
             >
               {roadId}
+              <LinkPendingIndicator />
             </Link>
             {separator}
           </Fragment>

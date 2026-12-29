@@ -36,6 +36,7 @@ export const en = {
     directoryLinkLabel: "Browse all German Autobahnen and popular routes",
     breadcrumbLabel: "Breadcrumb",
     allAutobahnen: "All Autobahnen",
+    loadingPage: "Loading…",
   },
   app: {
     languageLabel: "Language",

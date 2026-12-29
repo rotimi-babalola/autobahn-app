@@ -9,6 +9,7 @@ import { MAJOR_AUTOBAHN_IDS, normalizeAutobahnId, toAutobahnSlug } from "@/lib/d
 import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
+import { LinkPendingIndicator } from "./LinkPendingIndicator";
 import { VehicleSelector } from "./VehicleSelector";
 
 export interface CorridorPickerProps {
@@ -212,14 +213,16 @@ export function CorridorPicker({ controller }: CorridorPickerProps) {
                 <Link
                   key={roadId}
                   href={buildLocalizedPath(locale, corridorSubPath)}
+                  prefetch={false}
                   aria-current={isCurrentCorridor ? "page" : undefined}
-                  className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill px-3.5 text-xs font-medium transition-colors ${
+                  className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pill px-3.5 text-xs font-medium transition-colors ${
                     isCurrentCorridor
                       ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
                       : "bg-surface-soft text-ink hover:bg-surface-pressed"
                   }`}
                 >
                   {roadId}
+                  <LinkPendingIndicator />
                 </Link>
               );
             })}

@@ -2,6 +2,7 @@ import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
+import { LinkPendingIndicator } from "@/components/LinkPendingIndicator";
 import { Pill } from "@/components/Pill";
 import {
   createFormatters,
@@ -130,10 +131,12 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                 <li key={roadId}>
                   <Link
                     href={buildLocalizedPath(locale, `/autobahn/${toAutobahnSlug(roadId)}`)}
+                    prefetch={false}
                     aria-label={t("directoryPage.roadLinkLabel", { roadId })}
-                    className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border-2 border-uber-black bg-canvas px-5 text-sm font-bold text-ink transition-colors hover:bg-surface-soft"
+                    className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-pill border-2 border-uber-black bg-canvas px-5 text-sm font-bold text-ink transition-colors hover:bg-surface-soft has-[[data-link-pending=true]]:bg-surface-soft"
                   >
                     {roadId}
+                    <LinkPendingIndicator />
                   </Link>
                 </li>
               ))}
@@ -177,10 +180,12 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                       <li key={roadId}>
                         <Link
                           href={buildLocalizedPath(locale, `/autobahn/${toAutobahnSlug(roadId)}`)}
+                          prefetch={false}
                           aria-label={t("directoryPage.roadLinkLabel", { roadId })}
-                          className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill bg-surface-soft px-3.5 text-sm font-medium text-ink transition-colors hover:bg-surface-pressed"
+                          className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pill bg-surface-soft px-3.5 text-sm font-medium text-ink transition-colors hover:bg-surface-pressed has-[[data-link-pending=true]]:bg-surface-pressed"
                         >
                           {roadId}
+                          <LinkPendingIndicator />
                         </Link>
                       </li>
                     ))}
@@ -211,11 +216,15 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                 <li key={preset.slug}>
                   <Link
                     href={buildLocalizedPath(locale, `/route/${preset.slug}`)}
+                    prefetch={false}
                     aria-label={t("directoryPage.routeLinkLabel", { origin, destination })}
-                    className="flex min-h-[44px] min-w-[44px] w-full flex-col justify-center gap-1 rounded-card-sm border border-surface-pressed bg-surface-subtle px-4 py-3 text-left transition-colors hover:border-uber-black hover:bg-surface-soft"
+                    className="flex min-h-[44px] min-w-[44px] w-full flex-col justify-center gap-1 rounded-card-sm border border-surface-pressed bg-surface-subtle px-4 py-3 text-left transition-colors hover:border-uber-black hover:bg-surface-soft has-[[data-link-pending=true]]:border-uber-black has-[[data-link-pending=true]]:bg-surface-soft"
                   >
-                    <span className="text-sm font-medium text-ink">
-                      {origin} → {destination}
+                    <span className="flex items-center justify-between gap-2 text-sm font-medium text-ink">
+                      <span>
+                        {origin} → {destination}
+                      </span>
+                      <LinkPendingIndicator />
                     </span>
                     <span className="tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-body">
                       {preset.fallbackAutobahnIds.map((id) => (

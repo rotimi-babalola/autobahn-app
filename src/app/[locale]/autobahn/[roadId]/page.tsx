@@ -13,6 +13,7 @@ import type { TripPlanResponse } from "@/types/trip-plan";
 
 export const dynamicParams = true;
 export const revalidate = 300;
+export const maxDuration = 30;
 
 export function generateStaticParams(): Array<{ roadId: string }> {
   return [];

@@ -1,4 +1,6 @@
 import { Window } from "happy-dom";
+import Link from "next/link";
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/provider";
@@ -250,6 +252,42 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
     );
     expect(deHtml).toContain("Eingeschränkte Live-Daten");
     expect(deHtml).toContain("Die Autobahn GmbH Live-Daten");
+  });
+
+  it("disables prefetching on all corridor and popular route detail links", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(roadsFixture)));
+
+    const element = await AutobahnDirectoryPage({
+      params: Promise.resolve({ locale: "en" }),
+    });
+
+    const detailLinks: Array<{ href: string; prefetch: unknown }> = [];
+    const visit = (node: ReactNode): void => {
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          visit(item);
+        }
+        return;
+      }
+      if (!isValidElement<{ href?: unknown; prefetch?: unknown; children?: ReactNode }>(node)) {
+        return;
+      }
+      if (
+        node.type === Link &&
+        typeof node.props.href === "string" &&
+        /^\/en\/(autobahn|route)\//.test(node.props.href)
+      ) {
+        detailLinks.push({ href: node.props.href, prefetch: node.props.prefetch });
+      }
+      visit(node.props.children);
+    };
+
+    visit(element);
+
+    expect(detailLinks.length).toBeGreaterThanOrEqual(150);
+    for (const link of detailLinks) {
+      expect(link.prefetch, `expected prefetch={false} on ${link.href}`).toBe(false);
+    }
   });
 
   it("invokes notFound() for unsupported locales", async () => {
