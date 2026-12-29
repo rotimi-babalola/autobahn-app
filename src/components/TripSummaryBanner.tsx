@@ -137,6 +137,9 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
   const showLowRiskReassurance = overallRisk === "low" && activeReasons.length === 0;
   const degradedSourceLabels = getDegradedSourceLabels(locale, plan.degradedSources);
 
+  const hasComputedDistance = Number.isFinite(plan.route.distanceKm) && plan.route.distanceKm > 0;
+  const hasComputedDuration =
+    Number.isFinite(plan.route.durationMinutes) && plan.route.durationMinutes > 0;
   const statesSummary =
     plan.route.statesCrossed.length > 0
       ? plan.route.statesCrossed.map((code) => dictionary.states[code]).join(", ")
@@ -189,10 +192,10 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
         ) : (
           <dl className="grid grid-cols-2 gap-3">
             <MetricTile label={t("risk.distanceLabel")}>
-              {format.distanceKm(plan.route.distanceKm)}
+              {hasComputedDistance ? format.distanceKm(plan.route.distanceKm) : "—"}
             </MetricTile>
             <MetricTile label={t("risk.durationLabel")}>
-              {format.durationMinutes(plan.route.durationMinutes)}
+              {hasComputedDuration ? format.durationMinutes(plan.route.durationMinutes) : "—"}
             </MetricTile>
             <MetricTile label={t("risk.autobahnenLabel")} variant="pills">
               <AutobahnPills autobahnIds={plan.route.autobahnIds} emptyLabel={t("app.none")} />

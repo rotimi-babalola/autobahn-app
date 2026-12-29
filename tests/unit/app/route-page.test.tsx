@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/provider";
 import { clearHttpCache } from "@/lib/http";
 import { buildRouteMetadata } from "@/lib/seo-metadata";
-import { buildFallbackTripRoute } from "@/lib/trip-plan";
-import { getTripPresetBySlug } from "@/lib/trip-presets";
+import { buildFallbackTripRoute, getTripPresetBySlug } from "@/lib/trip-presets";
 import munichHamburgOsrmFixture from "../../fixtures/osrm/munich-hamburg-750km.json";
 import { createFullTripFetchMock } from "../api/trip-fixtures";
 import { jsonResponse } from "../helpers/http";
@@ -282,18 +281,18 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(sameStateFallback.autobahnIds).toEqual(["A14", "A4"]);
   });
 
-  it("degrades gracefully when OSRM fails or times out, assembling fallback Autobahn/weather/alerts/holidays and merging 'route' into degradedSources", async () => {
+  it("degrades gracefully when OSRM fails or times out, rendering unavailable metrics, skipping straight-line Tankerkönig queries, and merging 'route' into degradedSources", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-15T22:00:00.000Z"));
-    vi.stubGlobal(
-      "fetch",
-      createPopularRouteFetchMock((url) => {
-        if (url.startsWith("https://router.project-osrm.org/route/v1/driving/")) {
-          return Promise.resolve(new Response("OSRM unavailable", { status: 503 }));
-        }
-        return undefined;
-      }),
-    );
+    const fetchedUrls: string[] = [];
+    const baseFetch = createPopularRouteFetchMock((url) => {
+      fetchedUrls.push(url);
+      if (url.startsWith("https://router.project-osrm.org/route/v1/driving/")) {
+        return Promise.resolve(new Response("OSRM unavailable", { status: 503 }));
+      }
+      return undefined;
+    });
+    vi.stubGlobal("fetch", baseFetch);
 
     const element = await PopularRoutePage({
       params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }),
@@ -301,6 +300,20 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     const html = renderToStaticMarkup(<I18nProvider initialLocale="en">{element}</I18nProvider>);
 
     expect(html).toContain("Munich to Hamburg — Live Autobahn Conditions");
+    // Must never render bogus 0 km / 0 min metrics or query Tankerkönig along a straight-line chord
+    expect(html).not.toMatch(/>0 km</);
+    expect(html).not.toMatch(/>0 min</);
+    expect(html).not.toContain("Active route loaded: 0 km");
+    expect(html).toContain(
+      '<dt class="text-xs text-ink-body">Distance</dt><dd class="font-display tabular-nums mt-1 text-base font-bold text-ink">—</dd>',
+    );
+    expect(html).toContain(
+      '<dt class="text-xs text-ink-body">Duration</dt><dd class="font-display tabular-nums mt-1 text-base font-bold text-ink">—</dd>',
+    );
+    expect(html).toContain("Live corridor conditions loaded for A9, A3, A7");
+    expect(
+      fetchedUrls.filter((url) => url.startsWith("https://creativecommons.tankerkoenig.de/")),
+    ).toEqual([]);
     // Preset fallbackAutobahnIds & statesCrossed rendered in summary
     expect(html).toContain('data-autobahn-pill="A9"');
     expect(html).toContain('data-autobahn-pill="A3"');
@@ -315,12 +328,14 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(html).toContain("OSRM routing");
   });
 
-  it("merges 'route' alongside partial upstream feed failures in German without throwing", async () => {
+  it("merges 'route' alongside partial upstream feed failures in German without throwing or querying Tankerkönig", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-15T22:00:00.000Z"));
+    const fetchedUrls: string[] = [];
     vi.stubGlobal(
       "fetch",
       createPopularRouteFetchMock((url) => {
+        fetchedUrls.push(url);
         if (url.startsWith("https://router.project-osrm.org/route/v1/driving/")) {
           return Promise.reject(new TypeError("OSRM network timeout"));
         }
@@ -339,9 +354,6 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
         ) {
           return Promise.resolve(new Response("Holidays outage", { status: 503 }));
         }
-        if (url.startsWith("https://creativecommons.tankerkoenig.de/")) {
-          return Promise.resolve(new Response("Tankerkoenig outage", { status: 503 }));
-        }
         return undefined;
       }),
     );
@@ -352,15 +364,20 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     const html = renderToStaticMarkup(<I18nProvider initialLocale="de">{element}</I18nProvider>);
 
     expect(html).toContain("München nach Hamburg — Aktuelle Autobahn-Lage");
+    expect(html).not.toMatch(/>0 km</);
+    expect(html).not.toMatch(/>0 Min\.</);
+    expect(
+      fetchedUrls.filter((url) => url.startsWith("https://creativecommons.tankerkoenig.de/")),
+    ).toEqual([]);
     // Healthy sibling Autobahn feeds still render from fallbackAutobahnIds
     expect(html).toContain("A3 | Würzburg-Heidingsfeld - Randersacker");
-    // Degraded banner lists OSRM-Routing alongside all other affected upstreams
+    // Degraded banner lists OSRM-Routing alongside all other affected upstreams (Tankerkönig was skipped)
     expect(html).toContain("Eingeschränkte Live-Daten");
     expect(html).toContain("OSRM-Routing");
     expect(html).toContain("A3 (Sperrungen)");
     expect(html).toContain("DWD-Wetter (Bright Sky)");
     expect(html).toContain("NINA-Warnmeldungen");
     expect(html).toContain("Bundesland-Ferienkalender");
-    expect(html).toContain("Tankerkönig-Kraftstoffpreise");
+    expect(html).not.toContain("Tankerkönig-Kraftstoffpreise");
   });
 });

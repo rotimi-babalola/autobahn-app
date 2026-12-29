@@ -1,4 +1,5 @@
-import type { PlaceSuggestion } from "@/modules/route-engine/types";
+import type { BundeslandCode } from "@/lib/domain";
+import type { PlaceSuggestion, RouteContext, RouteWaypoint } from "@/modules/route-engine/types";
 
 export type TripPresetKey = "munichHamburg" | "frankfurtCologne" | "berlinMunich";
 
@@ -7,21 +8,25 @@ export interface LocalizedCityName {
   readonly de: string;
 }
 
-export interface TripRoutePreset {
+interface TripRoutePresetBase {
   readonly slug: string;
-  readonly id?: TripPresetKey;
   readonly origin: PlaceSuggestion;
   readonly destination: PlaceSuggestion;
   readonly originName: LocalizedCityName;
   readonly destinationName: LocalizedCityName;
-  readonly featured: boolean;
   readonly fallbackAutobahnIds: readonly string[];
 }
 
-export type FeaturedTripRoutePreset = TripRoutePreset & {
+export interface FeaturedTripRoutePreset extends TripRoutePresetBase {
   readonly id: TripPresetKey;
   readonly featured: true;
-};
+}
+
+export interface StandardTripRoutePreset extends TripRoutePresetBase {
+  readonly featured: false;
+}
+
+export type TripRoutePreset = FeaturedTripRoutePreset | StandardTripRoutePreset;
 
 export type TripPresetSlugResolution =
   | {
@@ -30,7 +35,6 @@ export type TripPresetSlugResolution =
     }
   | {
       readonly status: "redirect";
-      readonly preset: TripRoutePreset;
       readonly canonicalSlug: string;
     }
   | {
@@ -173,75 +177,78 @@ const CITIES = {
 
 type PresetCityKey = keyof typeof CITIES;
 
+function createPresetBase(
+  originKey: PresetCityKey,
+  destinationKey: PresetCityKey,
+  fallbackAutobahnIds: readonly string[],
+): TripRoutePresetBase {
+  return {
+    slug: `${originKey}-${destinationKey}`,
+    origin: CITIES[originKey].place,
+    destination: CITIES[destinationKey].place,
+    originName: CITIES[originKey].name,
+    destinationName: CITIES[destinationKey].name,
+    fallbackAutobahnIds: Object.freeze([...fallbackAutobahnIds]),
+  };
+}
+
 function defineFeaturedPreset(
-  slug: string,
   id: TripPresetKey,
   originKey: PresetCityKey,
   destinationKey: PresetCityKey,
   fallbackAutobahnIds: readonly string[],
 ): FeaturedTripRoutePreset {
   return {
-    slug,
+    ...createPresetBase(originKey, destinationKey, fallbackAutobahnIds),
     id,
-    origin: CITIES[originKey].place,
-    destination: CITIES[destinationKey].place,
-    originName: CITIES[originKey].name,
-    destinationName: CITIES[destinationKey].name,
     featured: true,
-    fallbackAutobahnIds: Object.freeze([...fallbackAutobahnIds]),
   };
 }
 
 function definePreset(
-  slug: string,
   originKey: PresetCityKey,
   destinationKey: PresetCityKey,
   fallbackAutobahnIds: readonly string[],
-): TripRoutePreset {
+): StandardTripRoutePreset {
   return {
-    slug,
-    origin: CITIES[originKey].place,
-    destination: CITIES[destinationKey].place,
-    originName: CITIES[originKey].name,
-    destinationName: CITIES[destinationKey].name,
+    ...createPresetBase(originKey, destinationKey, fallbackAutobahnIds),
     featured: false,
-    fallbackAutobahnIds: Object.freeze([...fallbackAutobahnIds]),
   };
 }
 
 export const FEATURED_ROUTE_PRESETS: readonly FeaturedTripRoutePreset[] = Object.freeze([
-  defineFeaturedPreset("munich-hamburg", "munichHamburg", "munich", "hamburg", ["A9", "A3", "A7"]),
-  defineFeaturedPreset("frankfurt-cologne", "frankfurtCologne", "frankfurt", "cologne", ["A3"]),
-  defineFeaturedPreset("berlin-munich", "berlinMunich", "berlin", "munich", ["A9"]),
+  defineFeaturedPreset("munichHamburg", "munich", "hamburg", ["A9", "A3", "A7"]),
+  defineFeaturedPreset("frankfurtCologne", "frankfurt", "cologne", ["A3"]),
+  defineFeaturedPreset("berlinMunich", "berlin", "munich", ["A9"]),
 ]);
 
 export const GERMAN_ROUTE_PRESETS: readonly TripRoutePreset[] = Object.freeze([
   ...FEATURED_ROUTE_PRESETS,
-  definePreset("berlin-hamburg", "berlin", "hamburg", ["A24", "A1"]),
-  definePreset("berlin-frankfurt", "berlin", "frankfurt", ["A9", "A4", "A5"]),
-  definePreset("berlin-cologne", "berlin", "cologne", ["A2", "A1"]),
-  definePreset("berlin-dresden", "berlin", "dresden", ["A13", "A4"]),
-  definePreset("berlin-leipzig", "berlin", "leipzig", ["A9"]),
-  definePreset("berlin-hanover", "berlin", "hanover", ["A2"]),
-  definePreset("munich-frankfurt", "munich", "frankfurt", ["A9", "A3"]),
-  definePreset("munich-stuttgart", "munich", "stuttgart", ["A8"]),
-  definePreset("munich-nuremberg", "munich", "nuremberg", ["A9"]),
-  definePreset("munich-cologne", "munich", "cologne", ["A9", "A3"]),
-  definePreset("frankfurt-stuttgart", "frankfurt", "stuttgart", ["A5", "A8"]),
-  definePreset("frankfurt-hamburg", "frankfurt", "hamburg", ["A5", "A7"]),
-  definePreset("frankfurt-nuremberg", "frankfurt", "nuremberg", ["A3"]),
-  definePreset("frankfurt-dusseldorf", "frankfurt", "dusseldorf", ["A3"]),
-  definePreset("frankfurt-mannheim", "frankfurt", "mannheim", ["A67", "A6"]),
-  definePreset("hamburg-cologne", "hamburg", "cologne", ["A1"]),
-  definePreset("hamburg-hanover", "hamburg", "hanover", ["A7"]),
-  definePreset("hamburg-bremen", "hamburg", "bremen", ["A1"]),
-  definePreset("hamburg-dortmund", "hamburg", "dortmund", ["A1"]),
-  definePreset("cologne-stuttgart", "cologne", "stuttgart", ["A3", "A67", "A6", "A81"]),
-  definePreset("cologne-dortmund", "cologne", "dortmund", ["A1"]),
-  definePreset("cologne-dusseldorf", "cologne", "dusseldorf", ["A57", "A46"]),
-  definePreset("dusseldorf-berlin", "dusseldorf", "berlin", ["A2"]),
-  definePreset("stuttgart-nuremberg", "stuttgart", "nuremberg", ["A81", "A6"]),
-  definePreset("leipzig-dresden", "leipzig", "dresden", ["A14", "A4"]),
+  definePreset("berlin", "hamburg", ["A24", "A1"]),
+  definePreset("berlin", "frankfurt", ["A9", "A4", "A5"]),
+  definePreset("berlin", "cologne", ["A2", "A1"]),
+  definePreset("berlin", "dresden", ["A13", "A4"]),
+  definePreset("berlin", "leipzig", ["A9"]),
+  definePreset("berlin", "hanover", ["A2"]),
+  definePreset("munich", "frankfurt", ["A9", "A3"]),
+  definePreset("munich", "stuttgart", ["A8"]),
+  definePreset("munich", "nuremberg", ["A9"]),
+  definePreset("munich", "cologne", ["A9", "A3"]),
+  definePreset("frankfurt", "stuttgart", ["A5", "A8"]),
+  definePreset("frankfurt", "hamburg", ["A5", "A7"]),
+  definePreset("frankfurt", "nuremberg", ["A3"]),
+  definePreset("frankfurt", "dusseldorf", ["A3"]),
+  definePreset("frankfurt", "mannheim", ["A67", "A6"]),
+  definePreset("hamburg", "cologne", ["A1"]),
+  definePreset("hamburg", "hanover", ["A7"]),
+  definePreset("hamburg", "bremen", ["A1"]),
+  definePreset("hamburg", "dortmund", ["A1"]),
+  definePreset("cologne", "stuttgart", ["A3", "A67", "A6", "A81"]),
+  definePreset("cologne", "dortmund", ["A1"]),
+  definePreset("cologne", "dusseldorf", ["A57", "A46"]),
+  definePreset("dusseldorf", "berlin", ["A2"]),
+  definePreset("stuttgart", "nuremberg", ["A81", "A6"]),
+  definePreset("leipzig", "dresden", ["A14", "A4"]),
 ]);
 
 const PRESET_BY_SLUG: ReadonlyMap<string, TripRoutePreset> = new Map(
@@ -282,7 +289,6 @@ export function resolveTripPresetSlug(rawSlugParam: string): TripPresetSlugResol
   if (rawSlugParam !== preset.slug) {
     return {
       status: "redirect",
-      preset,
       canonicalSlug: preset.slug,
     };
   }
@@ -290,5 +296,43 @@ export function resolveTripPresetSlug(rawSlugParam: string): TripPresetSlugResol
   return {
     status: "valid",
     preset,
+  };
+}
+
+export function buildFallbackTripRoute(
+  preset: TripRoutePreset,
+  departureIso: string,
+): RouteContext {
+  const statesCrossed: BundeslandCode[] = [];
+  for (const state of [preset.origin.state, preset.destination.state]) {
+    if (state !== undefined && !statesCrossed.includes(state)) {
+      statesCrossed.push(state);
+    }
+  }
+
+  const originWaypoint: RouteWaypoint = {
+    point: preset.origin.point,
+    distanceFromStartKm: 0,
+    etaIso: departureIso,
+    ...(preset.origin.state !== undefined ? { state: preset.origin.state } : {}),
+  };
+  const destinationWaypoint: RouteWaypoint = {
+    point: preset.destination.point,
+    distanceFromStartKm: 0,
+    etaIso: departureIso,
+    ...(preset.destination.state !== undefined ? { state: preset.destination.state } : {}),
+  };
+
+  return {
+    mode: "trip",
+    origin: preset.origin,
+    destination: preset.destination,
+    departureIso,
+    distanceKm: 0,
+    durationMinutes: 0,
+    geometry: [],
+    autobahnIds: [...preset.fallbackAutobahnIds],
+    waypoints: [originWaypoint, destinationWaypoint],
+    statesCrossed,
   };
 }

@@ -1,6 +1,5 @@
 import "server-only";
-import type { BundeslandCode, VehicleFuelType } from "@/lib/domain";
-import type { TripRoutePreset } from "@/lib/trip-presets";
+import type { VehicleFuelType } from "@/lib/domain";
 import {
   createEmptyAutobahnFeed,
   getAutobahnFeed,
@@ -11,7 +10,7 @@ import {
   findEvRouteStops,
   type FuelEvStopsResult,
 } from "@/modules/fuel-ev-stops";
-import type { RouteContext, RouteWaypoint } from "@/modules/route-engine";
+import type { RouteContext } from "@/modules/route-engine";
 import {
   computeTripRiskSummary,
   getTripIntelligence,
@@ -56,44 +55,16 @@ export function mergeDegradedSources(...sourceLists: ReadonlyArray<readonly stri
 }
 
 export interface AssembleTripPlanOptions {
-  readonly fallbackCorridorAutobahnFeed?: boolean;
+  readonly routeDegraded?: boolean;
 }
 
-export function buildFallbackTripRoute(
-  preset: TripRoutePreset,
-  departureIso: string,
-): RouteContext {
-  const statesCrossed: BundeslandCode[] = [];
-  for (const state of [preset.origin.state, preset.destination.state]) {
-    if (state !== undefined && !statesCrossed.includes(state)) {
-      statesCrossed.push(state);
-    }
-  }
-
-  const originWaypoint: RouteWaypoint = {
-    point: preset.origin.point,
-    distanceFromStartKm: 0,
-    etaIso: departureIso,
-    ...(preset.origin.state !== undefined ? { state: preset.origin.state } : {}),
-  };
-  const destinationWaypoint: RouteWaypoint = {
-    point: preset.destination.point,
-    distanceFromStartKm: 0,
-    etaIso: departureIso,
-    ...(preset.destination.state !== undefined ? { state: preset.destination.state } : {}),
-  };
-
+function createEmptyStops(vehicleType: VehicleFuelType): FuelEvStopsResult {
   return {
-    mode: "trip",
-    origin: preset.origin,
-    destination: preset.destination,
-    departureIso,
-    distanceKm: 0,
-    durationMinutes: 0,
-    geometry: [],
-    autobahnIds: [...preset.fallbackAutobahnIds],
-    waypoints: [originWaypoint, destinationWaypoint],
-    statesCrossed,
+    vehicleType,
+    isDemoPrices: false,
+    fuelStops: [],
+    evStops: [],
+    degradedSources: [],
   };
 }
 
@@ -102,12 +73,16 @@ export async function assembleTripPlan(
   vehicleType: VehicleFuelType,
   options?: AssembleTripPlanOptions,
 ): Promise<TripPlanResponse> {
-  const autobahnFeedRoute: RouteContext =
-    options?.fallbackCorridorAutobahnFeed === true ? { ...route, mode: "corridor" } : route;
+  const routeDegraded = options?.routeDegraded === true;
+  const skipRouteStopLookup =
+    routeDegraded || (route.mode === "trip" && route.geometry.length === 0);
 
   const [autobahn, rawIntelligence, combustionStops] = await Promise.all([
     withFallback(
-      () => getAutobahnFeed(autobahnFeedRoute),
+      () =>
+        routeDegraded
+          ? getAutobahnFeed(route, { allowRoadWideFallback: true })
+          : getAutobahnFeed(route),
       (): AutobahnFeedResult =>
         createEmptyAutobahnFeed({
           roadsQueried: [...route.autobahnIds],
@@ -125,16 +100,15 @@ export async function assembleTripPlan(
     ),
     vehicleType === "ev"
       ? undefined
-      : withFallback(
-          () => findCombustionFuelStops(route, vehicleType),
-          (): FuelEvStopsResult => ({
-            vehicleType,
-            isDemoPrices: false,
-            fuelStops: [],
-            evStops: [],
-            degradedSources: ["tankerkoenig"],
-          }),
-        ),
+      : skipRouteStopLookup
+        ? createEmptyStops(vehicleType)
+        : withFallback(
+            () => findCombustionFuelStops(route, vehicleType),
+            (): FuelEvStopsResult => ({
+              ...createEmptyStops(vehicleType),
+              degradedSources: ["tankerkoenig"],
+            }),
+          ),
   ]);
 
   const summary = computeTripRiskSummary({
@@ -158,16 +132,12 @@ export async function assembleTripPlan(
 
   const stops: FuelEvStopsResult =
     combustionStops ??
-    withSyncFallback(
-      () => findEvRouteStops(route, autobahn),
-      (): FuelEvStopsResult => ({
-        vehicleType: "ev",
-        isDemoPrices: false,
-        fuelStops: [],
-        evStops: [],
-        degradedSources: [],
-      }),
-    );
+    (skipRouteStopLookup
+      ? createEmptyStops("ev")
+      : withSyncFallback(
+          () => findEvRouteStops(route, autobahn),
+          (): FuelEvStopsResult => createEmptyStops("ev"),
+        ));
 
   return {
     route,
@@ -175,6 +145,7 @@ export async function assembleTripPlan(
     intelligence,
     stops,
     degradedSources: mergeDegradedSources(
+      routeDegraded ? ["route"] : [],
       autobahn.degradedSources,
       intelligence.degradedSources,
       stops.degradedSources,

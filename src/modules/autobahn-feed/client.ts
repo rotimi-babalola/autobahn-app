@@ -155,9 +155,10 @@ function finalizeFeedBuckets(
   feed: AutobahnFeedResult,
   route: RouteContext,
   corridorKm: number,
+  useRoadWideFallback: boolean,
 ): AutobahnFeedResult {
   const transform =
-    route.mode === "trip"
+    route.mode === "trip" && !useRoadWideFallback
       ? (() => {
           const preparedRoute = preparePolyline(route.geometry);
           return (items: readonly AutobahnItem[]) =>
@@ -197,8 +198,13 @@ export async function getAutobahnFeed(
 ): Promise<AutobahnFeedResult> {
   const corridorKm = validateCorridorKm(options?.corridorKm);
   const roadsQueried = normalizeUniqueRoadIds(route.autobahnIds);
+  const useRoadWideFallback =
+    route.mode === "trip" && route.geometry.length === 0 && options?.allowRoadWideFallback === true;
 
-  if (roadsQueried.length === 0 || (route.mode === "trip" && route.geometry.length === 0)) {
+  if (
+    roadsQueried.length === 0 ||
+    (route.mode === "trip" && route.geometry.length === 0 && !useRoadWideFallback)
+  ) {
     return createEmptyAutobahnFeed();
   }
 
@@ -241,5 +247,5 @@ export async function getAutobahnFeed(
     }
   }
 
-  return finalizeFeedBuckets(feed, route, corridorKm);
+  return finalizeFeedBuckets(feed, route, corridorKm, useRoadWideFallback);
 }

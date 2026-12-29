@@ -4,10 +4,13 @@ import { AppShell } from "@/components/AppShell";
 import { createTranslator, isLocale, type Locale } from "@/i18n";
 import { buildLocalizedPath } from "@/lib/locale-routing";
 import { buildRouteMetadata } from "@/lib/seo-metadata";
-import { assembleTripPlan, buildFallbackTripRoute, mergeDegradedSources } from "@/lib/trip-plan";
-import { resolveTripPresetSlug, type TripRoutePreset } from "@/lib/trip-presets";
+import { assembleTripPlan } from "@/lib/trip-plan";
+import {
+  buildFallbackTripRoute,
+  resolveTripPresetSlug,
+  type TripRoutePreset,
+} from "@/lib/trip-presets";
 import { buildTripRoute, type RouteContext } from "@/modules/route-engine";
-import type { TripPlanResponse } from "@/types/trip-plan";
 
 export const dynamicParams = true;
 export const revalidate = 300;
@@ -81,15 +84,9 @@ export default async function PopularRoutePage({ params }: RoutePageParams) {
     isRouteDegraded = true;
   }
 
-  const assembledPlan = await assembleTripPlan(route, DEFAULT_ROUTE_VEHICLE_TYPE, {
-    fallbackCorridorAutobahnFeed: isRouteDegraded,
+  const plan = await assembleTripPlan(route, DEFAULT_ROUTE_VEHICLE_TYPE, {
+    routeDegraded: isRouteDegraded,
   });
-  const plan: TripPlanResponse = isRouteDegraded
-    ? {
-        ...assembledPlan,
-        degradedSources: mergeDegradedSources(["route"], assembledPlan.degradedSources),
-      }
-    : assembledPlan;
 
   const t = createTranslator(locale);
   const originName = preset.originName[locale];

@@ -7,7 +7,13 @@ import type { RouteContext } from "@/modules/route-engine";
 import type { TripIntelligenceResult } from "@/modules/trip-intelligence";
 
 const mocks = vi.hoisted(() => ({
-  getAutobahnFeed: vi.fn<() => Promise<AutobahnFeedResult>>(),
+  getAutobahnFeed:
+    vi.fn<
+      (
+        route: RouteContext,
+        options?: { corridorKm?: number; allowRoadWideFallback?: boolean },
+      ) => Promise<AutobahnFeedResult>
+    >(),
   getTripIntelligence: vi.fn<() => Promise<TripIntelligenceResult>>(),
   findCombustionFuelStops: vi.fn<() => Promise<FuelEvStopsResult>>(),
   findEvRouteStops: vi.fn<() => FuelEvStopsResult>(),
@@ -270,5 +276,63 @@ describe("server-only trip-plan assembler (src/lib/trip-plan.ts)", () => {
       degradedSources: [],
     });
     expect(evResult.degradedSources).toEqual([]);
+  });
+
+  it("handles routeDegraded: true by enabling road-wide Autobahn fallback without spoofing route.mode, skipping route stop lookup, and prepending 'route' to degradedSources", async () => {
+    const degradedRoute = createSampleRoute({
+      distanceKm: 0,
+      durationMinutes: 0,
+      geometry: [],
+      autobahnIds: ["A9", "A3", "A7"],
+    });
+
+    mocks.getAutobahnFeed.mockResolvedValueOnce(
+      createHealthyAutobahnFeed({
+        roadsQueried: ["A9", "A3", "A7"],
+        degradedSources: ["A3:closure"],
+      }),
+    );
+    mocks.getTripIntelligence.mockResolvedValueOnce(
+      createHealthyIntelligence({ degradedSources: ["nina"] }),
+    );
+
+    const combustionResult = await assembleTripPlan(degradedRoute, "e10", { routeDegraded: true });
+
+    expect(mocks.getAutobahnFeed).toHaveBeenCalledTimes(1);
+    expect(mocks.getAutobahnFeed).toHaveBeenCalledWith(degradedRoute, {
+      allowRoadWideFallback: true,
+    });
+    expect(mocks.getAutobahnFeed.mock.calls[0]?.[0].mode).toBe("trip");
+    expect(mocks.findCombustionFuelStops).not.toHaveBeenCalled();
+    expect(mocks.findEvRouteStops).not.toHaveBeenCalled();
+    expect(combustionResult.stops).toEqual({
+      vehicleType: "e10",
+      isDemoPrices: false,
+      fuelStops: [],
+      evStops: [],
+      degradedSources: [],
+    });
+    expect(combustionResult.degradedSources).toEqual(["route", "A3:closure", "nina"]);
+
+    mocks.getAutobahnFeed.mockResolvedValueOnce(
+      createHealthyAutobahnFeed({ roadsQueried: ["A9", "A3", "A7"] }),
+    );
+    mocks.getTripIntelligence.mockResolvedValueOnce(createHealthyIntelligence());
+
+    const evResult = await assembleTripPlan(degradedRoute, "ev", { routeDegraded: true });
+
+    expect(mocks.getAutobahnFeed).toHaveBeenLastCalledWith(degradedRoute, {
+      allowRoadWideFallback: true,
+    });
+    expect(mocks.findCombustionFuelStops).not.toHaveBeenCalled();
+    expect(mocks.findEvRouteStops).not.toHaveBeenCalled();
+    expect(evResult.stops).toEqual({
+      vehicleType: "ev",
+      isDemoPrices: false,
+      fuelStops: [],
+      evStops: [],
+      degradedSources: [],
+    });
+    expect(evResult.degradedSources).toEqual(["route"]);
   });
 });

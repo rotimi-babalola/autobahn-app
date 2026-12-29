@@ -717,4 +717,47 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     const fitOptions = map.fitBounds.mock.calls[0]?.[1] as { duration: number };
     expect(fitOptions.duration).toBe(0);
   });
+
+  it("omits '0 km' and '0 min' from screen-reader ready announcements for degraded trip routes without computed distance/duration", async () => {
+    const degradedTripWithRoads = createSampleTripResponse({
+      route: {
+        ...createSampleTripResponse().route,
+        distanceKm: 0,
+        durationMinutes: 0,
+        geometry: [],
+        autobahnIds: ["A9", "A3", "A7"],
+      },
+      degradedSources: ["route"],
+    });
+
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: degradedTripWithRoads }} />,
+    );
+    await flushAsyncImports();
+
+    const mapRegion = () => container.querySelector('[aria-label="Interactive Autobahn map"]');
+    expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe(
+      "Live corridor conditions loaded for A9, A3, A7",
+    );
+    expect(mapRegion()?.textContent).not.toContain("0 km");
+    expect(mapRegion()?.textContent).not.toContain("0 min");
+
+    harness.unmount();
+    const degradedTripWithoutRoads = createSampleTripResponse({
+      route: {
+        ...createSampleTripResponse().route,
+        distanceKm: 0,
+        durationMinutes: 0,
+        geometry: [],
+        autobahnIds: [],
+      },
+      degradedSources: ["route"],
+    });
+    harness.render(
+      <AppShell initialRequestState={{ status: "ready", plan: degradedTripWithoutRoads }} />,
+    );
+    await flushAsyncImports();
+
+    expect(mapRegion()?.querySelector('[role="status"]')).toBeNull();
+  });
 });

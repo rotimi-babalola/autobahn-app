@@ -54,4 +54,5 @@ export function createEmptyAutobahnFeed(
 
 export interface GetAutobahnFeedOptions {
   corridorKm?: number;
+  allowRoadWideFallback?: boolean;
 }

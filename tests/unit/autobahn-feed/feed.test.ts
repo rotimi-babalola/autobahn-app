@@ -475,6 +475,25 @@ describe("autobahn-feed", () => {
       expect(result.degradedSources).toEqual([]);
     });
 
+    it("queries fallback roads road-wide without spatial clipping when allowRoadWideFallback is enabled on an empty-geometry trip", async () => {
+      const fetchMock = createA3ServiceFetchMock();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await getAutobahnFeed(createA3TripRoute({ geometry: [] }), {
+        allowRoadWideFallback: true,
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+      expect(result.roadsQueried).toEqual(["A3"]);
+      expect(result.roadworks.map((item) => item.id)).toEqual([
+        "rw-a3-wuerzburg",
+        "rw-a3-frankfurt",
+        "rw-a3-aschaffenburg-5km",
+        "rw-a3-passau-far",
+      ]);
+      expect(result.roadworks.every((item) => item.distanceToRouteKm === undefined)).toBe(true);
+    });
+
     it("enforces exact corridorKm: 0 boundary and deterministic tie-breaking by distance then id", async () => {
       const fetchMock = vi.fn<typeof fetch>(async (input) => {
         const url = getRequestUrl(input);

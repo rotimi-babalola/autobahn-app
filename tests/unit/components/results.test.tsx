@@ -418,6 +418,31 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
       corridorBanner?.querySelectorAll<HTMLElement>("[data-autobahn-pill]") ?? [],
     );
     expect(corridorPills.map((el) => el.getAttribute("data-autobahn-pill"))).toEqual(["A3"]);
+
+    // Degraded trip fallback (distanceKm: 0, durationMinutes: 0) renders '—' instead of '0 km' / '0 min'
+    const degradedTripPlan = createSampleTripResponse({
+      route: {
+        ...createSampleTripResponse().route,
+        distanceKm: 0,
+        durationMinutes: 0,
+        geometry: [],
+        autobahnIds: ["A9", "A3", "A7"],
+        statesCrossed: ["BY", "HH"],
+      },
+      degradedSources: ["route"],
+    });
+
+    harness.unmount();
+    harness.render(<AppShell initialRequestState={{ status: "ready", plan: degradedTripPlan }} />);
+
+    const degradedBanner = harness.container.querySelector<HTMLElement>(
+      '[aria-label="Trip risk summary"]',
+    );
+    expect(degradedBanner).not.toBeNull();
+    expect(degradedBanner?.textContent).toContain("Distance—");
+    expect(degradedBanner?.textContent).toContain("Duration—");
+    expect(degradedBanner?.textContent).not.toContain("0 km");
+    expect(degradedBanner?.textContent).not.toContain("0 min");
   });
 
   it("renders a calm monochrome non-blocking degraded-source notice with deduplicated and road-scoped labels when degradedSources is non-empty, and omits it when empty", () => {

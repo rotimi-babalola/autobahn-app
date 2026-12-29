@@ -4,6 +4,7 @@ import { normalizeAutobahnId } from "@/lib/domain";
 import { isValidGeoPoint } from "@/lib/geo";
 import { isKnownStaticAutobahnId } from "@/lib/static-autobahn-roads";
 import {
+  buildFallbackTripRoute,
   FEATURED_ROUTE_PRESETS,
   GERMAN_ROUTE_PRESETS,
   getTripPresetBySlug,
@@ -150,19 +151,16 @@ describe("expanded German city-pair route presets catalog (src/lib/trip-presets.
 
     expect(resolveTripPresetSlug("Munich-Hamburg")).toEqual({
       status: "redirect",
-      preset: munichHamburg,
       canonicalSlug: "munich-hamburg",
     });
 
     expect(resolveTripPresetSlug("FRANKFURT-COLOGNE")).toEqual({
       status: "redirect",
-      preset: getTripPresetBySlug("frankfurt-cologne"),
       canonicalSlug: "frankfurt-cologne",
     });
 
     expect(resolveTripPresetSlug("%6dunich-hamburg")).toEqual({
       status: "redirect",
-      preset: munichHamburg,
       canonicalSlug: "munich-hamburg",
     });
 
@@ -181,5 +179,41 @@ describe("expanded German city-pair route presets catalog (src/lib/trip-presets.
         { status: "not_found" },
       );
     }
+  });
+
+  it("builds deterministic fallback trip RouteContext objects with deduplicated statesCrossed and fallbackAutobahnIds", () => {
+    const munichHamburg = getTripPresetBySlug("munich-hamburg")!;
+    const fallback = buildFallbackTripRoute(munichHamburg, "2026-11-15T22:00:00.000Z");
+
+    expect(fallback).toEqual({
+      mode: "trip",
+      origin: munichHamburg.origin,
+      destination: munichHamburg.destination,
+      departureIso: "2026-11-15T22:00:00.000Z",
+      distanceKm: 0,
+      durationMinutes: 0,
+      geometry: [],
+      autobahnIds: [...munichHamburg.fallbackAutobahnIds],
+      waypoints: [
+        {
+          point: munichHamburg.origin.point,
+          distanceFromStartKm: 0,
+          etaIso: "2026-11-15T22:00:00.000Z",
+          state: "BY",
+        },
+        {
+          point: munichHamburg.destination.point,
+          distanceFromStartKm: 0,
+          etaIso: "2026-11-15T22:00:00.000Z",
+          state: "HH",
+        },
+      ],
+      statesCrossed: ["BY", "HH"],
+    });
+
+    const leipzigDresden = getTripPresetBySlug("leipzig-dresden")!;
+    expect(
+      buildFallbackTripRoute(leipzigDresden, "2026-11-15T22:00:00.000Z").statesCrossed,
+    ).toEqual(["SN"]);
   });
 });
