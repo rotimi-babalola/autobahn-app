@@ -607,4 +607,65 @@ test.describe("Core A->B Trip Planner E2E", () => {
       runtimeHealth.assertClean();
     });
   });
+
+  test("does not prefetch detail pages on /en/autobahn and shows a pending indicator while navigating to a popular route", async ({
+    page,
+    runtimeHealth,
+  }) => {
+    const prefetchedDetailUrls: string[] = [];
+    page.on("request", (req) => {
+      try {
+        const parsed = new URL(req.url());
+        if (/^\/en\/(autobahn|route)\//.test(parsed.pathname)) {
+          prefetchedDetailUrls.push(parsed.pathname);
+        }
+      } catch {
+        // Ignore non-HTTP URLs
+      }
+    });
+
+    await page.goto("/en/autobahn", { waitUntil: "networkidle" });
+
+    const routesSection = page.locator('[data-directory-section="routes"]');
+    await expect(routesSection).toBeVisible();
+    await routesSection.scrollIntoViewIfNeeded();
+
+    const routeCardLink = routesSection.locator('a[href="/en/route/munich-stuttgart"]');
+    await expect(routeCardLink).toBeVisible();
+    await routeCardLink.hover();
+    await page.waitForTimeout(500);
+    expect(prefetchedDetailUrls).toEqual([]);
+
+    let releaseNavigation!: () => void;
+    const navigationGate = new Promise<void>((resolve) => {
+      releaseNavigation = resolve;
+    });
+
+    const routePattern = "**/en/route/munich-stuttgart*";
+    await page.route(routePattern, async (route) => {
+      await navigationGate;
+      await route.fallback();
+    });
+
+    try {
+      try {
+        await routeCardLink.click();
+        await expect(routeCardLink.locator('[data-link-pending="true"]')).toBeVisible();
+      } finally {
+        releaseNavigation();
+      }
+
+      await expect(page).toHaveURL(/\/en\/route\/munich-stuttgart$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "routePage.heading", { origin: "Munich", destination: "Stuttgart" }),
+      );
+      await expect(
+        page.locator('[data-map-canvas="true"], [data-map-fallback]').first(),
+      ).toBeVisible();
+    } finally {
+      releaseNavigation();
+      await page.unroute(routePattern);
+    }
+    runtimeHealth.assertClean();
+  });
 });

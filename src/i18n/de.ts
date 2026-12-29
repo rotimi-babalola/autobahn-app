@@ -24,6 +24,7 @@ export const de = {
     directoryLinkLabel: "Alle deutschen Autobahnen und beliebte Routen durchsuchen",
     breadcrumbLabel: "Brotkrümelnavigation",
     allAutobahnen: "Alle Autobahnen",
+    loadingPage: "Wird geladen…",
   },
   app: {
     languageLabel: "Sprache",

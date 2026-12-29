@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, memo, type ReactNode } from "react";
 import { translateDegradedSource, translateTripReason, type Locale } from "@/i18n";
@@ -13,6 +12,7 @@ import {
 } from "@/lib/domain";
 import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import { OnDemandLink } from "./OnDemandLink";
 import { Pill } from "./Pill";
 
 const CLEAR_CONDITIONS_REASON: TripReasonKey = "clear_conditions";
@@ -150,18 +150,18 @@ function AutobahnPills({
 
         return (
           <Fragment key={`${roadId}-${index}`}>
-            <Link
+            <OnDemandLink
               href={buildLocalizedPath(locale, corridorSubPath)}
               data-autobahn-pill={roadId}
               aria-current={isCurrentCorridor ? "page" : undefined}
               className={`tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border px-3 text-xs font-medium transition-colors ${
                 isCurrentCorridor
-                  ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated"
-                  : "border-surface-pressed bg-canvas text-ink hover:border-uber-black hover:bg-surface-soft"
+                  ? "border-uber-black bg-uber-black text-canvas hover:bg-uber-black-elevated has-[[data-link-pending=true]]:bg-uber-black-elevated"
+                  : "border-surface-pressed bg-canvas text-ink hover:border-uber-black hover:bg-surface-soft has-[[data-link-pending=true]]:border-uber-black has-[[data-link-pending=true]]:bg-surface-soft"
               }`}
             >
               {roadId}
-            </Link>
+            </OnDemandLink>
             {separator}
           </Fragment>
         );

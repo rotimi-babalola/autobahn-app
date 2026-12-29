@@ -41,6 +41,7 @@ import PopularRoutePage, {
   dynamicParams,
   generateMetadata,
   generateStaticParams,
+  maxDuration,
   revalidate,
 } from "@/app/[locale]/route/[slug]/page";
 
@@ -135,9 +136,10 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     vi.unstubAllEnvs();
   });
 
-  it("exports on-demand 5-minute ISR configuration (dynamicParams = true, revalidate = 300) without build-time fan-out", () => {
+  it("exports on-demand 5-minute ISR configuration (dynamicParams = true, revalidate = 300, maxDuration = 30) without build-time fan-out", () => {
     expect(dynamicParams).toBe(true);
     expect(revalidate).toBe(300);
+    expect(maxDuration).toBe(30);
     expect(generateStaticParams()).toEqual([]);
   });
 

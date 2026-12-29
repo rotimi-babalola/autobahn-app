@@ -1,7 +1,7 @@
 import type { Metadata, ResolvingMetadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
+import { OnDemandLink } from "@/components/OnDemandLink";
 import { Pill } from "@/components/Pill";
 import {
   createFormatters,
@@ -128,13 +128,13 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
             <ul className="flex flex-wrap gap-2.5">
               {groups.major.map((roadId) => (
                 <li key={roadId}>
-                  <Link
+                  <OnDemandLink
                     href={buildLocalizedPath(locale, `/autobahn/${toAutobahnSlug(roadId)}`)}
                     aria-label={t("directoryPage.roadLinkLabel", { roadId })}
-                    className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border-2 border-uber-black bg-canvas px-5 text-sm font-bold text-ink transition-colors hover:bg-surface-soft"
+                    className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill border-2 border-uber-black bg-canvas px-5 text-sm font-bold text-ink transition-colors hover:bg-surface-soft has-[[data-link-pending=true]]:bg-surface-soft"
                   >
                     {roadId}
-                  </Link>
+                  </OnDemandLink>
                 </li>
               ))}
             </ul>
@@ -175,13 +175,13 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                   <ul className="flex flex-wrap gap-2">
                     {group.roads.map((roadId) => (
                       <li key={roadId}>
-                        <Link
+                        <OnDemandLink
                           href={buildLocalizedPath(locale, `/autobahn/${toAutobahnSlug(roadId)}`)}
                           aria-label={t("directoryPage.roadLinkLabel", { roadId })}
-                          className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill bg-surface-soft px-3.5 text-sm font-medium text-ink transition-colors hover:bg-surface-pressed"
+                          className="tabular-nums inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pill bg-surface-soft px-3.5 text-sm font-medium text-ink transition-colors hover:bg-surface-pressed has-[[data-link-pending=true]]:bg-surface-pressed"
                         >
                           {roadId}
-                        </Link>
+                        </OnDemandLink>
                       </li>
                     ))}
                   </ul>
@@ -209,12 +209,13 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
 
               return (
                 <li key={preset.slug}>
-                  <Link
+                  <OnDemandLink
+                    indicator="corner"
                     href={buildLocalizedPath(locale, `/route/${preset.slug}`)}
                     aria-label={t("directoryPage.routeLinkLabel", { origin, destination })}
-                    className="flex min-h-[44px] min-w-[44px] w-full flex-col justify-center gap-1 rounded-card-sm border border-surface-pressed bg-surface-subtle px-4 py-3 text-left transition-colors hover:border-uber-black hover:bg-surface-soft"
+                    className="flex min-h-[44px] min-w-[44px] w-full flex-col justify-center gap-1 rounded-card-sm border border-surface-pressed bg-surface-subtle px-4 py-3 text-left transition-colors hover:border-uber-black hover:bg-surface-soft has-[[data-link-pending=true]]:border-uber-black has-[[data-link-pending=true]]:bg-surface-soft"
                   >
-                    <span className="text-sm font-medium text-ink">
+                    <span className="pr-6 text-sm font-medium text-ink">
                       {origin} → {destination}
                     </span>
                     <span className="tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-body">
@@ -222,7 +223,7 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                         <span key={id}>{id}</span>
                       ))}
                     </span>
-                  </Link>
+                  </OnDemandLink>
                 </li>
               );
             })}

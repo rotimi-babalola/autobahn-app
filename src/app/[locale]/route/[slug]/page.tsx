@@ -15,6 +15,7 @@ import { buildTripRoute, type RouteContext } from "@/modules/route-engine";
 
 export const dynamicParams = true;
 export const revalidate = 300;
+export const maxDuration = 30;
 
 export function generateStaticParams(): Array<{ slug: string }> {
   return [];

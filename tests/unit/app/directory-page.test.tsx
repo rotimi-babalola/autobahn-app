@@ -1,6 +1,9 @@
 import { Window } from "happy-dom";
+import Link from "next/link";
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OnDemandLink } from "@/components/OnDemandLink";
 import { I18nProvider } from "@/i18n/provider";
 import { MAJOR_AUTOBAHN_IDS, toAutobahnSlug } from "@/lib/domain";
 import { clearHttpCache } from "@/lib/http";
@@ -250,6 +253,44 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
     );
     expect(deHtml).toContain("Eingeschränkte Live-Daten");
     expect(deHtml).toContain("Die Autobahn GmbH Live-Daten");
+  });
+
+  it("routes all corridor and popular route detail links through OnDemandLink instead of raw Link", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(roadsFixture)));
+
+    const element = await AutobahnDirectoryPage({
+      params: Promise.resolve({ locale: "en" }),
+    });
+
+    const onDemandDetailLinks: string[] = [];
+    const rawDetailLinks: string[] = [];
+    const visit = (node: ReactNode): void => {
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          visit(item);
+        }
+        return;
+      }
+      if (!isValidElement<{ href?: unknown; children?: ReactNode }>(node)) {
+        return;
+      }
+      if (
+        typeof node.props.href === "string" &&
+        /^\/en\/(autobahn|route)\//.test(node.props.href)
+      ) {
+        if (node.type === OnDemandLink) {
+          onDemandDetailLinks.push(node.props.href);
+        } else if (node.type === Link) {
+          rawDetailLinks.push(node.props.href);
+        }
+      }
+      visit(node.props.children);
+    };
+
+    visit(element);
+
+    expect(onDemandDetailLinks.length).toBeGreaterThanOrEqual(150);
+    expect(rawDetailLinks).toEqual([]);
   });
 
   it("invokes notFound() for unsupported locales", async () => {
