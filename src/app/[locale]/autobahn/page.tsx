@@ -2,6 +2,7 @@ import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
+import { Pill } from "@/components/Pill";
 import {
   createFormatters,
   createTranslator,
@@ -44,7 +45,6 @@ interface NetworkGroupDefinition {
   readonly key: "national" | "regional" | "urban";
   readonly headingId: string;
   readonly heading: string;
-  readonly description: string;
   readonly roads: readonly string[];
 }
 
@@ -63,21 +63,18 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
       key: "national",
       headingId: "directory-group-national",
       heading: t("directoryPage.groups.nationalHeading"),
-      description: t("directoryPage.groups.nationalDescription"),
       roads: groups.national,
     },
     {
       key: "regional",
       headingId: "directory-group-regional",
       heading: t("directoryPage.groups.regionalHeading"),
-      description: t("directoryPage.groups.regionalDescription"),
       roads: groups.regional,
     },
     {
       key: "urban",
       headingId: "directory-group-urban",
       heading: t("directoryPage.groups.urbanHeading"),
-      description: t("directoryPage.groups.urbanDescription"),
       roads: groups.urban,
     },
   ];
@@ -121,15 +118,12 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
             data-directory-section="major"
             className="flex flex-col gap-4 rounded-card border border-surface-pressed bg-canvas p-5 sm:p-6"
           >
-            <div className="flex flex-col gap-1">
-              <h2
-                id="directory-major-heading"
-                className="font-display text-lg font-bold text-ink sm:text-xl"
-              >
-                {t("directoryPage.majorHeading")}
-              </h2>
-              <p className="text-sm text-ink-body">{t("directoryPage.majorDescription")}</p>
-            </div>
+            <h2
+              id="directory-major-heading"
+              className="font-display text-lg font-bold text-ink sm:text-xl"
+            >
+              {t("directoryPage.majorHeading")}
+            </h2>
 
             <ul className="flex flex-wrap gap-2.5">
               {groups.major.map((roadId) => (
@@ -170,18 +164,12 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                   className="flex flex-col gap-4 rounded-card border border-surface-pressed bg-canvas p-5 sm:p-6"
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <h3
-                        id={group.headingId}
-                        className="font-display text-base font-bold text-ink"
-                      >
-                        {group.heading}
-                      </h3>
-                      <p className="text-xs leading-5 text-ink-body">{group.description}</p>
-                    </div>
-                    <span className="tabular-nums inline-flex items-center rounded-pill bg-surface-subtle px-3 py-1 text-xs font-medium text-ink-body">
+                    <h3 id={group.headingId} className="font-display text-base font-bold text-ink">
+                      {group.heading}
+                    </h3>
+                    <Pill tone="subtle" size="md" tabular>
                       {t("directoryPage.groupCount", { count: format.number(group.roads.length) })}
-                    </span>
+                    </Pill>
                   </div>
 
                   <ul className="flex flex-wrap gap-2">
@@ -207,15 +195,12 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
           data-directory-section="routes"
           className="flex flex-col gap-4 rounded-card border border-surface-pressed bg-canvas p-5 sm:p-6"
         >
-          <div className="flex flex-col gap-1">
-            <h2
-              id="directory-routes-heading"
-              className="font-display text-lg font-bold text-ink sm:text-xl"
-            >
-              {t("directoryPage.popularRoutesHeading")}
-            </h2>
-            <p className="text-sm text-ink-body">{t("directoryPage.popularRoutesDescription")}</p>
-          </div>
+          <h2
+            id="directory-routes-heading"
+            className="font-display text-lg font-bold text-ink sm:text-xl"
+          >
+            {t("directoryPage.popularRoutesHeading")}
+          </h2>
 
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {presets.map((preset) => {
@@ -232,8 +217,10 @@ export default async function AutobahnDirectoryPage({ params }: DirectoryPagePar
                     <span className="text-sm font-medium text-ink">
                       {origin} → {destination}
                     </span>
-                    <span className="tabular-nums text-xs text-ink-body">
-                      {preset.fallbackAutobahnIds.join(" · ")}
+                    <span className="tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-body">
+                      {preset.fallbackAutobahnIds.map((id) => (
+                        <span key={id}>{id}</span>
+                      ))}
                     </span>
                   </Link>
                 </li>

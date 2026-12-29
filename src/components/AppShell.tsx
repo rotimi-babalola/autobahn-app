@@ -52,6 +52,7 @@ import {
   type PlanRequestState,
   type RunPlanRequestOptions,
 } from "./usePlanRequest";
+import { readUrlParam, updateUrlParams } from "./url-view-state";
 
 export type {
   AppShellSlotProps,
@@ -124,6 +125,7 @@ interface PlanningControlsHandle {
 interface PlanningControlsSectionProps {
   readonly initialControls: PlanningControlsSnapshot;
   readonly initialRoads?: readonly string[];
+  readonly syncModeInUrl: boolean;
   readonly controlsRef: Ref<PlanningControlsHandle>;
   readonly requestState: PlanRequestState;
   readonly runPlanRequest: AppShellController["runPlanRequest"];
@@ -137,6 +139,7 @@ interface PlanningControlsSectionProps {
 const PlanningControlsSection = memo(function PlanningControlsSection({
   initialControls,
   initialRoads,
+  syncModeInUrl,
   controlsRef,
   requestState,
   runPlanRequest,
@@ -155,7 +158,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
   const tripPanelId = `${baseId}-panel-trip`;
   const corridorPanelId = `${baseId}-panel-corridor`;
 
-  const [mode, setMode] = useState<PlanningMode>(initialControls.mode);
+  const [mode, setModeState] = useState<PlanningMode>(initialControls.mode);
   const [vehicleType, setVehicleType] = useState<VehicleFuelType>(initialControls.vehicleType);
   const [departureValue, setDepartureValue] = useState<string>(initialControls.departureValue);
   const [tripDraft, setTripDraft] = useState<TripDraftState>(initialControls.tripDraft);
@@ -166,6 +169,27 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
     mode === "corridor" && !renderCorridorPanel,
     initialRoads,
   );
+
+  const setMode = useCallback(
+    (nextMode: PlanningMode) => {
+      setModeState(nextMode);
+      if (syncModeInUrl) {
+        updateUrlParams({ mode: nextMode === "corridor" ? "corridor" : null });
+      }
+    },
+    [syncModeInUrl],
+  );
+
+  // Restore ?mode=corridor post-mount on the home page so refreshes preserve the active mode without SSR mismatch.
+  useEffect(() => {
+    if (!syncModeInUrl || initialControls.mode !== "trip") {
+      return;
+    }
+    if (readUrlParam("mode") === "corridor") {
+      setModeState("corridor");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     dictionaryRef.current = dictionary;
@@ -265,7 +289,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
         vehicleType: entry.vehicleType,
       });
     },
-    [departureValue, clearValidationErrors, submitTrip, submitCorridor],
+    [departureValue, clearValidationErrors, setMode, submitTrip, submitCorridor],
   );
 
   const controller = useMemo<AppShellController>(
@@ -293,6 +317,7 @@ const PlanningControlsSection = memo(function PlanningControlsSection({
     }),
     [
       mode,
+      setMode,
       vehicleType,
       departureValue,
       tripDraft,
@@ -504,10 +529,22 @@ export function AppShell({
 
   const [mobileView, setMobileView] = useState<MobileView>(initialMobileView);
 
-  const { requestState, runPlanRequest, cancelActiveRequest } = usePlanRequest({
+  const {
+    requestState,
+    runPlanRequest: baseRunPlanRequest,
+    cancelActiveRequest,
+  } = usePlanRequest({
     initialState: resolvedInitialRequestState,
     defaultErrorMessage: t("tripForm.errors.generic"),
   });
+
+  const runPlanRequest = useCallback<AppShellController["runPlanRequest"]>(
+    (requestMode, executor, options) => {
+      updateUrlParams({ tab: null, road: null });
+      return baseRunPlanRequest(requestMode, executor, options);
+    },
+    [baseRunPlanRequest],
+  );
 
   const { focusedItem, handleFocusItem } = useFocusedMapItem(requestState, initialFocusedItem);
   const isReady = requestState.status === "ready";
@@ -610,6 +647,7 @@ export function AppShell({
             <PlanningControlsSection
               initialControls={initialControls}
               initialRoads={initialRoads}
+              syncModeInUrl={!hasPageHeader}
               controlsRef={controlsRef}
               requestState={requestState}
               runPlanRequest={runPlanRequest}

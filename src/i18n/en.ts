@@ -16,14 +16,14 @@ import type {
 
 export const en = {
   seo: {
-    title: `${APP_NAME} — Live Autobahn Traffic, Roadworks, Weather & Fuel/EV`,
+    title: `${APP_NAME}, Live Autobahn Traffic, Roadworks, Weather & Fuel/EV`,
     titleTemplate: `%s | ${APP_NAME}`,
     description:
       "Live German Autobahn closures, roadworks, ETA-aligned DWD weather & NINA alerts, Reisewelle holiday congestion, and off-exit fuel or EV charging stops.",
-    corridorTitle: "{roadId} Live: Closures, Roadworks, Weather & Fuel/EV",
+    corridorTitle: "{roadId} Live Closures, Roadworks, Weather & Fuel/EV",
     corridorDescription:
       "Live {roadId} Autobahn conditions: active closures, roadworks, traffic warnings, ETA DWD weather, NINA alerts, and off-exit fuel or EV charging stops.",
-    routeTitle: "{origin} to {destination}: Live Autobahn Traffic",
+    routeTitle: "{origin} to {destination}, Live Autobahn Traffic",
     routeDescription:
       "Live {origin} to {destination} Autobahn route: active closures, roadworks, ETA DWD weather, NINA alerts, and cheap off-exit fuel or EV stops.",
     directoryTitle: "All German Autobahnen & Popular Routes Live",
@@ -38,8 +38,6 @@ export const en = {
     allAutobahnen: "All Autobahnen",
   },
   app: {
-    tagline:
-      "Live closures, roadworks, weather alerts, and off-exit fuel or EV stops along German motorways.",
     languageLabel: "Language",
     localeEn: "EN",
     localeDe: "DE",
@@ -120,12 +118,11 @@ export const en = {
     },
   },
   corridorPage: {
-    heading: "Autobahn {roadId} — Live Conditions",
-    subtitle:
-      "Current closures, roadworks, traffic warnings, weather, and fuel or EV stops along the {roadId}.",
+    heading: "Autobahn {roadId}",
   },
   corridorOg: {
-    regionLabel: "Germany · Live corridor briefing",
+    regionLabel: "Germany",
+    description: "Closures, roadworks, warnings, weather, and fuel or EV stops along the {roadId}.",
     localeBadge: "EN",
     pills: {
       closuresRoadworks: "Closures & roadworks",
@@ -134,29 +131,20 @@ export const en = {
     },
   },
   routePage: {
-    heading: "{origin} to {destination} — Live Autobahn Conditions",
-    subtitle:
-      "Live closures, roadworks, traffic warnings, ETA weather, and off-exit fuel or EV stops from {origin} to {destination}.",
+    heading: "{origin} to {destination}",
   },
   directoryPage: {
     heading: "German Autobahnen & popular routes",
-    subtitle:
-      "Live closures, roadworks, weather alerts, and off-exit fuel or EV stops across {roadCount} Autobahnen and {routeCount} popular German routes.",
+    subtitle: "{roadCount} Autobahnen and {routeCount} German routes.",
     majorHeading: "Major Autobahnen",
-    majorDescription: "Germany's busiest north–south and east–west motorway corridors.",
     networkHeading: "All German Autobahnen",
-    groupCount: "{count} motorways",
+    groupCount: "{count} Autobahnen",
     groups: {
-      nationalHeading: "National trunks (A1–A9)",
-      nationalDescription: "Primary single-digit long-distance Autobahnen spanning Germany.",
-      regionalHeading: "Regional motorways (A10–A99)",
-      regionalDescription: "Two-digit motorways connecting German regions and metropolitan areas.",
-      urbanHeading: "Urban & connector motorways (A100+)",
-      urbanDescription: "Three-digit city rings, airport feeders, and regional connectors.",
+      nationalHeading: "National Autobahnen (A1–A9)",
+      regionalHeading: "Regional Autobahnen (A10–A99)",
+      urbanHeading: "Urban & connector Autobahnen (A100+)",
     },
     popularRoutesHeading: "Popular German routes",
-    popularRoutesDescription:
-      "Pre-rendered live traffic, weather, and fuel/EV briefings for major German city pairs.",
     roadLinkLabel: "Autobahn {roadId} live conditions",
     routeLinkLabel: "{origin} to {destination} live Autobahn conditions",
     degradedNotice:
@@ -170,13 +158,12 @@ export const en = {
   } satisfies Record<VehicleFuelType, string>,
   map: {
     layersLabel: "Map layers",
-    loading: "Loading interactive map…",
     empty: "Plan a trip or select an Autobahn to display live route conditions.",
     routeReady: "Active route loaded: {distance}, {duration}",
     corridorReady: "Live corridor conditions loaded for {road}",
     webglFallbackTitle: "Interactive map unavailable",
     webglFallbackDescription:
-      "WebGL is not available in this browser. Live route advisories and fuel or EV stops remain available in the panel.",
+      "Your browser cannot display the interactive map. Live route advisories and fuel or EV stops remain available in the panel.",
     styleFallbackDescription:
       "The map style could not be loaded right now. Live route advisories and fuel or EV stops remain available in the panel.",
     toggleLayerShow: "Show {layer} on map",
@@ -301,7 +288,6 @@ export const en = {
     alertsTab: "Alerts",
     holidaysTab: "Holidays",
     weatherTab: "Weather",
-    parkingTab: "Parking",
     closureBadge: "Closure",
     warningBadge: "Warning",
     roadworkBadge: "Roadwork",
@@ -322,36 +308,30 @@ export const en = {
     emptyClosures: "No active closures on this route.",
     emptyWarnings: "No active traffic warnings on this route.",
     emptyRoadworks: "No active roadworks reported on this route.",
-    emptyParking: "No lorry parking areas found on this route.",
     countSummaryOne: "1 item",
     countSummary: "{count} items",
   },
   stops: {
     fuelHeading: "Off-exit fuel stops",
-    evHeading: "Motorway EV charging stops",
-    openBadge: "Open",
+    evHeading: "Autobahn EV charging stops",
     closedBadge: "Closed",
-    pricePerLiterLabel: "Price / L",
-    routeAverageLabel: "Route average",
     routeAverageValue: "Route avg {price}",
     savingsBadge: "{savings} vs avg",
     offRouteDistance: "{distance} off route",
     routeProgress: "At {distance}",
     maxPowerLabel: "Max power",
-    navigate: "Navigate",
     googleMaps: "Google Maps",
     appleMaps: "Apple Maps",
     navigateWithProvider: "Navigate to {name} with {provider}",
     focusOnMap: "Show on map",
     focusStopLabel: "Show on map: {name}",
-    emptyFuel: "No open petrol stations found near this route.",
+    emptyFuel: "No open fuel stations found near this route.",
     emptyEv: "No Autobahn EV charging hubs found along this route.",
   },
   demoPrices: {
-    badge: "Demo prices",
     title: "Tankerkönig demo prices active",
     description:
-      "Displayed petrol and diesel prices come from Tankerkönig's official demo key and do not reflect live station rates.",
+      "Displayed fuel prices come from Tankerkönig's official demo key and do not reflect live station rates.",
     setupHint:
       "Add a free server-only TANKERKOENIG_API_KEY in .env.local to enable live MTS-K fuel prices.",
   },
@@ -372,13 +352,13 @@ export const en = {
     roadScoped: "{roadId} ({service})",
     sources: {
       autobahn: "Die Autobahn GmbH live feed",
-      weather: "DWD weather (Bright Sky)",
-      brightsky: "DWD weather (Bright Sky)",
+      weather: "DWD weather",
+      brightsky: "DWD weather",
       nina: "NINA civil alerts",
       holidays: "Bundesland holiday calendars",
       tankerkoenig: "Tankerkönig fuel prices",
-      geocode: "Photon place search",
-      route: "OSRM routing",
+      geocode: "Place search",
+      route: "Route calculation",
     } satisfies Record<KnownDegradedSource, string>,
     autobahnServices: {
       roadworks: "Roadworks",

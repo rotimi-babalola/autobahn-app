@@ -198,7 +198,7 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
         <div className="flex flex-col gap-2">
           <div className="flex items-stretch gap-2.5">
             {/* Uber vertical connector: solid #000000 circle -> 1px #4b4b4b hairline -> solid #000000 square */}
-            <div aria-hidden="true" className="flex w-3 shrink-0 flex-col items-center py-[18px]">
+            <div aria-hidden="true" className="flex w-3 shrink-0 flex-col items-center pb-4 pt-10">
               <span className="h-2.5 w-2.5 shrink-0 rounded-pill bg-uber-black" />
               <span className="my-1 w-px flex-1 bg-ink-hairline" />
               <span className="h-2.5 w-2.5 shrink-0 bg-uber-black" />

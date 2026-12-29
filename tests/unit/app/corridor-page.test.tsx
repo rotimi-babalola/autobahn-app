@@ -140,7 +140,7 @@ describe("live Autobahn corridor ISR page (src/app/[locale]/autobahn/[roadId]/pa
 
     expect(deHtml).not.toContain(canaryKey);
     expect(deHtml.match(/<h1\b/g)).toHaveLength(1);
-    expect(deHtml).toContain("Autobahn A3 — Aktuelle Verkehrslage");
+    expect(deHtml).toContain("Autobahn A3");
     expect(deHtml).toContain('aria-label="Brotkrümelnavigation"');
     expect(deHtml).toContain('href="/de/autobahn"');
     expect(deHtml).toContain("Alle Autobahnen");
@@ -170,7 +170,7 @@ describe("live Autobahn corridor ISR page (src/app/[locale]/autobahn/[roadId]/pa
 
     expect(enHtml).not.toContain(canaryKey);
     expect(enHtml.match(/<h1\b/g)).toHaveLength(1);
-    expect(enHtml).toContain("Autobahn A3 — Live Conditions");
+    expect(enHtml).toContain("Autobahn A3");
     expect(enHtml).toContain('aria-label="Breadcrumb"');
     expect(enHtml).toContain('href="/en/autobahn"');
     expect(enHtml).toContain("All Autobahnen");
@@ -223,7 +223,7 @@ describe("live Autobahn corridor ISR page (src/app/[locale]/autobahn/[roadId]/pa
     });
     const html = renderToStaticMarkup(<I18nProvider initialLocale="en">{element}</I18nProvider>);
 
-    expect(html).toContain("Autobahn A3 — Live Conditions");
+    expect(html).toContain("Autobahn A3");
     // 119 static roads plus placeholder option = 120 <option> tags inside the road selector
     expect(html).toContain('<option value="A3" selected="">A3</option>');
     expect(html).toContain('<option value="A995">A995</option>');
@@ -269,14 +269,15 @@ describe("live Autobahn corridor ISR page (src/app/[locale]/autobahn/[roadId]/pa
     });
     const html = renderToStaticMarkup(<I18nProvider initialLocale="de">{element}</I18nProvider>);
 
-    expect(html).toContain("Autobahn A3 — Aktuelle Verkehrslage");
+    expect(html).toContain("Autobahn A3");
     // Healthy sibling Autobahn feeds still render
     expect(html).toContain("A3 | Würzburg-Heidingsfeld - Randersacker");
     expect(html).toContain("A3 | Seligenstädter Dreieck");
     // Degraded sources notice lists every affected upstream cleanly in German
     expect(html).toContain("Eingeschränkte Live-Daten");
     expect(html).toContain("A3 (Sperrungen)");
-    expect(html).toContain("DWD-Wetter (Bright Sky)");
+    expect(html).toContain("DWD-Wetter");
+    expect(html).not.toContain("Bright Sky");
     expect(html).toContain("NINA-Warnmeldungen");
     expect(html).toContain("Bundesland-Ferienkalender");
     expect(html).toContain("Tankerkönig-Kraftstoffpreise");

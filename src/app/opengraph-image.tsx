@@ -8,16 +8,16 @@ import {
   type OgFeaturePill,
 } from "@/lib/og-image";
 
-export const alt = `${APP_NAME} — Live German Autobahn closures, roadworks, weather alerts, and off-exit fuel or EV stops`;
+export const alt = `${APP_NAME}, live German Autobahn closures, roadworks, weather alerts, and off-exit fuel or EV stops`;
 
 export const size = OG_IMAGE_SIZE;
 
 export const contentType = OG_IMAGE_CONTENT_TYPE;
 
 const FEATURE_PILLS: readonly OgFeaturePill[] = [
-  { label: "Live closures & roadworks", dotColor: "#e11900" },
-  { label: "DWD weather & NINA alerts", dotColor: "#f59e0b" },
-  { label: "Off-exit fuel & EV stops", dotColor: "#05944f" },
+  { label: "Live closures & roadworks" },
+  { label: "DWD weather & NINA alerts" },
+  { label: "Off-exit fuel & EV stops" },
 ];
 
 export default async function OpenGraphImage(): Promise<ImageResponse> {
@@ -27,12 +27,15 @@ export default async function OpenGraphImage(): Promise<ImageResponse> {
       <div
         style={{
           display: "flex",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: "12px",
           fontSize: "24px",
           fontWeight: 500,
           color: OG_PALETTE.mute,
         }}
       >
-        Germany · Live route intelligence
+        <div style={{ display: "flex" }}>Germany</div>
       </div>
     ),
     headerBadge: {
@@ -75,6 +78,5 @@ export default async function OpenGraphImage(): Promise<ImageResponse> {
       </div>
     ),
     featurePills: FEATURE_PILLS,
-    pillPadding: "15px 24px",
   });
 }

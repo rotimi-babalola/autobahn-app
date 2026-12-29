@@ -147,8 +147,8 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(translate("de", "app.localeEn")).toBe("EN");
     expect(translate("de", "app.localeDe")).toBe("DE");
 
-    expect(translate("en", "demoPrices.badge")).toBe("Demo prices");
-    expect(translate("de", "demoPrices.badge")).toBe("Demopreise");
+    expect(translate("en", "demoPrices.title")).toBe("Tankerkönig demo prices active");
+    expect(translate("de", "demoPrices.title")).toBe("Tankerkönig-Demopreise aktiv");
     expect(translate("en", "demoPrices.setupHint")).toContain("TANKERKOENIG_API_KEY");
     expect(translate("en", "demoPrices.setupHint")).toContain(".env.local");
     expect(translate("de", "demoPrices.setupHint")).toContain("TANKERKOENIG_API_KEY");
@@ -196,29 +196,23 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(combinedDeSeo).toMatch(/Laden/i);
     expect(combinedDeSeo).toMatch(/\bEV\b/);
 
-    // Corridor page headings and SEO strings interpolate {roadId} cleanly in both locales
-    expect(translate("en", "corridorPage.heading", { roadId: "A3" })).toContain("A3");
-    expect(translate("de", "corridorPage.heading", { roadId: "A3" })).toContain("A3");
-    expect(translate("en", "corridorPage.subtitle", { roadId: "A3" })).toContain("A3");
-    expect(translate("de", "corridorPage.subtitle", { roadId: "A3" })).toContain("A3");
+    // Corridor page headings, OG description, and SEO strings interpolate {roadId} cleanly in both locales
+    expect(translate("en", "corridorPage.heading", { roadId: "A3" })).toBe("Autobahn A3");
+    expect(translate("de", "corridorPage.heading", { roadId: "A3" })).toBe("Autobahn A3");
+    expect(translate("en", "corridorOg.description", { roadId: "A3" })).toContain("A3");
+    expect(translate("de", "corridorOg.description", { roadId: "A3" })).toContain("A3");
     expect(translate("en", "seo.corridorTitle", { roadId: "A3" })).toContain("A3");
     expect(translate("de", "seo.corridorTitle", { roadId: "A3" })).toContain("A3");
     expect(translate("en", "seo.corridorDescription", { roadId: "A3" })).toContain("A3");
     expect(translate("de", "seo.corridorDescription", { roadId: "A3" })).toContain("A3");
 
     // Route page headings and SEO strings interpolate {origin} and {destination} cleanly in both locales
-    expect(
-      translate("en", "routePage.heading", { origin: "Munich", destination: "Hamburg" }),
-    ).toMatch(/Munich.*Hamburg/);
+    expect(translate("en", "routePage.heading", { origin: "Munich", destination: "Hamburg" })).toBe(
+      "Munich to Hamburg",
+    );
     expect(
       translate("de", "routePage.heading", { origin: "München", destination: "Hamburg" }),
-    ).toMatch(/München.*Hamburg/);
-    expect(
-      translate("en", "routePage.subtitle", { origin: "Munich", destination: "Hamburg" }),
-    ).toMatch(/Munich.*Hamburg/);
-    expect(
-      translate("de", "routePage.subtitle", { origin: "München", destination: "Hamburg" }),
-    ).toMatch(/München.*Hamburg/);
+    ).toBe("München nach Hamburg");
     expect(translate("en", "seo.routeTitle", { origin: "Munich", destination: "Hamburg" })).toMatch(
       /Munich.*Hamburg/,
     );

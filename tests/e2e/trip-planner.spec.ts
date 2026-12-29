@@ -149,7 +149,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
         name: "Tankerkönig demo prices active",
       });
       await expect(demoPricesNotice).toBeVisible();
-      await expect(demoPricesNotice.getByText("Demo prices", { exact: true })).toBeVisible();
+      await expect(demoPricesNotice.getByText("Tankerkönig demo prices active")).toBeVisible();
       await expect(demoPricesNotice.getByText(/do not reflect live station rates/)).toBeVisible();
       await expect(demoPricesNotice.getByText(/TANKERKOENIG_API_KEY/)).toHaveCount(0);
 
@@ -160,7 +160,7 @@ test.describe("Core A->B Trip Planner E2E", () => {
       await expect(wertheimCard.getByText("-6 ct/L vs avg")).toBeVisible();
       await expect(wertheimCard.getByText("1.4 km off route")).toBeVisible();
       await expect(wertheimCard.getByText("At 82 km")).toBeVisible();
-      await expect(wertheimCard.getByText("Open", { exact: true })).toBeVisible();
+      await expect(wertheimCard.getByText("Open", { exact: true })).toHaveCount(0);
 
       const googleMapsLink = wertheimCard.getByRole("link", {
         name: "Navigate to Autohof Wertheim with Google Maps",

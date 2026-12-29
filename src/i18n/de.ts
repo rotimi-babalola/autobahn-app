@@ -4,14 +4,14 @@ import type { AllParityChecksTrue, AssertPlaceholderParity, DictionaryShape } fr
 
 export const de = {
   seo: {
-    title: `${APP_NAME} — Autobahn Live: Baustellen, Sperrungen & Tanken/EV`,
+    title: `${APP_NAME}, Autobahn Live, Baustellen, Sperrungen & Tanken/EV`,
     titleTemplate: `%s | ${APP_NAME}`,
     description:
       "Aktuelle Autobahn-Sperrungen, Baustellen, DWD-Wetter- & NINA-Warnungen, Reisewelle-Prognose sowie günstig tanken und EV-Laden entlang deiner Route.",
-    corridorTitle: "{roadId} aktuell: Baustellen, Sperrungen & Tanken/EV",
+    corridorTitle: "{roadId} aktuell, Baustellen, Sperrungen & Tanken/EV",
     corridorDescription:
       "Aktuelle Verkehrslage auf der {roadId}: Sperrungen, Baustellen, Warnungen, DWD-Wetter, NINA-Meldungen sowie günstige Tank- und EV-Ladestopps.",
-    routeTitle: "{origin} – {destination}: Stau, Baustellen & Wetter",
+    routeTitle: "{origin} – {destination}, Stau, Baustellen & Wetter",
     routeDescription:
       "Aktuelle Autobahn-Route {origin} nach {destination}: Sperrungen, Baustellen, DWD-Wetter, NINA-Warnungen sowie günstige Tank- und EV-Ladestopps.",
     directoryTitle: "Alle deutschen Autobahnen & beliebte Routen",
@@ -26,8 +26,6 @@ export const de = {
     allAutobahnen: "Alle Autobahnen",
   },
   app: {
-    tagline:
-      "Aktuelle Sperrungen, Baustellen, Wetterwarnungen sowie günstige Tank- und Ladestopps entlang deutscher Autobahnen.",
     languageLabel: "Sprache",
     localeEn: "EN",
     localeDe: "DE",
@@ -109,12 +107,12 @@ export const de = {
     },
   },
   corridorPage: {
-    heading: "Autobahn {roadId} — Aktuelle Verkehrslage",
-    subtitle:
-      "Aktuelle Sperrungen, Baustellen, Warnungen, Wetter sowie Tank- und Ladestopps auf der {roadId}.",
+    heading: "Autobahn {roadId}",
   },
   corridorOg: {
-    regionLabel: "Deutschland · Live-Korridorlage",
+    regionLabel: "Deutschland",
+    description:
+      "Sperrungen, Baustellen, Warnungen, Wetter sowie Tank- und Ladestopps auf der {roadId}.",
     localeBadge: "DE",
     pills: {
       closuresRoadworks: "Sperrungen & Baustellen",
@@ -123,30 +121,20 @@ export const de = {
     },
   },
   routePage: {
-    heading: "{origin} nach {destination} — Aktuelle Autobahn-Lage",
-    subtitle:
-      "Aktuelle Sperrungen, Baustellen, Verkehrswarnungen, ETA-Wetter sowie Tank- und Ladestopps von {origin} nach {destination}.",
+    heading: "{origin} nach {destination}",
   },
   directoryPage: {
     heading: "Deutsche Autobahnen & beliebte Routen",
-    subtitle:
-      "Aktuelle Sperrungen, Baustellen, Wetterwarnungen sowie Tank- und EV-Stopps für {roadCount} Autobahnen und {routeCount} beliebte Fernstrecken.",
+    subtitle: "{roadCount} Autobahnen und {routeCount} Fernstrecken.",
     majorHeading: "Wichtige Autobahnen",
-    majorDescription: "Deutschlands meistbefahrene Nord-Süd- und Ost-West-Autobahnen.",
     networkHeading: "Alle deutschen Autobahnen",
     groupCount: "{count} Autobahnen",
     groups: {
       nationalHeading: "Fernautobahnen (A1–A9)",
-      nationalDescription: "Überregionale einstellige Bundesautobahnen durch ganz Deutschland.",
       regionalHeading: "Regionale Autobahnen (A10–A99)",
-      regionalDescription:
-        "Zweistellige Autobahnen zur Verbindung deutscher Regionen und Ballungsräume.",
       urbanHeading: "Stadt- & Verbindungsautobahnen (A100+)",
-      urbanDescription: "Dreistellige Stadtautobahnen, Zubringer und regionale Verbindungen.",
     },
     popularRoutesHeading: "Beliebte Routen in Deutschland",
-    popularRoutesDescription:
-      "Aktuelle Verkehrs-, Wetter- und Tank-/EV-Übersichten für wichtige deutsche Fernstrecken.",
     roadLinkLabel: "Autobahn {roadId} aktuelle Verkehrslage",
     routeLinkLabel: "{origin} nach {destination} aktuelle Autobahn-Lage",
     degradedNotice:
@@ -160,13 +148,12 @@ export const de = {
   },
   map: {
     layersLabel: "Kartenebenen",
-    loading: "Interaktive Karte wird geladen…",
     empty: "Plane eine Route oder wähle eine Autobahn, um Live-Bedingungen anzuzeigen.",
     routeReady: "Aktive Route geladen: {distance}, {duration}",
     corridorReady: "Live-Korridorbedingungen für {road} geladen",
     webglFallbackTitle: "Interaktive Karte nicht verfügbar",
     webglFallbackDescription:
-      "WebGL ist in diesem Browser nicht verfügbar. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
+      "Dein Browser kann die interaktive Karte nicht anzeigen. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
     styleFallbackDescription:
       "Der Kartenstil konnte derzeit nicht geladen werden. Aktuelle Routenhinweise sowie Tank- und Ladestopps bleiben im Panel verfügbar.",
     toggleLayerShow: "{layer} auf der Karte anzeigen",
@@ -291,7 +278,6 @@ export const de = {
     alertsTab: "Warnmeldungen",
     holidaysTab: "Ferien",
     weatherTab: "Wetter",
-    parkingTab: "Parkplätze",
     closureBadge: "Sperrung",
     warningBadge: "Warnung",
     roadworkBadge: "Baustelle",
@@ -312,23 +298,18 @@ export const de = {
     emptyClosures: "Keine aktiven Sperrungen auf dieser Route.",
     emptyWarnings: "Keine aktiven Verkehrswarnungen auf dieser Route.",
     emptyRoadworks: "Keine aktiven Baustellen auf dieser Route gemeldet.",
-    emptyParking: "Keine Lkw-Parkplätze auf dieser Route gefunden.",
     countSummaryOne: "1 Eintrag",
     countSummary: "{count} Einträge",
   },
   stops: {
     fuelHeading: "Günstige Tankstopps abseits der Autobahn",
     evHeading: "Schnellladestopps an der Autobahn",
-    openBadge: "Geöffnet",
     closedBadge: "Geschlossen",
-    pricePerLiterLabel: "Preis / L",
-    routeAverageLabel: "Routendurchschnitt",
     routeAverageValue: "Routen-Ø {price}",
     savingsBadge: "{savings} vs. Routen-Ø",
     offRouteDistance: "{distance} abseits der Route",
     routeProgress: "Bei {distance}",
     maxPowerLabel: "Max. Leistung",
-    navigate: "Navigieren",
     googleMaps: "Google Maps",
     appleMaps: "Apple Maps",
     navigateWithProvider: "Zu {name} mit {provider} navigieren",
@@ -338,7 +319,6 @@ export const de = {
     emptyEv: "Keine Autobahn-Ladestationen entlang dieser Route gefunden.",
   },
   demoPrices: {
-    badge: "Demopreise",
     title: "Tankerkönig-Demopreise aktiv",
     description:
       "Die angezeigten Kraftstoffpreise stammen vom offiziellen Tankerkönig-Demoschlüssel und sind keine Echtzeitpreise.",
@@ -363,13 +343,13 @@ export const de = {
     roadScoped: "{roadId} ({service})",
     sources: {
       autobahn: "Die Autobahn GmbH Live-Daten",
-      weather: "DWD-Wetter (Bright Sky)",
-      brightsky: "DWD-Wetter (Bright Sky)",
+      weather: "DWD-Wetter",
+      brightsky: "DWD-Wetter",
       nina: "NINA-Warnmeldungen",
       holidays: "Bundesland-Ferienkalender",
       tankerkoenig: "Tankerkönig-Kraftstoffpreise",
-      geocode: "Photon-Ortssuche",
-      route: "OSRM-Routing",
+      geocode: "Ortssuche",
+      route: "Routenberechnung",
     },
     autobahnServices: {
       roadworks: "Baustellen",

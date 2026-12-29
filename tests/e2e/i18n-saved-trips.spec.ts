@@ -142,12 +142,12 @@ test.describe("Bilingual EN <-> DE URL-backed switching & reload persistence", (
       await expect(stopsDe.getByText("-6 ct/L vs. Routen-Ø")).toBeVisible();
       await expect(stopsDe.getByText("1,4 km abseits der Route")).toBeVisible();
       await expect(stopsDe.getByText("Bei 82 km")).toBeVisible();
-      await expect(stopsDe.getByText("Geöffnet", { exact: true })).toBeVisible();
+      await expect(stopsDe.getByText("Geöffnet", { exact: true })).toHaveCount(0);
       await expect(stopsDe.getByText("Geschlossen", { exact: true })).toBeVisible();
 
       const demoNoticeDe = stopsDe.getByRole("note", { name: "Tankerkönig-Demopreise aktiv" });
       await expect(demoNoticeDe).toBeVisible();
-      await expect(demoNoticeDe.getByText("Demopreise", { exact: true })).toBeVisible();
+      await expect(demoNoticeDe.getByText("Tankerkönig-Demopreise aktiv")).toBeVisible();
       await expect(demoNoticeDe.getByText(/keine Echtzeitpreise/)).toBeVisible();
       await expect(demoNoticeDe.getByText(/TANKERKOENIG_API_KEY/)).toHaveCount(0);
 
@@ -174,7 +174,9 @@ test.describe("Bilingual EN <-> DE URL-backed switching & reload persistence", (
       await expect(page.getByText("Trip Planner", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Expect Delays", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Off-exit fuel stops", { exact: true })).toHaveCount(0);
-      await expect(page.getByText("Demo prices", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Tankerkönig demo prices active", { exact: true })).toHaveCount(
+        0,
+      );
       await expect(page.getByText("Saved trips", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Route events & conditions", { exact: true })).toHaveCount(0);
     });
@@ -274,7 +276,7 @@ test.describe("Bilingual EN <-> DE URL-backed switching & reload persistence", (
       await expect(page.getByText("Routenplaner", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Gespeicherte Routen", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Verzögerungen erwarten", { exact: true })).toHaveCount(0);
-      await expect(page.getByText("Demopreise", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Tankerkönig-Demopreise aktiv", { exact: true })).toHaveCount(0);
 
       await reloadHydratedApp(page);
       await expect(page).toHaveURL(/\/en\?utm_source=e2e#timeline$/);
@@ -539,7 +541,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
           .getByRole("radiogroup", { name: "Vehicle fuel / power" })
           .getByRole("radio", { name: "EV", exact: true }),
       ).toHaveAttribute("aria-checked", "true");
-      await expect(page.getByRole("region", { name: "Motorway EV charging stops" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Autobahn EV charging stops" })).toBeVisible();
     });
 
     await test.step("Remove saved entries and verify they stay removed after reload", async () => {
@@ -620,9 +622,9 @@ test.describe("Saved Trips localStorage lifecycle", () => {
         .getByRole("group", { name: "Language" })
         .getByRole("button", { name: "Switch language to German" })
         .click();
-      await expect(page).toHaveURL(/\/de$/);
+      await expect(page).toHaveURL(/\/de\?mode=corridor$/);
       await reloadHydratedApp(page);
-      await expect(page).toHaveURL(/\/de$/);
+      await expect(page).toHaveURL(/\/de\?mode=corridor$/);
 
       const savedSectionDe = page.getByRole("region", { name: "Gespeicherte Routen" });
       const reloadTripDe = savedSectionDe.getByRole("button", {
@@ -660,7 +662,7 @@ test.describe("Saved Trips localStorage lifecycle", () => {
       await reloadCorridorDe.click();
       await deCorridorPromise;
 
-      await expect(page).toHaveURL(/\/de$/);
+      await expect(page).toHaveURL(/\/de\?mode=corridor$/);
       expect(offlineApi.corridorRequests).toHaveLength(2);
       await expect(page.getByRole("heading", { name: "Korridorübersicht" })).toBeVisible();
       await expect(
@@ -679,9 +681,9 @@ test.describe("Saved Trips localStorage lifecycle", () => {
         .getByRole("group", { name: "Sprache" })
         .getByRole("button", { name: "Sprache auf Englisch umstellen" })
         .click();
-      await expect(page).toHaveURL(/\/en$/);
+      await expect(page).toHaveURL(/\/en\?mode=corridor$/);
       await reloadHydratedApp(page);
-      await expect(page).toHaveURL(/\/en$/);
+      await expect(page).toHaveURL(/\/en\?mode=corridor$/);
 
       const savedSectionEn = page.getByRole("region", { name: "Saved trips" });
       await expect(

@@ -638,7 +638,7 @@ describe("AppShell, AppHeader, and ModeSwitcher (#69)", () => {
     expect(resultsRegion()?.querySelector('[role="status"]')?.textContent).toContain(
       "Planning trip…",
     );
-    expect(mapRegion()?.textContent).toContain("Loading interactive map…");
+    expect(mapRegion()?.textContent).toContain("Planning trip…");
 
     // 3. Loaded trip plan state
     await act(async () => {

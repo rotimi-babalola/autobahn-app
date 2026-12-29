@@ -135,7 +135,7 @@ function getAccessibleSelectionTitle(
     case "weather_segment": {
       const eta = format.etaTime(selection.segment.etaIso);
       const condition = translateWeatherCondition(locale, selection.segment.condition);
-      return `${t("weather.etaLabel")} ${eta} — ${condition}`;
+      return `${t("weather.etaLabel")} ${eta}, ${condition}`;
     }
   }
 }
@@ -185,12 +185,9 @@ export const MapSelectionPopup = memo(function MapSelectionPopup({
                 {selection.isDemoPrices ? (
                   <div
                     data-popup-demo-prices="true"
-                    className="mt-2.5 flex flex-wrap items-center gap-2 rounded-input border border-surface-pressed bg-surface-subtle px-2.5 py-1.5"
+                    className="mt-2.5 rounded-input bg-surface-subtle px-3 py-1.5 text-xs font-medium text-ink"
                   >
-                    <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2 py-0.5 text-[11px] font-medium text-ink">
-                      {t("demoPrices.badge")}
-                    </span>
-                    <span className="text-xs text-ink-body">{t("demoPrices.title")}</span>
+                    {t("demoPrices.title")}
                   </div>
                 ) : null}
                 <StopNavigationLinks

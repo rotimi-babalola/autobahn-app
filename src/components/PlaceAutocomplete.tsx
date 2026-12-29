@@ -187,8 +187,8 @@ export function PlaceAutocomplete({
       : undefined;
 
   return (
-    <div ref={containerRef} onBlur={handleBlur} className="relative w-full">
-      <label htmlFor={id} className="sr-only">
+    <div ref={containerRef} onBlur={handleBlur} className="relative flex w-full flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs font-medium text-ink-body">
         {label}
       </label>
 
