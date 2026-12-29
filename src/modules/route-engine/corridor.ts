@@ -15,6 +15,11 @@ type RawLonLatTuple = readonly [number, number];
 type RawCorridorCatalog = Readonly<Record<string, readonly (readonly RawLonLatTuple[])[]>>;
 
 const CORRIDOR_GEOMETRIES = rawCorridorGeometries as unknown as RawCorridorCatalog;
+const STATIC_CORRIDOR_ROAD_IDS: readonly string[] = Object.freeze(Object.keys(CORRIDOR_GEOMETRIES));
+
+export function listStaticCorridorRoadIds(): readonly string[] {
+  return STATIC_CORRIDOR_ROAD_IDS;
+}
 
 const CORRIDOR_WAYPOINT_INTERVAL_KM = 50;
 const MIN_CORRIDOR_WAYPOINTS = 2;

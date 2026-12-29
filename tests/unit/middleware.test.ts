@@ -21,8 +21,8 @@ function createRequest(
 }
 
 describe("root locale negotiation middleware (src/middleware.ts)", () => {
-  it("scopes Next.js middleware matcher strictly to root '/'", () => {
-    expect(config.matcher).toEqual(["/"]);
+  it("scopes Next.js middleware matcher to root '/' and localized corridor routes", () => {
+    expect(config.matcher).toEqual(["/", "/de/autobahn/:roadId", "/en/autobahn/:roadId"]);
   });
 
   it("redirects GET / with HTTP 307 and Vary: Accept-Language, Cookie honoring NEXT_LOCALE cookie over Accept-Language", () => {
@@ -151,6 +151,44 @@ describe("root locale negotiation middleware (src/middleware.ts)", () => {
       expect(response.headers.get("x-middleware-next"), `Expected next() for ${pathname}`).toBe(
         "1",
       );
+    }
+  });
+
+  it("permanently redirects (308) non-canonical uppercase or spaced Autobahn corridor URLs while passing through invalid or unknown IDs", () => {
+    const redirectCases = [
+      {
+        from: "https://bahnblick.de/de/autobahn/A3",
+        expectedLocation: "https://bahnblick.de/de/autobahn/a3",
+      },
+      {
+        from: "https://bahnblick.de/en/autobahn/a%203?utm_source=search",
+        expectedLocation: "https://bahnblick.de/en/autobahn/a3?utm_source=search",
+      },
+      {
+        from: "https://bahnblick.de/de/autobahn/A%20100",
+        expectedLocation: "https://bahnblick.de/de/autobahn/a100",
+      },
+    ];
+
+    for (const testCase of redirectCases) {
+      const response = middleware(createRequest(testCase.from));
+      expect(response.status, testCase.from).toBe(308);
+      expect(response.headers.get("location"), testCase.from).toBe(testCase.expectedLocation);
+    }
+
+    for (const passthroughPath of [
+      "/de/autobahn/a3",
+      "/en/autobahn/a3",
+      "/de/autobahn/invalid",
+      "/en/autobahn/a999",
+      "/en/autobahn/A999",
+      "/fr/autobahn/A3",
+      "/de/autobahn/%E0%A4%A",
+    ]) {
+      const response = middleware(createRequest(`https://bahnblick.de${passthroughPath}`));
+      expect(response.status, passthroughPath).toBe(200);
+      expect(response.headers.get("location"), passthroughPath).toBeNull();
+      expect(response.headers.get("x-middleware-next"), passthroughPath).toBe("1");
     }
   });
 });

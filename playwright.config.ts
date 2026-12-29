@@ -12,7 +12,8 @@ const parsedPort = Number(process.env.PLAYWRIGHT_PORT);
 const E2E_PORT =
   Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 3100;
 const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
-const START_SERVER_COMMAND = `pnpm run start --hostname 127.0.0.1 --port ${E2E_PORT}`;
+const EXISTING_NODE_OPTIONS = process.env.NODE_OPTIONS ? ` ${process.env.NODE_OPTIONS}` : "";
+const START_SERVER_COMMAND = `NODE_OPTIONS="--import ./tests/e2e/upstream-mock-preload.mjs${EXISTING_NODE_OPTIONS}" pnpm run start --hostname 127.0.0.1 --port ${E2E_PORT}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",

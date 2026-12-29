@@ -17,8 +17,6 @@ const inter = Inter({
 
 export const viewport: Viewport = ROOT_VIEWPORT;
 
-export const dynamicParams = false;
-
 export function generateStaticParams(): Array<{ locale: Locale }> {
   return SUPPORTED_LOCALES.map((locale) => ({ locale }));
 }

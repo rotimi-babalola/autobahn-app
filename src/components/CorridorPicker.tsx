@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/provider";
 import { localDateTimeToIso } from "@/lib/departure-time";
-import { normalizeAutobahnId } from "@/lib/domain";
+import { MAJOR_AUTOBAHN_IDS, normalizeAutobahnId } from "@/lib/domain";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
 import { VehicleSelector } from "./VehicleSelector";
@@ -12,7 +12,6 @@ export interface CorridorPickerProps {
   readonly controller: AppShellController;
 }
 
-const MAJOR_AUTOBAHN_IDS = ["A1", "A2", "A3", "A5", "A7", "A9"] as const;
 const EMPTY_ROADS: readonly string[] = [];
 
 type RoadValidationKey = "roadRequired";

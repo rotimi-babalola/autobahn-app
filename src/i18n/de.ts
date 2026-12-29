@@ -8,6 +8,9 @@ export const de = {
     titleTemplate: `%s | ${APP_NAME}`,
     description:
       "Aktuelle Autobahn-Sperrungen, Baustellen, DWD-Wetter- & NINA-Warnungen, Reisewelle-Prognose sowie günstig tanken und EV-Laden entlang deiner Route.",
+    corridorTitle: "{roadId} aktuell: Baustellen, Sperrungen & Tanken/EV",
+    corridorDescription:
+      "Aktuelle Verkehrslage auf der {roadId}: Sperrungen, Baustellen, Warnungen, DWD-Wetter, NINA-Meldungen sowie günstige Tank- und EV-Ladestopps.",
   },
   app: {
     tagline:
@@ -90,6 +93,11 @@ export const de = {
         "Der Autobahn-Dienst ist vorübergehend nicht erreichbar. Bitte erneut versuchen.",
       generic: "Dieser Korridor kann derzeit nicht geladen werden. Bitte erneut versuchen.",
     },
+  },
+  corridorPage: {
+    heading: "Autobahn {roadId} — Aktuelle Verkehrslage",
+    subtitle:
+      "Aktuelle Sperrungen, Baustellen, Warnungen, Wetter sowie Tank- und Ladestopps auf der {roadId}.",
   },
   fuelTypes: {
     e10: "E10",

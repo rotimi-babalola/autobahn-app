@@ -20,6 +20,9 @@ export const en = {
     titleTemplate: `%s | ${APP_NAME}`,
     description:
       "Live German Autobahn closures, roadworks, ETA-aligned DWD weather & NINA alerts, Reisewelle holiday congestion, and off-exit fuel or EV charging stops.",
+    corridorTitle: "{roadId} Live: Closures, Roadworks, Weather & Fuel/EV",
+    corridorDescription:
+      "Live {roadId} Autobahn conditions: active closures, roadworks, traffic warnings, ETA DWD weather, NINA alerts, and off-exit fuel or EV charging stops.",
   },
   app: {
     tagline:
@@ -101,6 +104,11 @@ export const en = {
       UPSTREAM_UNAVAILABLE: "Autobahn service is temporarily unavailable. Please try again.",
       generic: "Unable to load this corridor right now. Please try again.",
     },
+  },
+  corridorPage: {
+    heading: "Autobahn {roadId} — Live Conditions",
+    subtitle:
+      "Current closures, roadworks, traffic warnings, weather, and fuel or EV stops along the {roadId}.",
   },
   fuelTypes: {
     e10: "E10",

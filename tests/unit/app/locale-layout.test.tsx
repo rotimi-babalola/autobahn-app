@@ -30,11 +30,11 @@ vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 vi.mock("@/app/globals.css", () => ({}));
 
 import LocaleLayout, {
-  dynamicParams,
   generateMetadata,
   generateStaticParams,
   viewport,
 } from "@/app/[locale]/layout";
+import { dynamicParams as homeDynamicParams } from "@/app/[locale]/page";
 
 describe("localized App Router root layout (src/app/[locale]/layout.tsx)", () => {
   beforeEach(() => {
@@ -45,8 +45,8 @@ describe("localized App Router root layout (src/app/[locale]/layout.tsx)", () =>
     vi.unstubAllEnvs();
   });
 
-  it("statically generates supported locales (en, de), disables dynamicParams, and exports ROOT_VIEWPORT", () => {
-    expect(dynamicParams).toBe(false);
+  it("statically generates supported locales (en, de), disables dynamicParams on the home page while allowing nested on-demand ISR routes, and exports ROOT_VIEWPORT", () => {
+    expect(homeDynamicParams).toBe(false);
     expect(generateStaticParams()).toEqual([{ locale: "en" }, { locale: "de" }]);
     expect(viewport).toEqual(ROOT_VIEWPORT);
   });

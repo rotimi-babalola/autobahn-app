@@ -195,6 +195,16 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(combinedDeSeo).toMatch(/günstig tanken/i);
     expect(combinedDeSeo).toMatch(/Laden/i);
     expect(combinedDeSeo).toMatch(/\bEV\b/);
+
+    // Corridor page headings and SEO strings interpolate {roadId} cleanly in both locales
+    expect(translate("en", "corridorPage.heading", { roadId: "A3" })).toContain("A3");
+    expect(translate("de", "corridorPage.heading", { roadId: "A3" })).toContain("A3");
+    expect(translate("en", "corridorPage.subtitle", { roadId: "A3" })).toContain("A3");
+    expect(translate("de", "corridorPage.subtitle", { roadId: "A3" })).toContain("A3");
+    expect(translate("en", "seo.corridorTitle", { roadId: "A3" })).toContain("A3");
+    expect(translate("de", "seo.corridorTitle", { roadId: "A3" })).toContain("A3");
+    expect(translate("en", "seo.corridorDescription", { roadId: "A3" })).toContain("A3");
+    expect(translate("de", "seo.corridorDescription", { roadId: "A3" })).toContain("A3");
   });
 
   it("interpolates typed placeholders accurately in both EN and DE via translate and createTranslator", () => {
