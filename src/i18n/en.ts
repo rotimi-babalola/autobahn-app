@@ -124,6 +124,15 @@ export const en = {
     subtitle:
       "Current closures, roadworks, traffic warnings, weather, and fuel or EV stops along the {roadId}.",
   },
+  corridorOg: {
+    regionLabel: "Germany · Live corridor briefing",
+    localeBadge: "EN",
+    pills: {
+      closuresRoadworks: "Closures & roadworks",
+      weatherAlerts: "DWD weather & NINA alerts",
+      fuelEvStops: "Off-exit fuel & EV stops",
+    },
+  },
   routePage: {
     heading: "{origin} to {destination} — Live Autobahn Conditions",
     subtitle:

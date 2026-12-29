@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
@@ -12,7 +12,7 @@ import {
 import { getAutobahnRoadCatalog } from "@/lib/autobahn-catalog";
 import { groupAutobahnRoads, toAutobahnSlug } from "@/lib/domain";
 import { buildLocalizedPath } from "@/lib/locale-routing";
-import { buildDirectoryMetadata } from "@/lib/seo-metadata";
+import { buildDirectoryMetadata, inheritParentSocialImages } from "@/lib/seo-metadata";
 import { listTripPresets } from "@/lib/trip-presets";
 
 export const dynamicParams = false;
@@ -32,9 +32,12 @@ async function resolveDirectoryLocale(params: DirectoryPageParams["params"]): Pr
   return locale;
 }
 
-export async function generateMetadata({ params }: DirectoryPageParams): Promise<Metadata> {
+export async function generateMetadata(
+  { params }: DirectoryPageParams,
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
   const locale = await resolveDirectoryLocale(params);
-  return buildDirectoryMetadata(locale);
+  return inheritParentSocialImages(buildDirectoryMetadata(locale), parent);
 }
 
 interface NetworkGroupDefinition {

@@ -9,6 +9,7 @@ import { STATIC_AUTOBAHN_ROADS } from "@/lib/static-autobahn-roads";
 import { listTripPresets } from "@/lib/trip-presets";
 import roadsFixture from "../../fixtures/autobahn/roads.json";
 import { jsonResponse } from "../helpers/http";
+import { createResolvingMetadata, ROOT_OG_IMAGES_FIXTURE } from "../helpers/metadata";
 
 class NotFoundSignal extends Error {
   constructor() {
@@ -66,18 +67,32 @@ describe("bilingual Autobahn & Popular Routes directory page (src/app/[locale]/a
     expect(revalidate).toBe(3600);
   });
 
-  it("generates localized directory metadata for DE and EN and rejects invalid locales with notFound()", async () => {
-    await expect(generateMetadata({ params: Promise.resolve({ locale: "de" }) })).resolves.toEqual(
-      buildDirectoryMetadata("de"),
-    );
+  it("generates localized directory metadata for DE and EN, inherits parent social images, and rejects invalid locales with notFound()", async () => {
+    const emptyParent = createResolvingMetadata();
 
-    await expect(generateMetadata({ params: Promise.resolve({ locale: "en" }) })).resolves.toEqual(
-      buildDirectoryMetadata("en"),
-    );
+    await expect(
+      generateMetadata({ params: Promise.resolve({ locale: "de" }) }, emptyParent),
+    ).resolves.toEqual(buildDirectoryMetadata("de"));
 
-    await expect(generateMetadata({ params: Promise.resolve({ locale: "fr" }) })).rejects.toThrow(
-      NotFoundSignal,
+    await expect(
+      generateMetadata({ params: Promise.resolve({ locale: "en" }) }, emptyParent),
+    ).resolves.toEqual(buildDirectoryMetadata("en"));
+
+    const parentWithRootOg = createResolvingMetadata({
+      openGraphImages: ROOT_OG_IMAGES_FIXTURE,
+      twitterImages: ROOT_OG_IMAGES_FIXTURE,
+    });
+
+    const inheritedEn = await generateMetadata(
+      { params: Promise.resolve({ locale: "en" }) },
+      parentWithRootOg,
     );
+    expect(inheritedEn.openGraph?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
+    expect(inheritedEn.twitter?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
+
+    await expect(
+      generateMetadata({ params: Promise.resolve({ locale: "fr" }) }, emptyParent),
+    ).rejects.toThrow(NotFoundSignal);
     expect(notFoundMock).toHaveBeenCalledTimes(1);
   });
 

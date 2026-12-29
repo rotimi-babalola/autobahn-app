@@ -6,6 +6,7 @@ import {
   buildDirectoryMetadata,
   buildLocalizedMetadata,
   buildRouteMetadata,
+  inheritParentSocialImages,
   ROOT_VIEWPORT,
 } from "@/lib/seo-metadata";
 import { getTripPresetBySlug, listTripPresets } from "@/lib/trip-presets";
@@ -540,6 +541,57 @@ describe("localized SEO metadata builder (src/lib/seo-metadata.ts)", () => {
       seenEnDescriptions.add(enDesc);
       seenDeDescriptions.add(deDesc);
     }
+  });
+
+  it("preserves parent Open Graph and Twitter social images when inheriting root /opengraph-image on child pages without overwriting explicit child images", async () => {
+    vi.stubEnv("SITE_URL", "https://bahnblick.de");
+    const baseDirectoryMeta = buildDirectoryMetadata("en");
+
+    // With resolved parent social images, preserves both openGraph.images and twitter.images
+    const parentImages = [
+      {
+        url: new URL("https://bahnblick.de/opengraph-image"),
+        width: 1200,
+        height: 630,
+        alt: "Bahnblick — Live German Autobahn conditions",
+        type: "image/png",
+      },
+    ];
+    const mockParent = Promise.resolve({
+      openGraph: { images: parentImages },
+      twitter: { images: parentImages },
+    });
+
+    const merged = await inheritParentSocialImages(baseDirectoryMeta, mockParent);
+    expect(merged.openGraph?.images).toEqual(parentImages);
+    expect(merged.twitter?.images).toEqual(parentImages);
+    expect(merged.title).toBe(baseDirectoryMeta.title);
+    expect(merged.openGraph?.url).toBe("/en/autobahn");
+
+    // Empty or null parent images leave metadata unchanged
+    const emptyParent = Promise.resolve({
+      openGraph: { images: [] },
+      twitter: { images: [] },
+    });
+    const unmerged = await inheritParentSocialImages(baseDirectoryMeta, emptyParent);
+    expect(unmerged.openGraph).not.toHaveProperty("images");
+    expect(unmerged.twitter).not.toHaveProperty("images");
+
+    const nullParent = Promise.resolve({ openGraph: null, twitter: null });
+    const unmergedNull = await inheritParentSocialImages(baseDirectoryMeta, nullParent);
+    expect(unmergedNull.openGraph).not.toHaveProperty("images");
+    expect(unmergedNull.twitter).not.toHaveProperty("images");
+
+    // Explicit child images are preserved rather than overwritten by parent images
+    const childImage = [{ url: "https://bahnblick.de/custom-og.png", width: 1200, height: 630 }];
+    const withChildImages = {
+      ...baseDirectoryMeta,
+      openGraph: { ...baseDirectoryMeta.openGraph, images: childImage },
+      twitter: { ...baseDirectoryMeta.twitter, images: childImage },
+    };
+    const preserved = await inheritParentSocialImages(withChildImages, mockParent);
+    expect(preserved.openGraph?.images).toEqual(childImage);
+    expect(preserved.twitter?.images).toEqual(childImage);
   });
 
   it("rejects browser runtimes and invalid SITE_URL values via server-only enforcement", async () => {

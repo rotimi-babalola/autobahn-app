@@ -1,5 +1,5 @@
 import "server-only";
-import type { Metadata, Viewport } from "next";
+import type { Metadata, ResolvedMetadata, Viewport } from "next";
 import { DEFAULT_LOCALE, getDictionary, SUPPORTED_LOCALES, translate, type Locale } from "@/i18n";
 import { APP_NAME } from "@/lib/brand";
 import { toAutobahnSlug } from "@/lib/domain";
@@ -127,4 +127,58 @@ export function buildRouteMetadata(locale: Locale, preset: TripRoutePreset): Met
     title: translate(locale, "seo.routeTitle", { origin, destination }),
     description: translate(locale, "seo.routeDescription", { origin, destination }),
   });
+}
+
+export interface ParentSocialMetadata {
+  readonly openGraph?: {
+    readonly images?: NonNullable<ResolvedMetadata["openGraph"]>["images"];
+  } | null;
+  readonly twitter?: {
+    readonly images?: NonNullable<ResolvedMetadata["twitter"]>["images"];
+  } | null;
+}
+
+export type ResolvingParentSocialMetadata = Promise<ParentSocialMetadata>;
+
+export async function inheritParentSocialImages(
+  metadata: Metadata,
+  parent: ResolvingParentSocialMetadata,
+): Promise<Metadata> {
+  assertServerRuntime("Localized SEO metadata");
+
+  const resolvedParent = await parent;
+  const parentOpenGraphImages = resolvedParent.openGraph?.images;
+  const parentTwitterImages = resolvedParent.twitter?.images;
+  const shouldInheritOpenGraph =
+    metadata.openGraph !== undefined &&
+    metadata.openGraph !== null &&
+    metadata.openGraph.images === undefined &&
+    Array.isArray(parentOpenGraphImages) &&
+    parentOpenGraphImages.length > 0;
+  const shouldInheritTwitter =
+    metadata.twitter !== undefined &&
+    metadata.twitter !== null &&
+    metadata.twitter.images === undefined &&
+    Array.isArray(parentTwitterImages) &&
+    parentTwitterImages.length > 0;
+
+  return {
+    ...metadata,
+    ...(shouldInheritOpenGraph
+      ? {
+          openGraph: {
+            ...metadata.openGraph,
+            images: parentOpenGraphImages,
+          },
+        }
+      : {}),
+    ...(shouldInheritTwitter
+      ? {
+          twitter: {
+            ...metadata.twitter,
+            images: parentTwitterImages,
+          },
+        }
+      : {}),
+  };
 }

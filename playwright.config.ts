@@ -53,7 +53,7 @@ export default defineConfig({
     },
     {
       name: "mobile-chromium",
-      testIgnore: ["**/seo-smoke.spec.ts"],
+      testIgnore: ["**/seo-*.spec.ts"],
       use: {
         browserName: "chromium",
         viewport: { width: 390, height: 844 },

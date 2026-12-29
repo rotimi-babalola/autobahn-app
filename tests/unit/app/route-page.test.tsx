@@ -8,6 +8,7 @@ import { buildFallbackTripRoute, getTripPresetBySlug } from "@/lib/trip-presets"
 import munichHamburgOsrmFixture from "../../fixtures/osrm/munich-hamburg-750km.json";
 import { createFullTripFetchMock } from "../api/trip-fixtures";
 import { jsonResponse } from "../helpers/http";
+import { createResolvingMetadata, ROOT_OG_IMAGES_FIXTURE } from "../helpers/metadata";
 
 class NotFoundSignal extends Error {
   constructor() {
@@ -140,37 +141,71 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(generateStaticParams()).toEqual([]);
   });
 
-  it("generates localized popular route metadata and enforces notFound / permanentRedirect validation", async () => {
+  it("generates localized popular route metadata, inherits parent social images, and enforces notFound / permanentRedirect validation", async () => {
     const munichHamburg = getTripPresetBySlug("munich-hamburg")!;
+    const emptyParent = createResolvingMetadata();
 
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "de", slug: "munich-hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "de", slug: "munich-hamburg" }) },
+        emptyParent,
+      ),
     ).resolves.toEqual(buildRouteMetadata("de", munichHamburg));
 
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) },
+        emptyParent,
+      ),
     ).resolves.toEqual(buildRouteMetadata("en", munichHamburg));
+
+    const parentWithRootOg = createResolvingMetadata({
+      openGraphImages: ROOT_OG_IMAGES_FIXTURE,
+      twitterImages: ROOT_OG_IMAGES_FIXTURE,
+    });
+
+    const inheritedRoute = await generateMetadata(
+      { params: Promise.resolve({ locale: "en", slug: "munich-hamburg" }) },
+      parentWithRootOg,
+    );
+    expect(inheritedRoute.openGraph?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
+    expect(inheritedRoute.twitter?.images).toEqual(ROOT_OG_IMAGES_FIXTURE);
 
     // Invalid locale or unknown slug -> notFound()
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "fr", slug: "munich-hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "fr", slug: "munich-hamburg" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(NotFoundSignal);
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "en", slug: "unknown-drive" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "en", slug: "unknown-drive" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(NotFoundSignal);
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "de", slug: "munich%20hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "de", slug: "munich%20hamburg" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(NotFoundSignal);
     expect(notFoundMock).toHaveBeenCalledTimes(3);
 
     // Mixed-case valid slug -> permanentRedirect() to canonical lowercase slug
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "en", slug: "Munich-Hamburg" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "en", slug: "Munich-Hamburg" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(PermanentRedirectSignal);
     expect(permanentRedirectMock).toHaveBeenLastCalledWith("/en/route/munich-hamburg");
 
     await expect(
-      generateMetadata({ params: Promise.resolve({ locale: "de", slug: "FRANKFURT-COLOGNE" }) }),
+      generateMetadata(
+        { params: Promise.resolve({ locale: "de", slug: "FRANKFURT-COLOGNE" }) },
+        emptyParent,
+      ),
     ).rejects.toThrow(PermanentRedirectSignal);
     expect(permanentRedirectMock).toHaveBeenLastCalledWith("/de/route/frankfurt-cologne");
   });

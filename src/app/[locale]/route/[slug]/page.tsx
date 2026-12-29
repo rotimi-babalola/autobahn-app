@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { SubpageBreadcrumb } from "@/components/SubpageBreadcrumb";
 import { createTranslator, isLocale, type Locale } from "@/i18n";
 import { buildLocalizedPath } from "@/lib/locale-routing";
-import { buildRouteMetadata } from "@/lib/seo-metadata";
+import { buildRouteMetadata, inheritParentSocialImages } from "@/lib/seo-metadata";
 import { assembleTripPlan } from "@/lib/trip-plan";
 import {
   buildFallbackTripRoute,
@@ -57,9 +57,12 @@ async function resolveValidRoutePageContext(
   };
 }
 
-export async function generateMetadata({ params }: RoutePageParams): Promise<Metadata> {
+export async function generateMetadata(
+  { params }: RoutePageParams,
+  parent: ResolvingMetadata,
+): Promise<Metadata> {
   const { locale, preset } = await resolveValidRoutePageContext(params);
-  return buildRouteMetadata(locale, preset);
+  return inheritParentSocialImages(buildRouteMetadata(locale, preset), parent);
 }
 
 export default async function PopularRoutePage({ params }: RoutePageParams) {
