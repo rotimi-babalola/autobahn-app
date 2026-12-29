@@ -5,7 +5,7 @@ import { useI18n } from "@/i18n/provider";
 import { ensureValidDeparture, localDateTimeToIso } from "@/lib/departure-time";
 import { isDistinctTripEndpoints } from "@/lib/saved-trips";
 import { isSameSuggestionLabel } from "@/lib/trip-api";
-import { GERMAN_ROUTE_PRESETS, type TripRoutePreset } from "@/lib/trip-presets";
+import { FEATURED_ROUTE_PRESETS, type TripRoutePreset } from "@/lib/trip-presets";
 import type { PlaceSuggestion } from "@/modules/route-engine/types";
 import type { AppShellController } from "./AppShell";
 import { DeparturePicker } from "./DeparturePicker";
@@ -320,9 +320,9 @@ export function TripPlannerForm({ controller }: TripPlannerFormProps) {
       <div className="flex flex-col gap-2 border-t border-surface-pressed pt-3">
         <p className="text-xs font-medium text-ink-body">{t("tripForm.presetsHeading")}</p>
         <div className="flex flex-wrap gap-2">
-          {GERMAN_ROUTE_PRESETS.map((preset) => (
+          {FEATURED_ROUTE_PRESETS.map((preset) => (
             <button
-              key={preset.id}
+              key={preset.slug}
               type="button"
               onClick={() => handlePresetClick(preset)}
               className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-3.5 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed"

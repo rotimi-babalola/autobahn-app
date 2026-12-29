@@ -205,6 +205,32 @@ describe("bilingual EN/DE dictionary & translation helpers (#24)", () => {
     expect(translate("de", "seo.corridorTitle", { roadId: "A3" })).toContain("A3");
     expect(translate("en", "seo.corridorDescription", { roadId: "A3" })).toContain("A3");
     expect(translate("de", "seo.corridorDescription", { roadId: "A3" })).toContain("A3");
+
+    // Route page headings and SEO strings interpolate {origin} and {destination} cleanly in both locales
+    expect(
+      translate("en", "routePage.heading", { origin: "Munich", destination: "Hamburg" }),
+    ).toMatch(/Munich.*Hamburg/);
+    expect(
+      translate("de", "routePage.heading", { origin: "München", destination: "Hamburg" }),
+    ).toMatch(/München.*Hamburg/);
+    expect(
+      translate("en", "routePage.subtitle", { origin: "Munich", destination: "Hamburg" }),
+    ).toMatch(/Munich.*Hamburg/);
+    expect(
+      translate("de", "routePage.subtitle", { origin: "München", destination: "Hamburg" }),
+    ).toMatch(/München.*Hamburg/);
+    expect(translate("en", "seo.routeTitle", { origin: "Munich", destination: "Hamburg" })).toMatch(
+      /Munich.*Hamburg/,
+    );
+    expect(
+      translate("de", "seo.routeTitle", { origin: "München", destination: "Hamburg" }),
+    ).toMatch(/München.*Hamburg/);
+    expect(
+      translate("en", "seo.routeDescription", { origin: "Munich", destination: "Hamburg" }),
+    ).toMatch(/Munich.*Hamburg/);
+    expect(
+      translate("de", "seo.routeDescription", { origin: "München", destination: "Hamburg" }),
+    ).toMatch(/München.*Hamburg/);
   });
 
   it("interpolates typed placeholders accurately in both EN and DE via translate and createTranslator", () => {

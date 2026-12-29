@@ -1,5 +1,6 @@
 import "server-only";
-import type { VehicleFuelType } from "@/lib/domain";
+import type { BundeslandCode, VehicleFuelType } from "@/lib/domain";
+import type { TripRoutePreset } from "@/lib/trip-presets";
 import {
   createEmptyAutobahnFeed,
   getAutobahnFeed,
@@ -10,7 +11,7 @@ import {
   findEvRouteStops,
   type FuelEvStopsResult,
 } from "@/modules/fuel-ev-stops";
-import type { RouteContext } from "@/modules/route-engine";
+import type { RouteContext, RouteWaypoint } from "@/modules/route-engine";
 import {
   computeTripRiskSummary,
   getTripIntelligence,
@@ -54,13 +55,59 @@ export function mergeDegradedSources(...sourceLists: ReadonlyArray<readonly stri
   return merged;
 }
 
+export interface AssembleTripPlanOptions {
+  readonly fallbackCorridorAutobahnFeed?: boolean;
+}
+
+export function buildFallbackTripRoute(
+  preset: TripRoutePreset,
+  departureIso: string,
+): RouteContext {
+  const statesCrossed: BundeslandCode[] = [];
+  for (const state of [preset.origin.state, preset.destination.state]) {
+    if (state !== undefined && !statesCrossed.includes(state)) {
+      statesCrossed.push(state);
+    }
+  }
+
+  const originWaypoint: RouteWaypoint = {
+    point: preset.origin.point,
+    distanceFromStartKm: 0,
+    etaIso: departureIso,
+    ...(preset.origin.state !== undefined ? { state: preset.origin.state } : {}),
+  };
+  const destinationWaypoint: RouteWaypoint = {
+    point: preset.destination.point,
+    distanceFromStartKm: 0,
+    etaIso: departureIso,
+    ...(preset.destination.state !== undefined ? { state: preset.destination.state } : {}),
+  };
+
+  return {
+    mode: "trip",
+    origin: preset.origin,
+    destination: preset.destination,
+    departureIso,
+    distanceKm: 0,
+    durationMinutes: 0,
+    geometry: [],
+    autobahnIds: [...preset.fallbackAutobahnIds],
+    waypoints: [originWaypoint, destinationWaypoint],
+    statesCrossed,
+  };
+}
+
 export async function assembleTripPlan(
   route: RouteContext,
   vehicleType: VehicleFuelType,
+  options?: AssembleTripPlanOptions,
 ): Promise<TripPlanResponse> {
+  const autobahnFeedRoute: RouteContext =
+    options?.fallbackCorridorAutobahnFeed === true ? { ...route, mode: "corridor" } : route;
+
   const [autobahn, rawIntelligence, combustionStops] = await Promise.all([
     withFallback(
-      () => getAutobahnFeed(route),
+      () => getAutobahnFeed(autobahnFeedRoute),
       (): AutobahnFeedResult =>
         createEmptyAutobahnFeed({
           roadsQueried: [...route.autobahnIds],

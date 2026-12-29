@@ -5,6 +5,7 @@ import { APP_NAME } from "@/lib/brand";
 import { toAutobahnSlug } from "@/lib/domain";
 import { assertServerRuntime, getServerEnv } from "@/lib/env";
 import { buildLocalizedPath, stripQueryAndHash } from "@/lib/locale-routing";
+import type { TripRoutePreset } from "@/lib/trip-presets";
 
 assertServerRuntime("Localized SEO metadata");
 
@@ -107,5 +108,15 @@ export function buildCorridorMetadata(locale: Locale, roadId: string): Metadata 
   return buildLocalizedMetadata(locale, `/autobahn/${canonicalSlug}`, {
     title: translate(locale, "seo.corridorTitle", { roadId: normalizedRoadId }),
     description: translate(locale, "seo.corridorDescription", { roadId: normalizedRoadId }),
+  });
+}
+
+export function buildRouteMetadata(locale: Locale, preset: TripRoutePreset): Metadata {
+  assertServerRuntime("Localized SEO metadata");
+  const origin = preset.originName[locale];
+  const destination = preset.destinationName[locale];
+  return buildLocalizedMetadata(locale, `/route/${preset.slug}`, {
+    title: translate(locale, "seo.routeTitle", { origin, destination }),
+    description: translate(locale, "seo.routeDescription", { origin, destination }),
   });
 }

@@ -680,4 +680,174 @@ test.describe("Technical SEO, Localized SSR & Root Middleware Smoke Verification
       ).toBe(200);
     }
   });
+
+  for (const routeCase of [
+    {
+      locale: "de" as const,
+      origin: "München",
+      destination: "Hamburg",
+      expectedOgLocale: "de_DE",
+      expectedOgAlternateLocale: "en_US",
+      expectedDuration: "7 Std. 12 Min.",
+      expectedTemperatureFragment: "4,2",
+      expectedSummaryHeading: "Routenübersicht",
+      expectedStopsHeading: "Günstige Tankstopps abseits der Autobahn",
+    },
+    {
+      locale: "en" as const,
+      origin: "Munich",
+      destination: "Hamburg",
+      expectedOgLocale: "en_US",
+      expectedOgAlternateLocale: "de_DE",
+      expectedDuration: "7 h 12 min",
+      expectedTemperatureFragment: "4.2",
+      expectedSummaryHeading: "Route overview",
+      expectedStopsHeading: "Off-exit fuel stops",
+    },
+  ]) {
+    test(`raw non-JS GET /${routeCase.locale}/route/munich-hamburg returns HTTP 200 ISR HTML with single localized h1, route SEO metadata, and real route metrics, closures, roadworks, weather, and fuel stops`, async ({
+      request,
+    }) => {
+      const expectedSiteUrl = resolveSiteUrl(process.env.SITE_URL);
+      const expectedDeHref = new URL("/de/route/munich-hamburg", expectedSiteUrl).href;
+      const expectedEnHref = new URL("/en/route/munich-hamburg", expectedSiteUrl).href;
+      const expectedCanonicalHref = new URL(
+        `/${routeCase.locale}/route/munich-hamburg`,
+        expectedSiteUrl,
+      ).href;
+      const expectedTitle = `${translate(routeCase.locale, "seo.routeTitle", {
+        origin: routeCase.origin,
+        destination: routeCase.destination,
+      })} | Bahnblick`;
+      const expectedDescription = translate(routeCase.locale, "seo.routeDescription", {
+        origin: routeCase.origin,
+        destination: routeCase.destination,
+      });
+      const expectedHeading = translate(routeCase.locale, "routePage.heading", {
+        origin: routeCase.origin,
+        destination: routeCase.destination,
+      });
+
+      const response = await request.get(`/${routeCase.locale}/route/munich-hamburg`, {
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toMatch(/^text\/html\b/i);
+      expect(response.headers()["cache-control"]).toMatch(/s-maxage=300\b/i);
+
+      const html = await response.text();
+      const domWindow = new Window({
+        settings: {
+          disableJavaScriptEvaluation: true,
+          disableJavaScriptFileLoading: true,
+          disableCSSFileLoading: true,
+          disableIframePageLoading: true,
+        },
+      });
+
+      try {
+        domWindow.document.write(html);
+        const { document } = domWindow;
+        const { head } = document;
+
+        expect(document.documentElement.getAttribute("lang")).toBe(routeCase.locale);
+
+        const h1Elements = document.querySelectorAll("h1");
+        expect(h1Elements).toHaveLength(1);
+        expect(h1Elements[0]?.textContent?.trim()).toBe(expectedHeading);
+        expect(document.querySelector("header h1")).toBeNull();
+
+        expect(document.title).toBe(expectedTitle);
+        expect(getUniqueHeadAttribute(head, 'meta[name="description"]', "content")).toBe(
+          expectedDescription,
+        );
+        expect(new URL(getUniqueHeadAttribute(head, 'link[rel="canonical"]', "href")).href).toBe(
+          expectedCanonicalHref,
+        );
+
+        expect(getHreflangMap(head)).toEqual({
+          de: expectedDeHref,
+          en: expectedEnHref,
+          "x-default": expectedEnHref,
+        });
+
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:title"]', "content")).toBe(
+          expectedTitle,
+        );
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:description"]', "content")).toBe(
+          expectedDescription,
+        );
+        expect(
+          new URL(getUniqueHeadAttribute(head, 'meta[property="og:url"]', "content")).href,
+        ).toBe(expectedCanonicalHref);
+        expect(getUniqueHeadAttribute(head, 'meta[property="og:locale"]', "content")).toBe(
+          routeCase.expectedOgLocale,
+        );
+        expect(
+          getUniqueHeadAttribute(head, 'meta[property="og:locale:alternate"]', "content"),
+        ).toBe(routeCase.expectedOgAlternateLocale);
+        expect(getUniqueHeadAttribute(head, 'meta[name="twitter:card"]', "content")).toBe(
+          "summary_large_image",
+        );
+        expect(getUniqueHeadAttribute(head, 'meta[name="twitter:title"]', "content")).toBe(
+          expectedTitle,
+        );
+
+        const bodyText = document.body.textContent ?? "";
+        expect(bodyText).toContain(routeCase.expectedSummaryHeading);
+        expect(bodyText).toContain(routeCase.expectedStopsHeading);
+        // Real route metrics, closures, roadworks, warnings, weather, and fuel stops without JS
+        expect(bodyText).toContain("756 km");
+        expect(bodyText).toContain(routeCase.expectedDuration);
+        expect(bodyText).toContain("A7 | AS Fulda-Mitte");
+        expect(bodyText).toContain("A7 | Kasseler Berge - Hann. Münden");
+        expect(bodyText).toContain("A7 | Kreuz Hannover-Ost");
+        expect(bodyText).toContain(routeCase.expectedTemperatureFragment);
+        expect(bodyText).toContain("JET Würzburg Heidingsfeld");
+      } finally {
+        await domWindow.close();
+      }
+    });
+  }
+
+  test("raw HTTP GET returns 404 for unknown route slugs and permanent 308 redirect to HTTP 200 canonical pages for mixed-case route slugs", async ({
+    request,
+    baseURL,
+  }) => {
+    for (const invalidPath of [
+      "/en/route/unknown-drive",
+      "/de/route/unknown-drive",
+      "/en/route/Unknown-Drive",
+      "/fr/route/munich-hamburg",
+    ]) {
+      const response = await request.get(invalidPath, { maxRedirects: 0 });
+      expect(response.status(), `Expected 404 for ${invalidPath}`).toBe(404);
+      expect(
+        response.headers()["location"],
+        `Expected no redirect for ${invalidPath}`,
+      ).toBeUndefined();
+    }
+
+    for (const redirectCase of [
+      { from: "/en/route/Munich-Hamburg", expectedPathname: "/en/route/munich-hamburg" },
+      { from: "/de/route/FRANKFURT-COLOGNE", expectedPathname: "/de/route/frankfurt-cologne" },
+    ]) {
+      const response = await request.get(redirectCase.from, { maxRedirects: 0 });
+      expect(response.status(), `Expected 308 permanent redirect for ${redirectCase.from}`).toBe(
+        308,
+      );
+      const location = response.headers()["location"];
+      expect(location, `Expected Location header for ${redirectCase.from}`).toBeDefined();
+      const resolved = new URL(location ?? "", baseURL);
+      expect(resolved.pathname, `Expected canonical redirect target for ${redirectCase.from}`).toBe(
+        redirectCase.expectedPathname,
+      );
+
+      const targetResponse = await request.get(redirectCase.expectedPathname, { maxRedirects: 0 });
+      expect(
+        targetResponse.status(),
+        `Expected canonical target ${redirectCase.expectedPathname} to return HTTP 200 (never 404)`,
+      ).toBe(200);
+    }
+  });
 });
