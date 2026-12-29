@@ -11,6 +11,9 @@ export const de = {
     corridorTitle: "{roadId} aktuell: Baustellen, Sperrungen & Tanken/EV",
     corridorDescription:
       "Aktuelle Verkehrslage auf der {roadId}: Sperrungen, Baustellen, Warnungen, DWD-Wetter, NINA-Meldungen sowie günstige Tank- und EV-Ladestopps.",
+    routeTitle: "{origin} – {destination}: Stau, Baustellen & Wetter",
+    routeDescription:
+      "Aktuelle Autobahn-Route {origin} nach {destination}: Sperrungen, Baustellen, DWD-Wetter, NINA-Warnungen sowie günstige Tank- und EV-Ladestopps.",
   },
   app: {
     tagline:
@@ -98,6 +101,11 @@ export const de = {
     heading: "Autobahn {roadId} — Aktuelle Verkehrslage",
     subtitle:
       "Aktuelle Sperrungen, Baustellen, Warnungen, Wetter sowie Tank- und Ladestopps auf der {roadId}.",
+  },
+  routePage: {
+    heading: "{origin} nach {destination} — Aktuelle Autobahn-Lage",
+    subtitle:
+      "Aktuelle Sperrungen, Baustellen, Verkehrswarnungen, ETA-Wetter sowie Tank- und Ladestopps von {origin} nach {destination}.",
   },
   fuelTypes: {
     e10: "E10",

@@ -54,13 +54,35 @@ export function mergeDegradedSources(...sourceLists: ReadonlyArray<readonly stri
   return merged;
 }
 
+export interface AssembleTripPlanOptions {
+  readonly routeDegraded?: boolean;
+}
+
+function createEmptyStops(vehicleType: VehicleFuelType): FuelEvStopsResult {
+  return {
+    vehicleType,
+    isDemoPrices: false,
+    fuelStops: [],
+    evStops: [],
+    degradedSources: [],
+  };
+}
+
 export async function assembleTripPlan(
   route: RouteContext,
   vehicleType: VehicleFuelType,
+  options?: AssembleTripPlanOptions,
 ): Promise<TripPlanResponse> {
+  const routeDegraded = options?.routeDegraded === true;
+  const skipRouteStopLookup =
+    routeDegraded || (route.mode === "trip" && route.geometry.length === 0);
+
   const [autobahn, rawIntelligence, combustionStops] = await Promise.all([
     withFallback(
-      () => getAutobahnFeed(route),
+      () =>
+        routeDegraded
+          ? getAutobahnFeed(route, { allowRoadWideFallback: true })
+          : getAutobahnFeed(route),
       (): AutobahnFeedResult =>
         createEmptyAutobahnFeed({
           roadsQueried: [...route.autobahnIds],
@@ -78,16 +100,15 @@ export async function assembleTripPlan(
     ),
     vehicleType === "ev"
       ? undefined
-      : withFallback(
-          () => findCombustionFuelStops(route, vehicleType),
-          (): FuelEvStopsResult => ({
-            vehicleType,
-            isDemoPrices: false,
-            fuelStops: [],
-            evStops: [],
-            degradedSources: ["tankerkoenig"],
-          }),
-        ),
+      : skipRouteStopLookup
+        ? createEmptyStops(vehicleType)
+        : withFallback(
+            () => findCombustionFuelStops(route, vehicleType),
+            (): FuelEvStopsResult => ({
+              ...createEmptyStops(vehicleType),
+              degradedSources: ["tankerkoenig"],
+            }),
+          ),
   ]);
 
   const summary = computeTripRiskSummary({
@@ -111,16 +132,12 @@ export async function assembleTripPlan(
 
   const stops: FuelEvStopsResult =
     combustionStops ??
-    withSyncFallback(
-      () => findEvRouteStops(route, autobahn),
-      (): FuelEvStopsResult => ({
-        vehicleType: "ev",
-        isDemoPrices: false,
-        fuelStops: [],
-        evStops: [],
-        degradedSources: [],
-      }),
-    );
+    (skipRouteStopLookup
+      ? createEmptyStops("ev")
+      : withSyncFallback(
+          () => findEvRouteStops(route, autobahn),
+          (): FuelEvStopsResult => createEmptyStops("ev"),
+        ));
 
   return {
     route,
@@ -128,6 +145,7 @@ export async function assembleTripPlan(
     intelligence,
     stops,
     degradedSources: mergeDegradedSources(
+      routeDegraded ? ["route"] : [],
       autobahn.degradedSources,
       intelligence.degradedSources,
       stops.degradedSources,

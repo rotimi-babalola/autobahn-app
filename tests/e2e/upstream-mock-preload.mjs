@@ -10,6 +10,40 @@ function loadJsonFixture(relativePath) {
 }
 
 const ROADS_FIXTURE = loadJsonFixture("autobahn/roads.json");
+const OSRM_MUNICH_HAMBURG_FIXTURE = loadJsonFixture("osrm/munich-hamburg-750km.json");
+const OSRM_FRANKFURT_COLOGNE_FIXTURE = {
+  code: "Ok",
+  routes: [
+    {
+      distance: 190_400,
+      duration: 7_200,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [8.6821, 50.1109],
+          [8.585, 50.048],
+          [8.332, 50.118],
+          [8.075, 50.381],
+          [7.612, 50.451],
+          [7.265, 50.642],
+          [7.0321, 50.9413],
+          [6.9603, 50.9375],
+        ],
+      },
+      legs: [
+        {
+          distance: 190_400,
+          duration: 7_200,
+          steps: [
+            { distance: 5_000, duration: 360, name: "B 43", ref: "B 43" },
+            { distance: 180_400, duration: 6_480, name: "Autobahn A3", ref: "A 3;E 35" },
+            { distance: 5_000, duration: 360, name: "A 559", ref: "A 559" },
+          ],
+        },
+      ],
+    },
+  ],
+};
 const A3_SERVICES = {
   roadworks: loadJsonFixture("autobahn/a3-roadworks.json"),
   closure: loadJsonFixture("autobahn/a3-closure.json"),
@@ -26,7 +60,7 @@ const A7_SERVICES = {
         title: "A7 | Kasseler Berge - Hann. Münden",
         subtitle: "Fahrbahnerneuerung",
         description: ["Verengte Fahrstreifen Richtung Norden"],
-        coordinate: { lat: "51.4180", long: "9.6420" },
+        coordinate: { lat: "51.4180", long: "9.6920" },
         isBlocked: "false",
         startTimestamp: "2026-04-12T06:00:00.000+0200",
       },
@@ -47,6 +81,14 @@ const A7_SERVICES = {
   },
   warning: {
     warning: [
+      {
+        identifier: "warn-a7-hannover",
+        title: "A7 | Kreuz Hannover-Ost",
+        subtitle: "Stau 4 km",
+        description: ["Hohes Verkehrsaufkommen Richtung Hamburg"],
+        coordinate: { lat: "52.4200", long: "9.7800" },
+        isBlocked: "false",
+      },
       {
         identifier: "warn-a7-elbtunnel",
         title: "A7 | Elbtunnel Hamburg",
@@ -165,6 +207,68 @@ function resolveUpstreamMock(rawUrl) {
 
   if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") {
     return null;
+  }
+
+  if (
+    parsed.origin === "https://router.project-osrm.org" &&
+    parsed.pathname.startsWith("/route/v1/driving/")
+  ) {
+    const coordSegment = parsed.pathname.slice("/route/v1/driving/".length);
+    const pairMatch =
+      /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?);(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(
+        coordSegment,
+      );
+    if (pairMatch) {
+      const originLon = Number(pairMatch[1]);
+      const originLat = Number(pairMatch[2]);
+      const destLon = Number(pairMatch[3]);
+      const destLat = Number(pairMatch[4]);
+
+      const isMunichHamburg =
+        Math.abs(originLat - 48.1351) < 0.05 &&
+        Math.abs(originLon - 11.582) < 0.05 &&
+        Math.abs(destLat - 53.5511) < 0.05 &&
+        Math.abs(destLon - 9.9937) < 0.05;
+      if (isMunichHamburg) {
+        return jsonResponse(OSRM_MUNICH_HAMBURG_FIXTURE);
+      }
+
+      const isFrankfurtCologne =
+        Math.abs(originLat - 50.1109) < 0.05 &&
+        Math.abs(originLon - 8.6821) < 0.05 &&
+        Math.abs(destLat - 50.9375) < 0.05 &&
+        Math.abs(destLon - 6.9603) < 0.05;
+      if (isFrankfurtCologne) {
+        return jsonResponse(OSRM_FRANKFURT_COLOGNE_FIXTURE);
+      }
+
+      const midLon = Number(((originLon + destLon) / 2).toFixed(4));
+      const midLat = Number(((originLat + destLat) / 2).toFixed(4));
+      return jsonResponse({
+        code: "Ok",
+        routes: [
+          {
+            distance: 320_000,
+            duration: 11_400,
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [originLon, originLat],
+                [midLon, midLat],
+                [destLon, destLat],
+              ],
+            },
+            legs: [
+              {
+                distance: 320_000,
+                duration: 11_400,
+                steps: [{ distance: 320_000, duration: 11_400, name: "Autobahn A3", ref: "A 3" }],
+              },
+            ],
+          },
+        ],
+      });
+    }
   }
 
   if (parsed.origin === "https://verkehr.autobahn.de") {

@@ -21,20 +21,30 @@ function createRequest(
 }
 
 describe("root locale negotiation middleware (src/middleware.ts)", () => {
-  it("scopes Next.js middleware matcher to root '/' and non-canonical corridor routes only", () => {
+  it("scopes Next.js middleware matcher to root '/' and non-canonical corridor/route slugs only", () => {
     expect(config.matcher).toEqual([
       "/",
       "/:locale(de|en)/autobahn/:roadId((?!a\\d{1,3}(?:$|\\.))[^/]+)",
+      "/:locale(de|en)/route/:slug((?![a-z0-9-]+(?:$|\\.))[^/]+)",
     ]);
 
-    const nonCanonicalSlugPattern = /^(?!a\d{1,3}(?:$|\.))[^/]+$/;
-    expect(nonCanonicalSlugPattern.test("a3")).toBe(false);
-    expect(nonCanonicalSlugPattern.test("a100")).toBe(false);
-    expect(nonCanonicalSlugPattern.test("a3.rsc")).toBe(false);
-    expect(nonCanonicalSlugPattern.test("a100.json")).toBe(false);
-    expect(nonCanonicalSlugPattern.test("A3")).toBe(true);
-    expect(nonCanonicalSlugPattern.test("a%203")).toBe(true);
-    expect(nonCanonicalSlugPattern.test("A%20100")).toBe(true);
+    const nonCanonicalCorridorPattern = /^(?!a\d{1,3}(?:$|\.))[^/]+$/;
+    expect(nonCanonicalCorridorPattern.test("a3")).toBe(false);
+    expect(nonCanonicalCorridorPattern.test("a100")).toBe(false);
+    expect(nonCanonicalCorridorPattern.test("a3.rsc")).toBe(false);
+    expect(nonCanonicalCorridorPattern.test("a100.json")).toBe(false);
+    expect(nonCanonicalCorridorPattern.test("A3")).toBe(true);
+    expect(nonCanonicalCorridorPattern.test("a%203")).toBe(true);
+    expect(nonCanonicalCorridorPattern.test("A%20100")).toBe(true);
+
+    const nonCanonicalRoutePattern = /^(?![a-z0-9-]+(?:$|\.))[^/]+$/;
+    expect(nonCanonicalRoutePattern.test("munich-hamburg")).toBe(false);
+    expect(nonCanonicalRoutePattern.test("munich-hamburg.rsc")).toBe(false);
+    expect(nonCanonicalRoutePattern.test("munich-hamburg.json")).toBe(false);
+    expect(nonCanonicalRoutePattern.test("unknown-drive")).toBe(false);
+    expect(nonCanonicalRoutePattern.test("Munich-Hamburg")).toBe(true);
+    expect(nonCanonicalRoutePattern.test("FRANKFURT-COLOGNE")).toBe(true);
+    expect(nonCanonicalRoutePattern.test("munich%20hamburg")).toBe(true);
   });
 
   it("redirects GET / with HTTP 307 and Vary: Accept-Language, Cookie honoring NEXT_LOCALE cookie over Accept-Language", () => {
@@ -146,6 +156,7 @@ describe("root locale negotiation middleware (src/middleware.ts)", () => {
       "/de",
       "/en",
       "/de/autobahn/a3",
+      "/en/route/munich-hamburg",
       "/fr",
       "/unknown",
       "/does-not-exist",
@@ -196,6 +207,44 @@ describe("root locale negotiation middleware (src/middleware.ts)", () => {
       "/en/autobahn/A999",
       "/fr/autobahn/A3",
       "/de/autobahn/%E0%A4%A",
+    ]) {
+      const response = middleware(createRequest(`https://bahnblick.de${passthroughPath}`));
+      expect(response.status, passthroughPath).toBe(200);
+      expect(response.headers.get("location"), passthroughPath).toBeNull();
+      expect(response.headers.get("x-middleware-next"), passthroughPath).toBe("1");
+    }
+  });
+
+  it("permanently redirects (308) non-canonical mixed-case or encoded popular route slugs while passing through unknown or invalid slugs", () => {
+    const redirectCases = [
+      {
+        from: "https://bahnblick.de/en/route/Munich-Hamburg",
+        expectedLocation: "https://bahnblick.de/en/route/munich-hamburg",
+      },
+      {
+        from: "https://bahnblick.de/de/route/FRANKFURT-COLOGNE?utm_source=search",
+        expectedLocation: "https://bahnblick.de/de/route/frankfurt-cologne?utm_source=search",
+      },
+      {
+        from: "https://bahnblick.de/en/route/%6dunich-hamburg",
+        expectedLocation: "https://bahnblick.de/en/route/munich-hamburg",
+      },
+    ];
+
+    for (const testCase of redirectCases) {
+      const response = middleware(createRequest(testCase.from));
+      expect(response.status, testCase.from).toBe(308);
+      expect(response.headers.get("location"), testCase.from).toBe(testCase.expectedLocation);
+    }
+
+    for (const passthroughPath of [
+      "/en/route/munich-hamburg",
+      "/de/route/munich-hamburg",
+      "/en/route/unknown-drive",
+      "/en/route/Unknown-Drive",
+      "/de/route/munich%20hamburg",
+      "/fr/route/Munich-Hamburg",
+      "/de/route/%E0%A4%A",
     ]) {
       const response = middleware(createRequest(`https://bahnblick.de${passthroughPath}`));
       expect(response.status, passthroughPath).toBe(200);

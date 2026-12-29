@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildCorridorMetadata, buildLocalizedMetadata, ROOT_VIEWPORT } from "@/lib/seo-metadata";
+import {
+  buildCorridorMetadata,
+  buildLocalizedMetadata,
+  buildRouteMetadata,
+  ROOT_VIEWPORT,
+} from "@/lib/seo-metadata";
+import { getTripPresetBySlug, listTripPresets } from "@/lib/trip-presets";
 
 const PUBLIC_DIR = path.resolve(import.meta.dirname, "../../../public");
 
@@ -356,6 +362,108 @@ describe("localized SEO metadata builder (src/lib/seo-metadata.ts)", () => {
     expect(enA3.twitter).not.toHaveProperty("images");
 
     expect(() => buildCorridorMetadata("en", "invalid")).toThrow(/Invalid Autobahn/i);
+  });
+
+  it("builds localized popular route metadata for every curated preset within SERP budgets, with localized city names, canonical URL, and reciprocal hreflang alternates", () => {
+    vi.stubEnv("SITE_URL", "https://bahnblick.de");
+
+    const munichHamburg = getTripPresetBySlug("munich-hamburg")!;
+    const deRoute = buildRouteMetadata("de", munichHamburg);
+    const enRoute = buildRouteMetadata("en", munichHamburg);
+
+    expect(typeof deRoute.title).toBe("string");
+    expect(typeof enRoute.title).toBe("string");
+    expect(deRoute.title).toContain("München");
+    expect(deRoute.title).toContain("Hamburg");
+    expect(enRoute.title).toContain("Munich");
+    expect(enRoute.title).toContain("Hamburg");
+    expect(deRoute.title).not.toBe(enRoute.title);
+    expect(deRoute.description).not.toBe(enRoute.description);
+
+    expect(deRoute.alternates).toEqual({
+      canonical: "/de/route/munich-hamburg",
+      languages: {
+        de: "/de/route/munich-hamburg",
+        en: "/en/route/munich-hamburg",
+        "x-default": "/en/route/munich-hamburg",
+      },
+    });
+    expect(enRoute.alternates).toEqual({
+      canonical: "/en/route/munich-hamburg",
+      languages: {
+        de: "/de/route/munich-hamburg",
+        en: "/en/route/munich-hamburg",
+        "x-default": "/en/route/munich-hamburg",
+      },
+    });
+
+    expect(deRoute.openGraph?.url).toBe("/de/route/munich-hamburg");
+    expect(deRoute.openGraph?.title).toBe(`${String(deRoute.title)} | Bahnblick`);
+    expect(deRoute.openGraph?.locale).toBe("de_DE");
+    expect(deRoute.openGraph?.alternateLocale).toEqual(["en_US"]);
+    expect(deRoute.openGraph).not.toHaveProperty("images");
+    expect(deRoute.twitter?.title).toBe(`${String(deRoute.title)} | Bahnblick`);
+    expect(deRoute.twitter).not.toHaveProperty("images");
+
+    expect(enRoute.openGraph?.url).toBe("/en/route/munich-hamburg");
+    expect(enRoute.openGraph?.title).toBe(`${String(enRoute.title)} | Bahnblick`);
+    expect(enRoute.openGraph?.locale).toBe("en_US");
+    expect(enRoute.openGraph?.alternateLocale).toEqual(["de_DE"]);
+    expect(enRoute.openGraph).not.toHaveProperty("images");
+    expect(enRoute.twitter?.title).toBe(`${String(enRoute.title)} | Bahnblick`);
+    expect(enRoute.twitter).not.toHaveProperty("images");
+
+    const seenEnTitles = new Set<string>();
+    const seenDeTitles = new Set<string>();
+    const seenEnDescriptions = new Set<string>();
+    const seenDeDescriptions = new Set<string>();
+
+    for (const preset of listTripPresets()) {
+      const enMeta = buildRouteMetadata("en", preset);
+      const deMeta = buildRouteMetadata("de", preset);
+
+      const renderedEnTitle = `${String(enMeta.title)} | Bahnblick`;
+      const renderedDeTitle = `${String(deMeta.title)} | Bahnblick`;
+      const enDesc = enMeta.description as string;
+      const deDesc = deMeta.description as string;
+
+      expect(renderedEnTitle.length, `EN title length for ${preset.slug}`).toBeGreaterThanOrEqual(
+        50,
+      );
+      expect(renderedEnTitle.length, `EN title length for ${preset.slug}`).toBeLessThanOrEqual(65);
+      expect(renderedDeTitle.length, `DE title length for ${preset.slug}`).toBeGreaterThanOrEqual(
+        50,
+      );
+      expect(renderedDeTitle.length, `DE title length for ${preset.slug}`).toBeLessThanOrEqual(65);
+
+      expect(enDesc.length, `EN description length for ${preset.slug}`).toBeGreaterThanOrEqual(130);
+      expect(enDesc.length, `EN description length for ${preset.slug}`).toBeLessThanOrEqual(160);
+      expect(deDesc.length, `DE description length for ${preset.slug}`).toBeGreaterThanOrEqual(130);
+      expect(deDesc.length, `DE description length for ${preset.slug}`).toBeLessThanOrEqual(160);
+
+      expect(`${String(enMeta.title)} ${enDesc}`).toMatch(/Autobahn/);
+      expect(`${String(enMeta.title)} ${enDesc}`).toMatch(/closures/i);
+      expect(`${String(enMeta.title)} ${enDesc}`).toMatch(/roadworks/i);
+      expect(`${String(enMeta.title)} ${enDesc}`).toMatch(/weather/i);
+      expect(`${String(enMeta.title)} ${enDesc}`).toMatch(/fuel/i);
+      expect(`${String(enMeta.title)} ${enDesc}`).toMatch(/\bEV\b/);
+
+      expect(`${String(deMeta.title)} ${deDesc}`).toMatch(/Autobahn/);
+      expect(`${String(deMeta.title)} ${deDesc}`).toMatch(/Sperrungen/);
+      expect(`${String(deMeta.title)} ${deDesc}`).toMatch(/Baustellen/);
+      expect(`${String(deMeta.title)} ${deDesc}`).toMatch(/Wetter/);
+      expect(`${String(deMeta.title)} ${deDesc}`).toMatch(/Tank/i);
+      expect(`${String(deMeta.title)} ${deDesc}`).toMatch(/\bEV\b/);
+
+      expect(seenEnTitles.has(renderedEnTitle)).toBe(false);
+      expect(seenDeTitles.has(renderedDeTitle)).toBe(false);
+      expect(seenEnDescriptions.has(enDesc)).toBe(false);
+      expect(seenDeDescriptions.has(deDesc)).toBe(false);
+      seenEnTitles.add(renderedEnTitle);
+      seenDeTitles.add(renderedDeTitle);
+      seenEnDescriptions.add(enDesc);
+      seenDeDescriptions.add(deDesc);
+    }
   });
 
   it("rejects browser runtimes and invalid SITE_URL values via server-only enforcement", async () => {

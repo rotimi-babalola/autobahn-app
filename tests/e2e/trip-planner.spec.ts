@@ -1,7 +1,9 @@
+import { translate } from "@/i18n/translate";
 import { expect, test } from "./fixtures";
 import {
   expectMapReady,
   expectMobileMapLayeringClearance,
+  expectTouchTargetAtLeast44,
   gotoHydratedApp,
   isMobileProject,
   LOCAL_DATETIME_PATTERN,
@@ -357,6 +359,175 @@ test.describe("Core A->B Trip Planner E2E", () => {
 
       await page.keyboard.press("Escape");
       await expect(closureDialog).toHaveCount(0);
+    });
+  });
+
+  test("hydrates SSR popular route page /en/route/munich-hamburg with pre-filled inputs, supports swap/vehicle/departure re-submit, preserves state across EN <-> DE, resets on sibling route navigation, and meets mobile touch targets", async ({
+    page,
+    offlineApi,
+    runtimeHealth,
+  }, testInfo) => {
+    const isMobile = isMobileProject(testInfo);
+
+    await test.step("Hydrate /en/route/munich-hamburg with pre-populated origin/destination and zero /api/trip fetch on mount", async () => {
+      await gotoHydratedApp(page, "/en/route/munich-hamburg");
+
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page).toHaveTitle(
+        `${translate("en", "seo.routeTitle", { origin: "Munich", destination: "Hamburg" })} | Bahnblick`,
+      );
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("en", "routePage.heading", { origin: "Munich", destination: "Hamburg" }),
+      );
+
+      expect(offlineApi.tripRequests).toHaveLength(0);
+
+      await expect(
+        page
+          .getByRole("tablist", { name: "Planning mode" })
+          .getByRole("tab", { name: "Trip Planner" }),
+      ).toHaveAttribute("aria-selected", "true");
+
+      const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
+      await expect(tripPanel.getByRole("combobox", { name: "Origin" })).toHaveValue(
+        "München, Bayern",
+      );
+      await expect(tripPanel.getByRole("combobox", { name: "Destination" })).toHaveValue("Hamburg");
+
+      // Compact sidebar preserves only the 3 featured presets
+      await expect(tripPanel.getByRole("button", { name: "München → Hamburg" })).toBeVisible();
+      await expect(tripPanel.getByRole("button", { name: "Frankfurt → Köln" })).toBeVisible();
+      await expect(tripPanel.getByRole("button", { name: "Berlin → München" })).toBeVisible();
+
+      const summaryBanner = page.getByRole("region", { name: "Trip risk summary" });
+      await expect(summaryBanner.getByRole("heading", { name: "Route overview" })).toBeVisible();
+      await expect(summaryBanner.getByText("756 km", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "A7 | AS Fulda-Mitte" })).toBeVisible();
+      await expect(
+        page
+          .getByRole("region", { name: "Off-exit fuel stops" })
+          .getByRole("heading", { name: "JET Würzburg Heidingsfeld" }),
+      ).toBeVisible();
+    });
+
+    await test.step("Swap endpoints, switch vehicle to Diesel, update departure, and re-submit", async () => {
+      const tripPanel = page.getByRole("tabpanel", { name: "Trip Planner" });
+
+      await tripPanel.getByRole("button", { name: "Swap origin and destination" }).click();
+      await expect(tripPanel.getByRole("combobox", { name: "Origin" })).toHaveValue("Hamburg");
+      await expect(tripPanel.getByRole("combobox", { name: "Destination" })).toHaveValue(
+        "München, Bayern",
+      );
+
+      const departureInput = tripPanel.getByLabel("Departure", { exact: true });
+      await departureInput.fill("2026-11-16T14:15");
+
+      const vehicleGroup = tripPanel.getByRole("radiogroup", { name: "Vehicle fuel / power" });
+      await vehicleGroup.getByRole("radio", { name: "Diesel", exact: true }).click();
+      await expect(
+        vehicleGroup.getByRole("radio", { name: "Diesel", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      const tripResponsePromise = waitForApiResponse(page, { path: "/api/trip", method: "POST" });
+      await tripPanel.getByRole("button", { name: "Plan trip" }).click();
+      await tripResponsePromise;
+
+      expect(offlineApi.tripRequests).toHaveLength(1);
+      expect(offlineApi.tripRequests[0]).toMatchObject({
+        origin: { lat: 53.5511, lon: 9.9937 },
+        destination: { lat: 48.1351, lon: 11.582 },
+        vehicleType: "diesel",
+      });
+      expect(Date.parse(offlineApi.tripRequests[0]?.departureIso ?? "")).toBe(
+        Date.parse("2026-11-16T14:15"),
+      );
+    });
+
+    await test.step("Switch EN -> DE preserving /de/route/munich-hamburg path, swapped endpoints, Diesel state, and zero extra API calls", async () => {
+      await page
+        .getByRole("group", { name: "Language" })
+        .getByRole("button", { name: "Switch language to German" })
+        .click();
+
+      await expect(page).toHaveURL(/\/de\/route\/munich-hamburg$/);
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page).toHaveTitle(
+        `${translate("de", "seo.routeTitle", { origin: "München", destination: "Hamburg" })} | Bahnblick`,
+      );
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("de", "routePage.heading", { origin: "München", destination: "Hamburg" }),
+      );
+
+      const tripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
+      await expect(tripPanelDe.getByRole("combobox", { name: "Start" })).toHaveValue("Hamburg");
+      await expect(tripPanelDe.getByRole("combobox", { name: "Ziel" })).toHaveValue(
+        "München, Bayern",
+      );
+      await expect(
+        tripPanelDe
+          .getByRole("radiogroup", { name: "Antrieb / Kraftstoff" })
+          .getByRole("radio", { name: "Diesel", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      expect(offlineApi.tripRequests).toHaveLength(1);
+    });
+
+    if (isMobile) {
+      await test.step("Verify mobile bottom sheet collapse/expand, Map/List switcher, and >= 44px touch targets", async () => {
+        const controlsPanel = page.getByRole("complementary", {
+          name: "Routenplanung und Ergebnisse",
+        });
+        const mobileSwitcher = page.getByRole("group", { name: "Ansicht wechseln" });
+        const mapButton = mobileSwitcher.getByRole("button", { name: "Karte", exact: true });
+        const listButton = mobileSwitcher.getByRole("button", { name: "Liste", exact: true });
+        const brandLink = page.locator("header a");
+        const tripPanelDe = page.getByRole("tabpanel", { name: "Routenplaner" });
+        const swapButton = tripPanelDe.getByRole("button", { name: "Start und Ziel tauschen" });
+        const submitButton = tripPanelDe.getByRole("button", { name: "Route planen" });
+
+        await expectTouchTargetAtLeast44(brandLink, "Mobile brand home link");
+        await expectTouchTargetAtLeast44(mapButton, "Mobile Map switcher button");
+        await expectTouchTargetAtLeast44(listButton, "Mobile List switcher button");
+        await expectTouchTargetAtLeast44(swapButton, "Trip swap endpoints button");
+        await expectTouchTargetAtLeast44(submitButton, "Trip submit button");
+
+        await mapButton.click();
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "map");
+
+        await listButton.click();
+        await expect(controlsPanel).toHaveAttribute("data-mobile-view", "list");
+      });
+    }
+
+    await test.step("Navigate to sibling route /de/route/frankfurt-cologne and verify clean state reset with Frankfurt-Cologne live data", async () => {
+      await gotoHydratedApp(page, "/de/route/frankfurt-cologne");
+
+      await expect(page.locator("html")).toHaveAttribute("lang", "de");
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        translate("de", "routePage.heading", { origin: "Frankfurt", destination: "Köln" }),
+      );
+
+      const tripPanelFc = page.getByRole("tabpanel", { name: "Routenplaner" });
+      await expect(tripPanelFc.getByRole("combobox", { name: "Start" })).toHaveValue(
+        "Frankfurt am Main, Hessen",
+      );
+      await expect(tripPanelFc.getByRole("combobox", { name: "Ziel" })).toHaveValue(
+        "Köln, Nordrhein-Westfalen",
+      );
+      await expect(
+        tripPanelFc
+          .getByRole("radiogroup", { name: "Antrieb / Kraftstoff" })
+          .getByRole("radio", { name: "E10", exact: true }),
+      ).toHaveAttribute("aria-checked", "true");
+
+      const summaryDe = page.getByRole("region", { name: "Risikobewertung der Fahrt" });
+      await expect(summaryDe.getByText("190 km", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "A3 | Kreuz Köln-Ost" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "A7 | AS Fulda-Mitte" })).toHaveCount(0);
+      runtimeHealth.assertClean();
     });
   });
 });

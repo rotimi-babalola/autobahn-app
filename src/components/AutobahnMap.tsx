@@ -43,6 +43,17 @@ function formatReadyAnnouncement(
     return t("map.corridorReady", { road });
   }
 
+  if (
+    !Number.isFinite(route.distanceKm) ||
+    route.distanceKm <= 0 ||
+    !Number.isFinite(route.durationMinutes) ||
+    route.durationMinutes <= 0
+  ) {
+    return route.autobahnIds.length > 0
+      ? t("map.corridorReady", { road: route.autobahnIds.join(", ") })
+      : null;
+  }
+
   return t("map.routeReady", {
     distance: format.distanceKm(route.distanceKm),
     duration: format.durationMinutes(route.durationMinutes),
@@ -93,9 +104,11 @@ function MapFallbackSurface({
                   {requestState.plan.route.autobahnIds.join(" · ")}
                 </p>
               ) : null}
-              <p role="status" aria-live="polite" className="tabular-nums text-sm text-ink-body">
-                {readyAnnouncement}
-              </p>
+              {readyAnnouncement ? (
+                <p role="status" aria-live="polite" className="tabular-nums text-sm text-ink-body">
+                  {readyAnnouncement}
+                </p>
+              ) : null}
             </div>
           ) : (
             <p className="text-sm leading-5 text-ink-body">{t("map.empty")}</p>

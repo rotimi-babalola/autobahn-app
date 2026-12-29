@@ -23,6 +23,9 @@ export const en = {
     corridorTitle: "{roadId} Live: Closures, Roadworks, Weather & Fuel/EV",
     corridorDescription:
       "Live {roadId} Autobahn conditions: active closures, roadworks, traffic warnings, ETA DWD weather, NINA alerts, and off-exit fuel or EV charging stops.",
+    routeTitle: "{origin} to {destination}: Live Autobahn Traffic",
+    routeDescription:
+      "Live {origin} to {destination} Autobahn route: active closures, roadworks, ETA DWD weather, NINA alerts, and cheap off-exit fuel or EV stops.",
   },
   app: {
     tagline:
@@ -109,6 +112,11 @@ export const en = {
     heading: "Autobahn {roadId} — Live Conditions",
     subtitle:
       "Current closures, roadworks, traffic warnings, weather, and fuel or EV stops along the {roadId}.",
+  },
+  routePage: {
+    heading: "{origin} to {destination} — Live Autobahn Conditions",
+    subtitle:
+      "Live closures, roadworks, traffic warnings, ETA weather, and off-exit fuel or EV stops from {origin} to {destination}.",
   },
   fuelTypes: {
     e10: "E10",
