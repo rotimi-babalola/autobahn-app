@@ -1,6 +1,14 @@
 "use client";
 
-import { memo, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useI18n } from "@/i18n/provider";
 import type { AutobahnFeedResult, AutobahnItem } from "@/modules/autobahn-feed/types";
 import type { TripIntelligenceResult } from "@/modules/trip-intelligence/types";
@@ -202,6 +210,251 @@ function findFocusedItemIndex(
   return { index: -1, needsRoadReset: false };
 }
 
+function getFocusedIdForCategory(
+  category: TimelineCategory,
+  focusedItem: MapFocusTarget | null,
+): string | null {
+  if (focusedItem === null) {
+    return null;
+  }
+  if (isRoadEventCategory(category)) {
+    return focusedItem.kind === ROAD_EVENT_TAB_CONFIG[category].kind ? focusedItem.id : null;
+  }
+  if (category === "weather" && focusedItem.kind === "weather_segment") {
+    return focusedItem.id;
+  }
+  return null;
+}
+
+interface TimelinePanelProps {
+  readonly category: TimelineCategory;
+  readonly panelId: string;
+  readonly tabId: string;
+  readonly isSelected: boolean;
+  readonly visibleCount: number;
+  readonly selectedRoad: string | null;
+  readonly focusedItemId: string | null;
+  readonly autobahn: AutobahnFeedResult;
+  readonly intelligence: TripIntelligenceResult;
+  readonly onSelectRoad: (nextRoad: string | null) => void;
+  readonly onShowMore: (totalItems: number) => void;
+  readonly onShowAll: (totalItems: number) => void;
+  readonly onFocusItem: (target: MapFocusTarget | null) => void;
+}
+
+const TimelinePanel = memo(function TimelinePanel({
+  category,
+  panelId,
+  tabId,
+  isSelected,
+  visibleCount,
+  selectedRoad,
+  focusedItemId,
+  autobahn,
+  intelligence,
+  onSelectRoad,
+  onShowMore,
+  onShowAll,
+  onFocusItem,
+}: TimelinePanelProps) {
+  const { format, t } = useI18n();
+
+  const renderPaginatedList = <T,>(
+    items: readonly T[],
+    emptyMessage: string,
+    getKey: (item: T, index: number) => string,
+    renderItem: (item: T) => ReactNode,
+  ): ReactNode => {
+    if (items.length === 0) {
+      return <TimelineEmptyState message={emptyMessage} />;
+    }
+
+    const shownItems = items.slice(0, visibleCount);
+    const remainingCount = items.length - shownItems.length;
+    const nextBatch = Math.min(TIMELINE_PAGE_INCREMENT, remainingCount);
+
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        {renderTimelineList(shownItems, emptyMessage, getKey, renderItem)}
+
+        {remainingCount > 0 ? (
+          <div
+            data-timeline-pagination="true"
+            className="flex min-w-0 flex-col items-center gap-2 pt-1"
+          >
+            <p className="tabular-nums text-xs text-ink-body">
+              {t("timeline.showingCount", {
+                shown: format.number(shownItems.length),
+                total: format.number(items.length),
+              })}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                data-timeline-show-more="true"
+                onClick={() => onShowMore(items.length)}
+                className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+              >
+                {t("timeline.showMore", { count: format.number(nextBatch) })}
+              </button>
+              {remainingCount > TIMELINE_PAGE_INCREMENT ? (
+                <button
+                  type="button"
+                  data-timeline-show-all="true"
+                  onClick={() => onShowAll(items.length)}
+                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+                >
+                  {t("timeline.showAll", { total: format.number(items.length) })}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  let content: ReactNode;
+  switch (category) {
+    case "closures":
+    case "warnings":
+    case "roadworks": {
+      const config = ROAD_EVENT_TAB_CONFIG[category];
+      const allItems = config.getItems(autobahn);
+      const roadOptions = getRoadFilterOptions(allItems);
+      const activeRoadFilter =
+        selectedRoad !== null && roadOptions.some((option) => option.roadId === selectedRoad)
+          ? selectedRoad
+          : null;
+      const filteredItems =
+        activeRoadFilter === null
+          ? allItems
+          : allItems.filter((item) => item.roadId.trim() === activeRoadFilter);
+
+      content = (
+        <div className="flex min-w-0 flex-col gap-3">
+          {roadOptions.length >= 2 ? (
+            <div
+              role="group"
+              aria-label={t("timeline.filterByRoadLabel")}
+              data-road-filter="true"
+              className="flex min-w-0 flex-wrap items-center gap-1.5"
+            >
+              <button
+                type="button"
+                aria-pressed={activeRoadFilter === null}
+                data-road-filter-option="all"
+                onClick={() => onSelectRoad(null)}
+                className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
+                  activeRoadFilter === null
+                    ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
+                    : "bg-surface-soft text-ink hover:bg-surface-pressed"
+                }`}
+              >
+                <span>{t("timeline.filterAllRoads")}</span>
+                <span
+                  className={`tabular-nums inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 py-0.5 text-[11px] font-medium leading-4 ${
+                    activeRoadFilter === null
+                      ? "bg-uber-black-elevated text-canvas"
+                      : "bg-canvas text-ink"
+                  }`}
+                >
+                  {format.number(allItems.length)}
+                </span>
+              </button>
+
+              {roadOptions.map((option) => {
+                const isActive = activeRoadFilter === option.roadId;
+                return (
+                  <button
+                    key={option.roadId}
+                    type="button"
+                    aria-pressed={isActive}
+                    data-road-filter-option={option.roadId}
+                    onClick={() => onSelectRoad(option.roadId)}
+                    className={`inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
+                      isActive
+                        ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
+                        : "bg-surface-soft text-ink hover:bg-surface-pressed"
+                    }`}
+                  >
+                    <span className="tabular-nums">{option.roadId}</span>
+                    <span
+                      className={`tabular-nums inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 py-0.5 text-[11px] font-medium leading-4 ${
+                        isActive ? "bg-uber-black-elevated text-canvas" : "bg-canvas text-ink"
+                      }`}
+                    >
+                      {format.number(option.count)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {renderPaginatedList(
+            filteredItems,
+            t(config.emptyKey),
+            (item) => item.id,
+            (item) => (
+              <RoadEventCard
+                item={item}
+                categoryKind={config.kind}
+                isFocused={focusedItemId === item.id}
+                onFocusItem={onFocusItem}
+              />
+            ),
+          )}
+        </div>
+      );
+      break;
+    }
+    case "alerts":
+      content = renderPaginatedList(
+        intelligence.alerts,
+        t("alerts.empty"),
+        (alert) => alert.id,
+        (alert) => <AlertCard alert={alert} />,
+      );
+      break;
+    case "holidays":
+      content = renderPaginatedList(
+        intelligence.holidayAdvisories,
+        t("holidays.empty"),
+        (advisory, index) =>
+          `${advisory.state}-${advisory.kind}-${advisory.name}-${advisory.startDate}-${advisory.endDate}-${index}`,
+        (advisory) => <HolidayCard advisory={advisory} />,
+      );
+      break;
+    case "weather":
+      content = renderPaginatedList(
+        intelligence.weatherAlongRoute,
+        t("weather.empty"),
+        (segment) => `${segment.waypointIndex}-${segment.etaIso}`,
+        (segment) => (
+          <WeatherSegmentCard
+            segment={segment}
+            isFocused={focusedItemId === String(segment.waypointIndex)}
+            onFocusItem={onFocusItem}
+          />
+        ),
+      );
+      break;
+  }
+
+  return (
+    <div
+      id={panelId}
+      role="tabpanel"
+      aria-labelledby={tabId}
+      hidden={!isSelected}
+      className="min-w-0"
+    >
+      {content}
+    </div>
+  );
+});
+
 interface TabSelectionState {
   readonly plan: RouteEventsTimelinePlan;
   readonly focusedItem: MapFocusTarget | null;
@@ -269,7 +522,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     });
   }
 
-  const setActiveTab = (nextTab: TimelineCategory) => {
+  const setActiveTab = useCallback((nextTab: TimelineCategory) => {
     setSelection((prev) =>
       prev.activeTab === nextTab
         ? prev
@@ -280,9 +533,9 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
             visibleCount: INITIAL_VISIBLE_TIMELINE_ITEMS,
           },
     );
-  };
+  }, []);
 
-  const setSelectedRoad = (nextRoad: string | null) => {
+  const setSelectedRoad = useCallback((nextRoad: string | null) => {
     setSelection((prev) =>
       prev.selectedRoad === nextRoad
         ? prev
@@ -292,76 +545,21 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
             visibleCount: INITIAL_VISIBLE_TIMELINE_ITEMS,
           },
     );
-  };
+  }, []);
 
-  const showMoreItems = (totalItems: number) => {
+  const showMoreItems = useCallback((totalItems: number) => {
     setSelection((prev) => ({
       ...prev,
       visibleCount: Math.min(totalItems, prev.visibleCount + TIMELINE_PAGE_INCREMENT),
     }));
-  };
+  }, []);
 
-  const showAllItems = (totalItems: number) => {
+  const showAllItems = useCallback((totalItems: number) => {
     setSelection((prev) => ({
       ...prev,
       visibleCount: totalItems,
     }));
-  };
-
-  const renderPaginatedList = <T,>(
-    items: readonly T[],
-    emptyMessage: string,
-    getKey: (item: T, index: number) => string,
-    renderItem: (item: T) => ReactNode,
-  ): ReactNode => {
-    if (items.length === 0) {
-      return <TimelineEmptyState message={emptyMessage} />;
-    }
-
-    const shownItems = items.slice(0, visibleCount);
-    const remainingCount = items.length - shownItems.length;
-    const nextBatch = Math.min(TIMELINE_PAGE_INCREMENT, remainingCount);
-
-    return (
-      <div className="flex min-w-0 flex-col gap-3">
-        {renderTimelineList(shownItems, emptyMessage, getKey, renderItem)}
-
-        {remainingCount > 0 ? (
-          <div
-            data-timeline-pagination="true"
-            className="flex min-w-0 flex-col items-center gap-2 pt-1"
-          >
-            <p className="tabular-nums text-xs text-ink-body">
-              {t("timeline.showingCount", {
-                shown: format.number(shownItems.length),
-                total: format.number(items.length),
-              })}
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                data-timeline-show-more="true"
-                onClick={() => showMoreItems(items.length)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill bg-surface-soft px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
-              >
-                {t("timeline.showMore", { count: format.number(nextBatch) })}
-              </button>
-              {remainingCount > TIMELINE_PAGE_INCREMENT ? (
-                <button
-                  type="button"
-                  data-timeline-show-all="true"
-                  onClick={() => showAllItems(items.length)}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
-                >
-                  {t("timeline.showAll", { total: format.number(items.length) })}
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-      </div>
-    );
-  };
+  }, []);
 
   const tabLabels: Readonly<Record<TimelineCategory, string>> = {
     closures: t("timeline.closuresTab"),
@@ -384,134 +582,6 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     }
     setActiveTab(nextCategory);
     tabRefs.current[nextCategory]?.focus();
-  };
-
-  const renderPanelContent = (category: TimelineCategory): ReactNode => {
-    switch (category) {
-      case "closures":
-      case "warnings":
-      case "roadworks": {
-        const config = ROAD_EVENT_TAB_CONFIG[category];
-        const allItems = config.getItems(autobahn);
-        const roadOptions = getRoadFilterOptions(allItems);
-        const activeRoadFilter =
-          selectedRoad !== null && roadOptions.some((option) => option.roadId === selectedRoad)
-            ? selectedRoad
-            : null;
-        const filteredItems =
-          activeRoadFilter === null
-            ? allItems
-            : allItems.filter((item) => item.roadId.trim() === activeRoadFilter);
-
-        return (
-          <div className="flex min-w-0 flex-col gap-3">
-            {roadOptions.length >= 2 ? (
-              <div
-                role="group"
-                aria-label={t("timeline.filterByRoadLabel")}
-                data-road-filter="true"
-                className="flex min-w-0 flex-wrap items-center gap-1.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={activeRoadFilter === null}
-                  data-road-filter-option="all"
-                  onClick={() => setSelectedRoad(null)}
-                  className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
-                    activeRoadFilter === null
-                      ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-                      : "bg-surface-soft text-ink hover:bg-surface-pressed"
-                  }`}
-                >
-                  <span>{t("timeline.filterAllRoads")}</span>
-                  <span
-                    className={`tabular-nums inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 py-0.5 text-[11px] font-medium leading-4 ${
-                      activeRoadFilter === null
-                        ? "bg-uber-black-elevated text-canvas"
-                        : "bg-canvas text-ink"
-                    }`}
-                  >
-                    {format.number(allItems.length)}
-                  </span>
-                </button>
-
-                {roadOptions.map((option) => {
-                  const isActive = activeRoadFilter === option.roadId;
-                  return (
-                    <button
-                      key={option.roadId}
-                      type="button"
-                      aria-pressed={isActive}
-                      data-road-filter-option={option.roadId}
-                      onClick={() => setSelectedRoad(option.roadId)}
-                      className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black ${
-                        isActive
-                          ? "bg-uber-black text-canvas hover:bg-uber-black-elevated"
-                          : "bg-surface-soft text-ink hover:bg-surface-pressed"
-                      }`}
-                    >
-                      <span className="tabular-nums">{option.roadId}</span>
-                      <span
-                        className={`tabular-nums inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 py-0.5 text-[11px] font-medium leading-4 ${
-                          isActive ? "bg-uber-black-elevated text-canvas" : "bg-canvas text-ink"
-                        }`}
-                      >
-                        {format.number(option.count)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            {renderPaginatedList(
-              filteredItems,
-              t(config.emptyKey),
-              (item) => item.id,
-              (item) => (
-                <RoadEventCard
-                  item={item}
-                  categoryKind={config.kind}
-                  isFocused={focusedItem?.kind === config.kind && focusedItem.id === item.id}
-                  onFocusItem={onFocusItem}
-                />
-              ),
-            )}
-          </div>
-        );
-      }
-      case "alerts":
-        return renderPaginatedList(
-          intelligence.alerts,
-          t("alerts.empty"),
-          (alert) => alert.id,
-          (alert) => <AlertCard alert={alert} />,
-        );
-      case "holidays":
-        return renderPaginatedList(
-          intelligence.holidayAdvisories,
-          t("holidays.empty"),
-          (advisory, index) =>
-            `${advisory.state}-${advisory.kind}-${advisory.name}-${advisory.startDate}-${advisory.endDate}-${index}`,
-          (advisory) => <HolidayCard advisory={advisory} />,
-        );
-      case "weather":
-        return renderPaginatedList(
-          intelligence.weatherAlongRoute,
-          t("weather.empty"),
-          (segment) => `${segment.waypointIndex}-${segment.etaIso}`,
-          (segment) => {
-            const focusId = String(segment.waypointIndex);
-            return (
-              <WeatherSegmentCard
-                segment={segment}
-                isFocused={focusedItem?.kind === "weather_segment" && focusedItem.id === focusId}
-                onFocusItem={onFocusItem}
-              />
-            );
-          },
-        );
-    }
   };
 
   const heading = t("timeline.heading");
@@ -565,16 +635,22 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
         const panelId = `${baseId}-panel-${category}`;
 
         return (
-          <div
+          <TimelinePanel
             key={category}
-            id={panelId}
-            role="tabpanel"
-            aria-labelledby={tabId}
-            hidden={!isSelected}
-            className="min-w-0"
-          >
-            {isSelected ? renderPanelContent(category) : null}
-          </div>
+            category={category}
+            panelId={panelId}
+            tabId={tabId}
+            isSelected={isSelected}
+            visibleCount={isSelected ? visibleCount : INITIAL_VISIBLE_TIMELINE_ITEMS}
+            selectedRoad={isSelected ? selectedRoad : null}
+            focusedItemId={getFocusedIdForCategory(category, focusedItem)}
+            autobahn={autobahn}
+            intelligence={intelligence}
+            onSelectRoad={setSelectedRoad}
+            onShowMore={showMoreItems}
+            onShowAll={showAllItems}
+            onFocusItem={onFocusItem}
+          />
         );
       })}
     </section>

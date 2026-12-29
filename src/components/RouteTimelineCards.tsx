@@ -359,7 +359,7 @@ export function RoadEventDetails({
               aria-expanded={isExpanded}
               aria-controls={detailsId}
               onClick={() => setIsExpanded((prev) => !prev)}
-              className="-ms-2.5 inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
+              className="-ms-2.5 inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-1.5 rounded-pill px-2.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-uber-black"
             >
               <ChevronDownIcon expanded={isExpanded} />
               <span>

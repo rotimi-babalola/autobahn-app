@@ -38,12 +38,32 @@ function getAlternateOpenGraphLocales(locale: Locale): string[] {
   );
 }
 
-export function buildLocalizedMetadata(locale: Locale, subPath = ""): Metadata {
+export interface LocalizedMetadataOverrides {
+  readonly title?: string;
+  readonly description?: string;
+}
+
+function normalizeOptionalOverride(value: string | undefined): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function buildLocalizedMetadata(
+  locale: Locale,
+  subPath = "",
+  overrides?: LocalizedMetadataOverrides,
+): Metadata {
   assertServerRuntime("Localized SEO metadata");
   const { SITE_URL } = getServerEnv();
   const { seo } = getDictionary(locale);
   const cleanSubPath = stripQueryAndHash(subPath);
   const canonicalPath = buildLocalizedPath(locale, cleanSubPath);
+  const pageTitle = normalizeOptionalOverride(overrides?.title);
+  const description = normalizeOptionalOverride(overrides?.description) ?? seo.description;
+  const socialTitle = pageTitle ? seo.titleTemplate.replace("%s", () => pageTitle) : seo.title;
 
   return {
     metadataBase: new URL(SITE_URL),
@@ -55,24 +75,24 @@ export function buildLocalizedMetadata(locale: Locale, subPath = ""): Metadata {
         "x-default": buildLocalizedPath(DEFAULT_LOCALE, cleanSubPath),
       },
     },
-    title: {
+    title: pageTitle ?? {
       default: seo.title,
       template: seo.titleTemplate,
     },
-    description: seo.description,
+    description,
     openGraph: {
       type: "website",
       siteName: APP_NAME,
-      title: seo.title,
-      description: seo.description,
+      title: socialTitle,
+      description,
       url: canonicalPath,
       locale: OPEN_GRAPH_LOCALE[locale],
       alternateLocale: getAlternateOpenGraphLocales(locale),
     },
     twitter: {
       card: "summary_large_image",
-      title: seo.title,
-      description: seo.description,
+      title: socialTitle,
+      description,
     },
     appleWebApp: APPLE_WEB_APP,
     icons: SITE_ICONS,

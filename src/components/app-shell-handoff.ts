@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/types";
-import type { VehicleFuelType } from "@/lib/domain";
+import { normalizeAutobahnId, type VehicleFuelType } from "@/lib/domain";
+import { stripLocaleFromPathname } from "@/lib/locale-routing";
 import type {
   CorridorDraftState,
   MapFocusTarget,
@@ -33,6 +34,8 @@ export interface UseAppShellHandoffOptions {
   readonly defaults: {
     readonly mode: PlanningMode;
     readonly vehicleType: VehicleFuelType;
+    readonly tripDraft?: TripDraftState;
+    readonly corridorDraft?: CorridorDraftState;
     readonly requestState?: PlanRequestState;
   };
 }
@@ -47,6 +50,7 @@ export interface UseAppShellHandoffResult {
 
 interface AppShellHandoffRecord {
   readonly targetLocale: Locale;
+  readonly scopeKey: string;
   readonly capturedAt: number;
   readonly state: AppShellSessionState;
 }
@@ -64,6 +68,32 @@ const INITIAL_CORRIDOR_DRAFT: CorridorDraftState = {
 
 let pendingHandoff: AppShellHandoffRecord | null = null;
 
+function getTripEndpointScopeKey(
+  text: string | undefined,
+  suggestion: TripDraftState["originSuggestion"] | undefined,
+): string {
+  if (suggestion) {
+    return `${suggestion.point.lat},${suggestion.point.lon}`;
+  }
+  return text?.trim() ?? "";
+}
+
+function buildHandoffScopeKey(defaults: UseAppShellHandoffOptions["defaults"]): string {
+  const subPath =
+    typeof window === "undefined" ? "/" : stripLocaleFromPathname(window.location.pathname);
+  const rawRoadId = defaults.corridorDraft?.roadId ?? "";
+  const corridorKey = normalizeAutobahnId(rawRoadId) ?? rawRoadId.trim();
+  const originKey = getTripEndpointScopeKey(
+    defaults.tripDraft?.originText,
+    defaults.tripDraft?.originSuggestion,
+  );
+  const destinationKey = getTripEndpointScopeKey(
+    defaults.tripDraft?.destinationText,
+    defaults.tripDraft?.destinationSuggestion,
+  );
+  return `${subPath}|${defaults.mode}|${corridorKey}|${originKey}->${destinationKey}`;
+}
+
 function isRecordExpired(record: AppShellHandoffRecord, now = Date.now()): boolean {
   return now - record.capturedAt > APP_SHELL_HANDOFF_TTL_MS;
 }
@@ -76,6 +106,7 @@ function normalizeRequestStateForHandoff(requestState: PlanRequestState): PlanRe
 
 function captureHandoffRecord(
   targetLocale: Locale,
+  scopeKey: string,
   state: AppShellSessionState,
 ): AppShellHandoffRecord | null {
   if (typeof window === "undefined") {
@@ -85,6 +116,7 @@ function captureHandoffRecord(
   const normalizedRequestState = normalizeRequestStateForHandoff(state.requestState);
   const record: AppShellHandoffRecord = {
     targetLocale,
+    scopeKey,
     capturedAt: Date.now(),
     state: {
       mode: state.mode,
@@ -102,7 +134,7 @@ function captureHandoffRecord(
   return record;
 }
 
-function peekHandoffRecord(locale: Locale): AppShellHandoffRecord | null {
+function peekHandoffRecord(locale: Locale, scopeKey: string): AppShellHandoffRecord | null {
   if (typeof window === "undefined" || pendingHandoff === null) {
     return null;
   }
@@ -112,7 +144,7 @@ function peekHandoffRecord(locale: Locale): AppShellHandoffRecord | null {
     return null;
   }
 
-  if (pendingHandoff.targetLocale !== locale) {
+  if (pendingHandoff.targetLocale !== locale || pendingHandoff.scopeKey !== scopeKey) {
     return null;
   }
 
@@ -125,10 +157,12 @@ function consumeHandoffRecord(record: AppShellHandoffRecord): void {
   }
 }
 
-function discardStaleHandoffRecord(mountedLocale: Locale): void {
+function discardStaleHandoffRecord(mountedLocale: Locale, mountedScopeKey: string): void {
   if (
     pendingHandoff !== null &&
-    (pendingHandoff.targetLocale !== mountedLocale || isRecordExpired(pendingHandoff))
+    (pendingHandoff.targetLocale !== mountedLocale ||
+      pendingHandoff.scopeKey !== mountedScopeKey ||
+      isRecordExpired(pendingHandoff))
   ) {
     pendingHandoff = null;
   }
@@ -138,7 +172,10 @@ export function useAppShellHandoff({
   locale,
   defaults,
 }: UseAppShellHandoffOptions): UseAppShellHandoffResult {
-  const [restoredHandoff] = useState<AppShellHandoffRecord | null>(() => peekHandoffRecord(locale));
+  const [scopeKey] = useState<string>(() => buildHandoffScopeKey(defaults));
+  const [restoredHandoff] = useState<AppShellHandoffRecord | null>(() =>
+    peekHandoffRecord(locale, scopeKey),
+  );
   const initialMountLocaleRef = useRef(locale);
   const capturedRecordRef = useRef<AppShellHandoffRecord | null>(null);
 
@@ -146,8 +183,12 @@ export function useAppShellHandoff({
     mode: restoredHandoff?.state.mode ?? defaults.mode,
     vehicleType: restoredHandoff?.state.vehicleType ?? defaults.vehicleType,
     departureValue: restoredHandoff?.state.departureValue ?? "",
-    tripDraft: restoredHandoff?.state.tripDraft ?? INITIAL_TRIP_DRAFT,
-    corridorDraft: restoredHandoff?.state.corridorDraft ?? INITIAL_CORRIDOR_DRAFT,
+    tripDraft:
+      restoredHandoff?.state.tripDraft ??
+      (defaults.tripDraft ? { ...defaults.tripDraft } : INITIAL_TRIP_DRAFT),
+    corridorDraft:
+      restoredHandoff?.state.corridorDraft ??
+      (defaults.corridorDraft ? { ...defaults.corridorDraft } : INITIAL_CORRIDOR_DRAFT),
   }));
 
   useEffect(() => {
@@ -155,8 +196,8 @@ export function useAppShellHandoff({
       consumeHandoffRecord(restoredHandoff);
       return;
     }
-    discardStaleHandoffRecord(initialMountLocaleRef.current);
-  }, [restoredHandoff]);
+    discardStaleHandoffRecord(initialMountLocaleRef.current, scopeKey);
+  }, [restoredHandoff, scopeKey]);
 
   useEffect(() => {
     if (capturedRecordRef.current !== null && capturedRecordRef.current.targetLocale === locale) {
@@ -165,9 +206,12 @@ export function useAppShellHandoff({
     }
   }, [locale]);
 
-  const captureForLocaleSwitch = useCallback((nextLocale: Locale, state: AppShellSessionState) => {
-    capturedRecordRef.current = captureHandoffRecord(nextLocale, state);
-  }, []);
+  const captureForLocaleSwitch = useCallback(
+    (nextLocale: Locale, state: AppShellSessionState) => {
+      capturedRecordRef.current = captureHandoffRecord(nextLocale, scopeKey, state);
+    },
+    [scopeKey],
+  );
 
   return {
     initialControls,

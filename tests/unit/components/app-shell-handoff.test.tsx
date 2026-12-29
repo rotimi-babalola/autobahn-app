@@ -7,6 +7,7 @@ import { AppHeader } from "@/components/AppHeader";
 import {
   AppShell,
   type AppShellController,
+  type AppShellProps,
   type AppShellSlotProps,
   type MapFocusTarget,
 } from "@/components/AppShell";
@@ -51,6 +52,17 @@ const SAMPLE_CORRIDOR_PLAN: TripPlanResponse = createSampleCorridorResponse();
 interface LocalizedShellOptions {
   readonly strictMode?: boolean;
   readonly onLocaleChange?: (nextLocale: Locale) => void;
+  readonly shellProps?: Partial<
+    Pick<
+      AppShellProps,
+      | "initialMode"
+      | "initialVehicleType"
+      | "initialTripDraft"
+      | "initialCorridorDraft"
+      | "initialRoads"
+      | "initialRequestState"
+    >
+  >;
 }
 
 function createLocalizedShellHelper(getContainer: () => HTMLDivElement) {
@@ -76,11 +88,12 @@ function createLocalizedShellHelper(getContainer: () => HTMLDivElement) {
 
   const mount = (locale: Locale, options: LocalizedShellOptions = {}) => {
     unmount();
-    const { strictMode = false, onLocaleChange } = options;
+    const { strictMode = false, onLocaleChange, shellProps } = options;
 
     const shell = (
       <I18nProvider initialLocale={locale} onLocaleChange={onLocaleChange}>
         <AppShell
+          {...shellProps}
           renderTripPanel={(controller) => {
             observed.controller = controller;
             return (
@@ -542,5 +555,183 @@ describe("AppShell locale handoff and authoritative hydration (#127)", () => {
         .querySelector('button[aria-label="Sprache auf Deutsch umstellen"]')
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
+  });
+
+  it("preserves active controls, results, focused map item, and mobile view when switching EN <-> DE on the same preloaded page, without leaking stale drafts across distinct preloaded pages", async () => {
+    const onLocaleChange = vi.fn();
+    const a7CorridorPlan = createSampleCorridorResponse({
+      route: {
+        mode: "corridor",
+        departureIso: "2026-11-15T14:30:00Z",
+        distanceKm: 0,
+        durationMinutes: 0,
+        geometry: [],
+        autobahnIds: ["A7"],
+        waypoints: [],
+        statesCrossed: [],
+      },
+      autobahn: {
+        ...SAMPLE_CORRIDOR_PLAN.autobahn,
+        roadsQueried: ["A7"],
+      },
+    });
+
+    const a3ShellProps: LocalizedShellOptions["shellProps"] = {
+      initialMode: "corridor",
+      initialVehicleType: "e10",
+      initialCorridorDraft: { roadId: "A3" },
+      initialRoads: ["A1", "A3", "A7"],
+      initialRequestState: { status: "ready", plan: SAMPLE_CORRIDOR_PLAN },
+    };
+
+    const a7ShellProps: LocalizedShellOptions["shellProps"] = {
+      initialMode: "corridor",
+      initialVehicleType: "e10",
+      initialCorridorDraft: { roadId: "A7" },
+      initialRoads: ["A1", "A3", "A7"],
+      initialRequestState: { status: "ready", plan: a7CorridorPlan },
+    };
+
+    const focusedClosure: MapFocusTarget = {
+      kind: "closure",
+      id: "cl-1",
+      point: { lat: 50.1, lon: 8.7 },
+    };
+
+    const originalPath = window.location.pathname;
+    try {
+      // 1. Same preloaded corridor page: /en/autobahn/a3 -> /de/autobahn/a3 preserves live session edits
+      window.history.replaceState({}, "", "/en/autobahn/a3");
+      shell.mount("en", { onLocaleChange, shellProps: a3ShellProps });
+
+      act(() => {
+        shell.observed.controller?.setVehicleType("ev");
+        shell.observed.controller?.setDepartureValue("2026-11-16T09:00");
+        shell.observed.mapSlot?.onFocusItem(focusedClosure);
+        shell.observed.controller?.setMobileView("map");
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+          ?.click();
+      });
+
+      window.history.replaceState({}, "", "/de/autobahn/a3");
+      shell.mount("de", { onLocaleChange, shellProps: a3ShellProps });
+
+      expect(shell.observed.controller?.mode).toBe("corridor");
+      expect(shell.observed.controller?.vehicleType).toBe("ev");
+      expect(shell.observed.controller?.departureValue).toBe("2026-11-16T09:00");
+      expect(shell.observed.controller?.corridorDraft).toEqual({ roadId: "A3" });
+      expect(shell.observed.controller?.requestState).toEqual({
+        status: "ready",
+        plan: SAMPLE_CORRIDOR_PLAN,
+      });
+      expect(shell.observed.mapSlot?.focusedItem).toEqual(focusedClosure);
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("map");
+
+      // 2. Navigating to a DIFFERENT preloaded page (/de/autobahn/a7) after capturing a handoff on /en/autobahn/a3
+      //    must NOT leak A3's vehicle, departure, draft, plan, or map focus into A7
+      window.history.replaceState({}, "", "/en/autobahn/a3");
+      shell.mount("en", { onLocaleChange, shellProps: a3ShellProps });
+
+      act(() => {
+        shell.observed.controller?.setVehicleType("diesel");
+        shell.observed.controller?.setDepartureValue("2026-11-18T11:30");
+        shell.observed.mapSlot?.onFocusItem(focusedClosure);
+        shell.observed.controller?.setMobileView("map");
+      });
+
+      // Capture pending handoff targeting "de" on /en/autobahn/a3
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+          ?.click();
+      });
+
+      // Instead of /de/autobahn/a3, user lands on distinct preloaded page /de/autobahn/a7
+      window.history.replaceState({}, "", "/de/autobahn/a7");
+      shell.mount("de", { onLocaleChange, shellProps: a7ShellProps });
+
+      expect(shell.observed.controller?.mode).toBe("corridor");
+      expect(shell.observed.controller?.vehicleType).toBe("e10");
+      expect(shell.observed.controller?.corridorDraft).toEqual({ roadId: "A7" });
+      expect(shell.observed.controller?.requestState).toEqual({
+        status: "ready",
+        plan: a7CorridorPlan,
+      });
+      expect(shell.observed.mapSlot?.focusedItem).toBeNull();
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("list");
+
+      // Returning to /de/autobahn/a3 afterwards must NOT resurrect the discarded handoff
+      window.history.replaceState({}, "", "/de/autobahn/a3");
+      shell.mount("de", { onLocaleChange, shellProps: a3ShellProps });
+
+      expect(shell.observed.controller?.vehicleType).toBe("e10");
+      expect(shell.observed.mapSlot?.focusedItem).toBeNull();
+      expect(container.querySelector("aside")?.getAttribute("data-mobile-view")).toBe("list");
+
+      // 3. Same preloaded Trip route page: /en/route/munich-hamburg -> /de/route/munich-hamburg preserves edited draft,
+      //    while a distinct route or home page (/de) does not inherit it
+      const munichHamburgProps: LocalizedShellOptions["shellProps"] = {
+        initialMode: "trip",
+        initialVehicleType: "e10",
+        initialTripDraft: {
+          originText: MUNICH_SUGGESTION.label,
+          originSuggestion: MUNICH_SUGGESTION,
+          destinationText: HAMBURG_SUGGESTION.label,
+          destinationSuggestion: HAMBURG_SUGGESTION,
+        },
+        initialRequestState: { status: "ready", plan: SAMPLE_TRIP_PLAN },
+      };
+
+      window.history.replaceState({}, "", "/en/route/munich-hamburg");
+      shell.mount("en", { onLocaleChange, shellProps: munichHamburgProps });
+
+      act(() => {
+        shell.observed.controller?.setVehicleType("ev");
+        shell.observed.controller?.setTripDraft({
+          originText: HAMBURG_SUGGESTION.label,
+          originSuggestion: HAMBURG_SUGGESTION,
+          destinationText: MUNICH_SUGGESTION.label,
+          destinationSuggestion: MUNICH_SUGGESTION,
+        });
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Switch language to German"]')
+          ?.click();
+      });
+
+      window.history.replaceState({}, "", "/de/route/munich-hamburg");
+      shell.mount("de", { onLocaleChange, shellProps: munichHamburgProps });
+
+      expect(shell.observed.controller?.vehicleType).toBe("ev");
+      expect(shell.observed.controller?.tripDraft.originSuggestion).toEqual(HAMBURG_SUGGESTION);
+      expect(shell.observed.controller?.tripDraft.destinationSuggestion).toEqual(MUNICH_SUGGESTION);
+
+      // Capture on /de/route/munich-hamburg targeting "en", then mount /en home -> must start clean
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Sprache auf Englisch umstellen"]')
+          ?.click();
+      });
+
+      window.history.replaceState({}, "", "/en");
+      shell.mount("en", { onLocaleChange });
+
+      expect(shell.observed.controller?.vehicleType).toBe("e10");
+      expect(shell.observed.controller?.tripDraft).toEqual({
+        originText: "",
+        originSuggestion: null,
+        destinationText: "",
+        destinationSuggestion: null,
+      });
+      expect(shell.observed.controller?.requestState).toEqual({ status: "idle" });
+    } finally {
+      window.history.replaceState({}, "", originalPath);
+    }
   });
 });

@@ -7,6 +7,7 @@ import {
   LOCALE_COOKIE_NAME,
   negotiateLocale,
   parseAcceptLanguage,
+  stripLocaleFromPathname,
   switchLocaleInPath,
 } from "@/lib/locale-routing";
 
@@ -104,6 +105,26 @@ describe("locale negotiation helpers (src/lib/locale-routing.ts)", () => {
       expect(extractLocaleFromPathname("/fr")).toBeNull();
       expect(extractLocaleFromPathname("/DE")).toBeNull();
       expect(extractLocaleFromPathname("/api/roads")).toBeNull();
+    });
+  });
+
+  describe("stripLocaleFromPathname", () => {
+    it("removes only a leading supported locale segment, strips query/hash, and normalizes slashes", () => {
+      expect(stripLocaleFromPathname("/de")).toBe("/");
+      expect(stripLocaleFromPathname("/de/")).toBe("/");
+      expect(stripLocaleFromPathname("/en")).toBe("/");
+      expect(stripLocaleFromPathname("/de/autobahn/a3")).toBe("/autobahn/a3");
+      expect(stripLocaleFromPathname("/en/autobahn/a3/?mode=corridor#timeline")).toBe(
+        "/autobahn/a3",
+      );
+      expect(stripLocaleFromPathname("///en///autobahn//a3///")).toBe("/autobahn/a3");
+      expect(stripLocaleFromPathname("/de/autobahn/de/en")).toBe("/autobahn/de/en");
+
+      expect(stripLocaleFromPathname("/")).toBe("/");
+      expect(stripLocaleFromPathname("")).toBe("/");
+      expect(stripLocaleFromPathname("/autobahn/a3")).toBe("/autobahn/a3");
+      expect(stripLocaleFromPathname("/deutsch")).toBe("/deutsch");
+      expect(stripLocaleFromPathname("/english/a3")).toBe("/english/a3");
     });
   });
 
