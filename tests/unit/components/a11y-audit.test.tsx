@@ -83,12 +83,17 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
     const riskDot = riskPill?.querySelector<HTMLElement>('span[aria-hidden="true"]');
     expect(riskDot?.className).toContain("bg-status-roadwork-text");
 
-    // 2. Roadwork timeline badge dot uses dark amber on light #fffbeb tint (>= 3:1)
+    // 2. Roadwork category badge dot (in the map selection popup where mixed marker types open) uses dark amber on light #fffbeb tint (>= 3:1)
     act(() => {
       getTimelineTabs(harness.container)[2]?.click();
     });
+    act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Show on map: Bridge work Würzburg"]')
+        ?.click();
+    });
     const roadworkBadge = harness.container.querySelector<HTMLElement>(
-      '[data-category-badge="roadwork"]',
+      '[data-map-popup="roadwork"] [data-category-badge="roadwork"]',
     );
     const roadworkDot = roadworkBadge?.querySelector<HTMLElement>('span[aria-hidden="true"]');
     expect(roadworkDot?.className).toContain("bg-status-roadwork-text");
@@ -116,7 +121,7 @@ describe("WCAG AA contrast, focus, mobile layering, and touch-target audit (#103
 
     // 4. Mobile sheet grab handle uses >= 3:1 monochrome ink-hairline (#4b4b4b, 8.72:1 on white) instead of 1.30:1 surface-pressed
     const sheetToggleBtn = harness.container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Collapse planning panel"]',
+      'button[aria-label="Expand planning panel"]',
     );
     const grabHandle = sheetToggleBtn?.querySelector<HTMLElement>('span[aria-hidden="true"]');
     expect(grabHandle?.className).toContain("bg-ink-hairline");

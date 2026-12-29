@@ -229,7 +229,7 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
 
     expect(deHtml).not.toContain(canaryKey);
     expect(deHtml.match(/<h1\b/g)).toHaveLength(1);
-    expect(deHtml).toContain("München nach Hamburg — Aktuelle Autobahn-Lage");
+    expect(deHtml).toContain("München nach Hamburg");
     expect(deHtml).toContain('aria-label="Brotkrümelnavigation"');
     expect(deHtml).toContain('href="/de/autobahn"');
     expect(deHtml).toContain("Alle Autobahnen");
@@ -271,7 +271,7 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
 
     expect(enHtml).not.toContain(canaryKey);
     expect(enHtml.match(/<h1\b/g)).toHaveLength(1);
-    expect(enHtml).toContain("Munich to Hamburg — Live Autobahn Conditions");
+    expect(enHtml).toContain("Munich to Hamburg");
     expect(enHtml).toContain('aria-label="Breadcrumb"');
     expect(enHtml).toContain('href="/en/autobahn"');
     expect(enHtml).toContain("All Autobahnen");
@@ -348,7 +348,7 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     });
     const html = renderToStaticMarkup(<I18nProvider initialLocale="en">{element}</I18nProvider>);
 
-    expect(html).toContain("Munich to Hamburg — Live Autobahn Conditions");
+    expect(html).toContain("Munich to Hamburg");
     // Must never render bogus 0 km / 0 min metrics or query Tankerkönig along a straight-line chord
     expect(html).not.toMatch(/>0 km</);
     expect(html).not.toMatch(/>0 min</);
@@ -372,9 +372,9 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     expect(html).toContain("A3 | AS Aschaffenburg-West");
     expect(html).toContain("A3 | Würzburg-Heidingsfeld - Randersacker");
     expect(html).toContain("4.2");
-    // Partial live data banner surfaces "route" ("OSRM routing")
+    // Partial live data banner surfaces "route" ("Route calculation")
     expect(html).toContain("Partial live data");
-    expect(html).toContain("OSRM routing");
+    expect(html).toContain("Route calculation");
   });
 
   it("merges 'route' alongside partial upstream feed failures in German without throwing or querying Tankerkönig", async () => {
@@ -412,7 +412,7 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     });
     const html = renderToStaticMarkup(<I18nProvider initialLocale="de">{element}</I18nProvider>);
 
-    expect(html).toContain("München nach Hamburg — Aktuelle Autobahn-Lage");
+    expect(html).toContain("München nach Hamburg");
     expect(html).not.toMatch(/>0 km</);
     expect(html).not.toMatch(/>0 Min\.</);
     expect(
@@ -420,11 +420,12 @@ describe("live popular route ISR page (src/app/[locale]/route/[slug]/page.tsx)",
     ).toEqual([]);
     // Healthy sibling Autobahn feeds still render from fallbackAutobahnIds
     expect(html).toContain("A3 | Würzburg-Heidingsfeld - Randersacker");
-    // Degraded banner lists OSRM-Routing alongside all other affected upstreams (Tankerkönig was skipped)
+    // Degraded banner lists Routenberechnung alongside all other affected upstreams (Tankerkönig was skipped)
     expect(html).toContain("Eingeschränkte Live-Daten");
-    expect(html).toContain("OSRM-Routing");
+    expect(html).toContain("Routenberechnung");
     expect(html).toContain("A3 (Sperrungen)");
-    expect(html).toContain("DWD-Wetter (Bright Sky)");
+    expect(html).toContain("DWD-Wetter");
+    expect(html).not.toContain("Bright Sky");
     expect(html).toContain("NINA-Warnmeldungen");
     expect(html).toContain("Bundesland-Ferienkalender");
     expect(html).not.toContain("Tankerkönig-Kraftstoffpreise");

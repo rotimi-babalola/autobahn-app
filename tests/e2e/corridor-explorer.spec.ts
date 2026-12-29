@@ -147,7 +147,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       await expect(timelineSection.getByText("18 km/h")).toBeVisible();
       await expect(timelineSection.getByText("10 km")).toBeVisible();
 
-      const evSection = page.getByRole("region", { name: "Motorway EV charging stops" });
+      const evSection = page.getByRole("region", { name: "Autobahn EV charging stops" });
       await expect(evSection).toBeVisible();
       const evCard = evSection.locator('[data-stop-id="corridor-a3-ev-1"]');
       await expect(evCard.getByRole("heading", { name: "Fastned A3 Limburg-Süd" })).toBeVisible();
@@ -157,7 +157,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
     });
 
     await test.step("Open EV charging stop map selection details dialog and dismiss via close button", async () => {
-      const evSection = page.getByRole("region", { name: "Motorway EV charging stops" });
+      const evSection = page.getByRole("region", { name: "Autobahn EV charging stops" });
       const evCard = evSection.locator('[data-stop-id="corridor-a3-ev-1"]');
       await evCard.getByRole("button", { name: "Show on map: Fastned A3 Limburg-Süd" }).click();
 
@@ -319,7 +319,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
 
       expect(offlineApi.corridorRequests).toHaveLength(1);
       await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
-      await expect(page.getByRole("region", { name: "Motorway EV charging stops" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Autobahn EV charging stops" })).toBeVisible();
     });
 
     await test.step("Switch EN -> DE and verify corridor state, translated conditions, query/hash preservation, and zero extra /api/corridor/* fetches", async () => {
@@ -328,7 +328,9 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         .getByRole("button", { name: "Switch language to German" })
         .click();
 
-      await expect(page).toHaveURL(/\/de\?utm_source=corridor-e2e&tag=1&tag=2#corridor-a3$/);
+      await expect(page).toHaveURL(
+        /\/de\?utm_source=corridor-e2e&tag=1&tag=2&mode=corridor#corridor-a3$/,
+      );
       await expect(page.locator("html")).toHaveAttribute("lang", "de");
       await expect(page).toHaveTitle(de.seo.title);
 
@@ -371,7 +373,9 @@ test.describe("Corridor Explorer (A3) E2E", () => {
         .getByRole("button", { name: "Sprache auf Englisch umstellen" })
         .click();
 
-      await expect(page).toHaveURL(/\/en\?utm_source=corridor-e2e&tag=1&tag=2#corridor-a3$/);
+      await expect(page).toHaveURL(
+        /\/en\?utm_source=corridor-e2e&tag=1&tag=2&mode=corridor#corridor-a3$/,
+      );
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       await expect(page).toHaveTitle(en.seo.title);
 
@@ -390,7 +394,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
       ).toHaveAttribute("aria-checked", "true");
 
       await expect(page.getByRole("heading", { name: "Corridor overview" })).toBeVisible();
-      await expect(page.getByRole("region", { name: "Motorway EV charging stops" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Autobahn EV charging stops" })).toBeVisible();
       expect(offlineApi.corridorRequests).toHaveLength(1);
       runtimeHealth.assertClean();
     });
@@ -465,7 +469,7 @@ test.describe("Corridor Explorer (A3) E2E", () => {
 
       await expect(
         page
-          .getByRole("region", { name: "Motorway EV charging stops" })
+          .getByRole("region", { name: "Autobahn EV charging stops" })
           .getByRole("heading", { name: "Fastned A3 Limburg-Süd" }),
       ).toBeVisible();
 

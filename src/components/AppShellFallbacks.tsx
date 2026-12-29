@@ -21,16 +21,29 @@ export const FallbackResultsSurface = memo(function FallbackResultsSurface({
         ? t("corridorForm.submitting")
         : t("tripForm.submitting");
     return (
-      <section
-        aria-label={t("app.resultsRegionLabel")}
-        className="rounded-card border border-surface-pressed bg-surface-subtle p-5"
-      >
-        <div role="status" aria-live="polite" className="flex flex-col gap-3">
-          <p className="text-sm font-medium text-ink">{submittingCopy}</p>
-          <div aria-hidden="true" className="grid grid-cols-2 gap-3">
-            <div className="h-12 rounded-input bg-surface-pressed" />
-            <div className="h-12 rounded-input bg-surface-pressed" />
+      <section aria-label={t("app.resultsRegionLabel")} className="flex min-w-0 flex-col gap-4">
+        <div
+          role="status"
+          aria-live="polite"
+          className="overflow-hidden rounded-card border border-surface-pressed bg-canvas"
+        >
+          <div className="bg-surface-subtle px-5 py-4">
+            <p className="text-sm font-medium text-ink">{submittingCopy}</p>
+            <div aria-hidden="true" className="mt-3 h-7 w-28 rounded-pill bg-surface-pressed" />
           </div>
+          <div aria-hidden="true" className="grid grid-cols-2 gap-3 p-5">
+            <div className="h-16 rounded-input bg-surface-subtle" />
+            <div className="h-16 rounded-input bg-surface-subtle" />
+            <div className="h-16 rounded-input bg-surface-subtle" />
+            <div className="h-16 rounded-input bg-surface-subtle" />
+          </div>
+        </div>
+        <div
+          aria-hidden="true"
+          className="rounded-card border border-surface-pressed bg-canvas p-4"
+        >
+          <div className="h-4 w-40 rounded-input bg-surface-subtle" />
+          <div className="mt-3 h-10 w-full rounded-input bg-surface-subtle" />
         </div>
       </section>
     );

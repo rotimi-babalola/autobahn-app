@@ -97,19 +97,12 @@ describe("Demo Price Transparency Badge (#79)", () => {
       expect(badge?.tagName).toBe("DIV");
       expect(badge?.getAttribute("role")).toBe("note");
       expect(badge?.getAttribute("aria-label")).toBe("Tankerkönig demo prices active");
-      expect(badge?.textContent).toContain("Demo prices");
       expect(badge?.textContent).toContain("Tankerkönig demo prices active");
       expect(badge?.textContent).toContain("TANKERKOENIG_API_KEY");
       expect(badge?.textContent).toContain(".env.local");
 
-      // Strict Uber monochrome tokens (no chromatic status classes anywhere inside the badge)
-      const pill = badge?.querySelector<HTMLElement>("[data-demo-prices-pill]");
-      expect(pill?.textContent?.trim()).toBe("Demo prices");
-      expect(pill?.className).toContain("rounded-pill");
-      expect(pill?.className).toContain("bg-surface-soft");
-      expect(pill?.className).toContain("border-surface-pressed");
-      expect(pill?.className).toContain("text-ink");
-      expect(pill?.className).toContain("font-medium");
+      // Single demo-price title without duplicate pill or chromatic status classes
+      expect(badge?.querySelector("[data-demo-prices-pill]")).toBeNull();
       expect(badge?.innerHTML).not.toMatch(/status-(closure|warning|roadwork|go)/);
       expect(badge?.className).not.toMatch(/status-(closure|warning|roadwork|go)/);
     },
@@ -133,7 +126,6 @@ describe("Demo Price Transparency Badge (#79)", () => {
 
       const badge = harness.container.querySelector<HTMLElement>("[data-demo-prices-badge]");
       expect(badge).not.toBeNull();
-      expect(badge?.textContent).toContain("Demo prices");
       expect(badge?.textContent).toContain("Tankerkönig demo prices active");
       expect(badge?.textContent).toContain("official demo key");
       expect(badge?.textContent).not.toContain("TANKERKOENIG_API_KEY");
@@ -208,7 +200,6 @@ describe("Fuel Stop Cards (#79)", () => {
     );
     expect(stopsSection).not.toBeNull();
     expect(stopsSection?.textContent).toContain("Off-exit fuel stops");
-    expect(stopsSection?.textContent).toContain("E10");
     expect(stopsSection?.textContent).toContain("Route avg 1.869 €/L");
     expect(
       Array.from(stopsSection?.querySelectorAll(".tabular-nums") ?? []).some((el) =>
@@ -224,7 +215,7 @@ describe("Fuel Stop Cards (#79)", () => {
     expect(card?.textContent).toContain("JET Offenbach Südring");
     expect(card?.querySelector("[data-stop-brand]")?.textContent?.trim()).toBe("JET");
     expect(card?.textContent).toContain("Südring 14, 63069 Offenbach");
-    expect(card?.textContent).toContain("Open");
+    expect(card?.textContent).not.toContain("Open");
     expect(card?.textContent).toContain("1.729 €/L");
     expect(
       Array.from(card?.querySelectorAll(".tabular-nums") ?? []).some((el) =>
@@ -333,7 +324,7 @@ describe("Fuel Stop Cards (#79)", () => {
     expect(deStopsSection?.textContent).toContain("-14 ct/L vs. Routen-Ø");
     expect(deStopsSection?.textContent).toContain("1,4 km abseits der Route");
     expect(deStopsSection?.textContent).toContain("Bei 210 km");
-    expect(deStopsSection?.textContent).toContain("Geöffnet");
+    expect(deStopsSection?.textContent).not.toContain("Geöffnet");
     expect(deStopsSection?.textContent).toContain("Geschlossen");
   });
 
@@ -353,7 +344,7 @@ describe("Fuel Stop Cards (#79)", () => {
     const enEmptySection = harness.container.querySelector<HTMLElement>(
       'section[aria-label="Off-exit fuel stops"]',
     );
-    expect(enEmptySection?.textContent).toContain("No open petrol stations found near this route.");
+    expect(enEmptySection?.textContent).toContain("No open fuel stations found near this route.");
     expect(enEmptySection?.textContent).not.toContain("Route avg");
 
     act(() => {
@@ -409,7 +400,7 @@ describe("EV Stop Cards (#79)", () => {
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: evPlan }} />);
 
     const evSection = harness.container.querySelector<HTMLElement>(
-      'section[aria-label="Motorway EV charging stops"]',
+      'section[aria-label="Autobahn EV charging stops"]',
     );
     expect(evSection).not.toBeNull();
     expect(harness.container.querySelector("[data-demo-prices-badge]")).toBeNull();
@@ -512,6 +503,7 @@ describe("EV Stop Cards (#79)", () => {
     expect(corridorCard?.textContent).toContain("Raststätte Spessart");
     expect(corridorCard?.textContent).toContain("150 kW");
     expect(corridorCard?.textContent).not.toContain("0 km");
+    expect(corridorCard?.querySelector('[data-ev-road-badge="A3"]')).toBeNull();
   });
 
   it("renders the EV empty state in EN and DE", () => {
@@ -528,7 +520,7 @@ describe("EV Stop Cards (#79)", () => {
     harness.render(<AppShell initialRequestState={{ status: "ready", plan: emptyEvPlan }} />);
 
     expect(
-      harness.container.querySelector('section[aria-label="Motorway EV charging stops"]')
+      harness.container.querySelector('section[aria-label="Autobahn EV charging stops"]')
         ?.textContent,
     ).toContain("No Autobahn EV charging hubs found along this route.");
 

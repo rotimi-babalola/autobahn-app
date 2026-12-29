@@ -20,6 +20,10 @@ export const TripResultsPanel = memo(function TripResultsPanel({
   onFocusItem,
 }: TripResultsPanelProps) {
   const { t } = useI18n();
+  const corridorRoadId =
+    plan.route.mode === "corridor" && plan.route.autobahnIds.length === 1
+      ? plan.route.autobahnIds[0]?.trim() || undefined
+      : undefined;
 
   return (
     <section aria-label={t("app.resultsRegionLabel")} className="flex min-w-0 flex-col gap-4">
@@ -27,10 +31,16 @@ export const TripResultsPanel = memo(function TripResultsPanel({
       <StopCardList
         stops={plan.stops}
         routeMode={plan.route.mode}
+        corridorRoadId={corridorRoadId}
         focusedItem={focusedItem}
         onFocusItem={onFocusItem}
       />
-      <RouteEventsTimeline plan={plan} focusedItem={focusedItem} onFocusItem={onFocusItem} />
+      <RouteEventsTimeline
+        plan={plan}
+        corridorRoadId={corridorRoadId}
+        focusedItem={focusedItem}
+        onFocusItem={onFocusItem}
+      />
     </section>
   );
 });

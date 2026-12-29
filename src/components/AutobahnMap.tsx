@@ -100,8 +100,10 @@ function MapFallbackSurface({
           ) : requestState.status === "ready" ? (
             <div className="flex flex-col gap-1">
               {requestState.plan.route.autobahnIds.length > 0 ? (
-                <p className="font-display tabular-nums text-sm font-bold text-ink">
-                  {requestState.plan.route.autobahnIds.join(" · ")}
+                <p className="font-display tabular-nums flex flex-wrap items-center justify-center gap-x-2 text-sm font-bold text-ink">
+                  {requestState.plan.route.autobahnIds.map((id) => (
+                    <span key={id}>{id}</span>
+                  ))}
                 </p>
               ) : null}
               {readyAnnouncement ? (
@@ -342,20 +344,22 @@ export const AutobahnMap = memo(function AutobahnMap({
         />
 
         {requestState.status === "loading" ? (
-          <div className="flex w-full justify-center">
+          <div className="flex w-full justify-center lg:hidden">
             <p
               role="status"
               aria-live="polite"
               className="rounded-pill border border-surface-pressed bg-canvas px-4 py-2 text-sm font-medium text-ink shadow-float"
             >
-              {t("map.loading")}
+              {requestState.requestMode === "corridor"
+                ? t("corridorForm.submitting")
+                : t("tripForm.submitting")}
             </p>
           </div>
         ) : null}
       </div>
 
       {requestState.status === "idle" || requestState.status === "error" ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pb-32 pt-40 text-center lg:p-6">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pb-32 pt-40 text-center lg:hidden">
           <p className="max-w-sm rounded-card border border-surface-pressed bg-canvas/95 px-5 py-4 text-sm leading-5 text-ink-body shadow-float">
             {t("map.empty")}
           </p>

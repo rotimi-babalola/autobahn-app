@@ -256,6 +256,7 @@ export function createComponentTestHarness(): ComponentTestHarness {
       document.cookie = `${LOCALE_COOKIE_NAME}=; Path=/; Max-Age=0`;
       resetAppShellHandoff();
       resetSavedTripsStore();
+      window.history.replaceState(null, "", "/");
       document.documentElement.lang = "en";
       currentContainer = document.createElement("div");
       document.body.appendChild(currentContainer);
@@ -269,6 +270,7 @@ export function createComponentTestHarness(): ComponentTestHarness {
       document.cookie = `${LOCALE_COOKIE_NAME}=; Path=/; Max-Age=0`;
       resetAppShellHandoff();
       resetSavedTripsStore();
+      window.history.replaceState(null, "", "/");
       document.documentElement.lang = "en";
       vi.restoreAllMocks();
       vi.unstubAllGlobals();

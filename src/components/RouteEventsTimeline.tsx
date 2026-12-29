@@ -3,6 +3,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import {
   type RoadEventCategory,
 } from "./RouteTimelineCards";
 import { getNextTabIndex } from "./tablist-navigation";
+import { readUrlParam, updateUrlParams } from "./url-view-state";
 
 export type TimelineCategory =
   "closures" | "warnings" | "roadworks" | "alerts" | "holidays" | "weather";
@@ -40,6 +42,10 @@ const TIMELINE_CATEGORY_ORDER: readonly TimelineCategory[] = [
   "holidays",
   "weather",
 ];
+
+function isTimelineCategory(value: string | null): value is TimelineCategory {
+  return value !== null && (TIMELINE_CATEGORY_ORDER as readonly string[]).includes(value);
+}
 
 const DEFAULT_TAB_PRIORITY: readonly TimelineCategory[] = [
   "closures",
@@ -79,6 +85,7 @@ const ROAD_EVENT_TAB_CONFIG: Readonly<Record<RoadEventTabCategory, RoadEventTabC
 
 export interface RouteEventsTimelineProps {
   readonly plan: RouteEventsTimelinePlan;
+  readonly corridorRoadId?: string;
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }
@@ -233,6 +240,7 @@ interface TimelinePanelProps {
   readonly isSelected: boolean;
   readonly visibleCount: number;
   readonly selectedRoad: string | null;
+  readonly corridorRoadId?: string;
   readonly focusedItemId: string | null;
   readonly autobahn: AutobahnFeedResult;
   readonly intelligence: TripIntelligenceResult;
@@ -249,6 +257,7 @@ const TimelinePanel = memo(function TimelinePanel({
   isSelected,
   visibleCount,
   selectedRoad,
+  corridorRoadId,
   focusedItemId,
   autobahn,
   intelligence,
@@ -400,6 +409,7 @@ const TimelinePanel = memo(function TimelinePanel({
               <RoadEventCard
                 item={item}
                 categoryKind={config.kind}
+                hideRoadId={corridorRoadId}
                 isFocused={focusedItemId === item.id}
                 onFocusItem={onFocusItem}
               />
@@ -465,12 +475,14 @@ interface TabSelectionState {
 
 export const RouteEventsTimeline = memo(function RouteEventsTimeline({
   plan,
+  corridorRoadId,
   focusedItem,
   onFocusItem,
 }: RouteEventsTimelineProps) {
   const { format, t } = useI18n();
   const baseId = useId();
   const tabRefs = useRef<Partial<Record<TimelineCategory, HTMLButtonElement | null>>>({});
+  const previousPlanRef = useRef<RouteEventsTimelinePlan>(plan);
 
   const { autobahn, intelligence } = plan;
   const counts = getCategoryCounts(autobahn, intelligence);
@@ -487,6 +499,50 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
       visibleCount: Math.max(INITIAL_VISIBLE_TIMELINE_ITEMS, focusMatch.index + 1),
     };
   });
+
+  // Hydrate initial tab and road filter from URL query params post-mount to avoid SSR hydration mismatches.
+  useEffect(() => {
+    if (focusedItem !== null) {
+      return;
+    }
+    const urlTab = readUrlParam("tab");
+    const urlRoad = readUrlParam("road");
+    const nextTab = isTimelineCategory(urlTab) ? urlTab : null;
+    const nextRoad = urlRoad !== null && urlRoad.trim().length > 0 ? urlRoad.trim() : null;
+    if (nextTab === null && nextRoad === null) {
+      return;
+    }
+
+    setSelection((prev) => {
+      const targetTab = nextTab ?? prev.activeTab;
+      const resolvedRoad =
+        nextRoad !== null &&
+        isRoadEventCategory(targetTab) &&
+        getRoadFilterOptions(ROAD_EVENT_TAB_CONFIG[targetTab].getItems(prev.plan.autobahn)).some(
+          (option) => option.roadId === nextRoad,
+        )
+          ? nextRoad
+          : prev.selectedRoad;
+      if (targetTab === prev.activeTab && resolvedRoad === prev.selectedRoad) {
+        return prev;
+      }
+      return {
+        ...prev,
+        activeTab: targetTab,
+        selectedRoad: targetTab === prev.activeTab ? resolvedRoad : nextRoad,
+        visibleCount: INITIAL_VISIBLE_TIMELINE_ITEMS,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Clear stale tab/road URL query params when a new plan replaces the current one.
+  useEffect(() => {
+    if (previousPlanRef.current !== plan) {
+      previousPlanRef.current = plan;
+      updateUrlParams({ tab: null, road: null });
+    }
+  }, [plan]);
 
   const hasPlanChanged = selection.plan !== plan;
   const hasFocusChanged = selection.focusedItem !== focusedItem;
@@ -522,20 +578,25 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
     });
   }
 
-  const setActiveTab = useCallback((nextTab: TimelineCategory) => {
-    setSelection((prev) =>
-      prev.activeTab === nextTab
-        ? prev
-        : {
-            ...prev,
-            activeTab: nextTab,
-            selectedRoad: null,
-            visibleCount: INITIAL_VISIBLE_TIMELINE_ITEMS,
-          },
-    );
-  }, []);
+  const setActiveTab = useCallback(
+    (nextTab: TimelineCategory) => {
+      updateUrlParams({ tab: nextTab === defaultTab ? null : nextTab, road: null });
+      setSelection((prev) =>
+        prev.activeTab === nextTab
+          ? prev
+          : {
+              ...prev,
+              activeTab: nextTab,
+              selectedRoad: null,
+              visibleCount: INITIAL_VISIBLE_TIMELINE_ITEMS,
+            },
+      );
+    },
+    [defaultTab],
+  );
 
   const setSelectedRoad = useCallback((nextRoad: string | null) => {
+    updateUrlParams({ road: nextRoad });
     setSelection((prev) =>
       prev.selectedRoad === nextRoad
         ? prev
@@ -643,6 +704,7 @@ export const RouteEventsTimeline = memo(function RouteEventsTimeline({
             isSelected={isSelected}
             visibleCount={isSelected ? visibleCount : INITIAL_VISIBLE_TIMELINE_ITEMS}
             selectedRoad={isSelected ? selectedRoad : null}
+            corridorRoadId={corridorRoadId}
             focusedItemId={getFocusedIdForCategory(category, focusedItem)}
             autobahn={autobahn}
             intelligence={intelligence}

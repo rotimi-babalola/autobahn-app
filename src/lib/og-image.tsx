@@ -98,7 +98,6 @@ function renderOgBrandMark() {
 
 export interface OgFeaturePill {
   readonly label: string;
-  readonly dotColor?: "#e11900" | "#f59e0b" | "#05944f";
 }
 
 export interface OgCardOptions {
@@ -110,7 +109,6 @@ export interface OgCardOptions {
   };
   readonly body: ReactNode;
   readonly featurePills: readonly OgFeaturePill[];
-  readonly pillPadding: string;
 }
 
 export async function renderOgCardResponse(options: OgCardOptions): Promise<ImageResponse> {
@@ -176,7 +174,7 @@ export async function renderOgCardResponse(options: OgCardOptions): Promise<Imag
           flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
-          gap: "16px",
+          gap: "28px",
         }}
       >
         {options.featurePills.map((pill) => (
@@ -184,31 +182,13 @@ export async function renderOgCardResponse(options: OgCardOptions): Promise<Imag
             key={pill.label}
             style={{
               display: "flex",
-              ...(pill.dotColor !== undefined ? { flexDirection: "row", gap: "12px" } : {}),
               alignItems: "center",
-              backgroundColor: OG_PALETTE.elevated,
-              color: OG_PALETTE.inkOnDark,
-              borderRadius: OG_RADIUS.pill,
-              padding: options.pillPadding,
+              color: OG_PALETTE.mute,
               fontSize: "21px",
               fontWeight: 500,
             }}
           >
-            {pill.dotColor !== undefined ? (
-              <>
-                <div
-                  style={{
-                    width: "12px",
-                    height: "12px",
-                    borderRadius: OG_RADIUS.pill,
-                    backgroundColor: pill.dotColor,
-                  }}
-                />
-                <div style={{ display: "flex" }}>{pill.label}</div>
-              </>
-            ) : (
-              pill.label
-            )}
+            {pill.label}
           </div>
         ))}
       </div>

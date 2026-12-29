@@ -8,6 +8,7 @@ import type { EvStop, FuelEvStopsResult, FuelStop } from "@/modules/fuel-ev-stop
 import type { RouteContext } from "@/modules/route-engine/types";
 import type { MapFocusTarget } from "./app-shell-types";
 import { DemoPriceBadge } from "./DemoPriceBadge";
+import { Pill } from "./Pill";
 
 export const MAX_EV_DESCRIPTION_LINES = 3;
 
@@ -17,6 +18,7 @@ const NAV_LINK_CLASS =
 export interface StopCardListProps {
   readonly stops: FuelEvStopsResult;
   readonly routeMode: RouteContext["mode"];
+  readonly corridorRoadId?: string;
   readonly focusedItem: MapFocusTarget | null;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }
@@ -212,14 +214,11 @@ export function FuelStopDetails({
             {format.fuelPrice(stop.priceEur)}
           </p>
           {savingsCents !== null ? (
-            <span
-              data-savings-badge="true"
-              className="tabular-nums mt-1 inline-flex items-center rounded-pill bg-status-go-bg px-2.5 py-0.5 text-xs font-medium text-status-go-text"
-            >
+            <Pill tone="go" tabular data-savings-badge="true" className="mt-1">
               {t("stops.savingsBadge", {
                 savings: format.savingsCents(savingsCents),
               })}
-            </span>
+            </Pill>
           ) : null}
         </div>
       </div>
@@ -228,15 +227,7 @@ export function FuelStopDetails({
         routeMode={routeMode}
         distanceFromRouteKm={stop.distanceFromRouteKm}
         routeProgressKm={stop.routeProgressKm}
-        leadingMeta={
-          <span
-            className={`inline-flex items-center rounded-pill border border-surface-pressed px-2.5 py-0.5 text-xs font-medium ${
-              stop.isOpen ? "bg-surface-soft text-ink" : "bg-surface-subtle text-ink-body"
-            }`}
-          >
-            {stop.isOpen ? t("stops.openBadge") : t("stops.closedBadge")}
-          </span>
-        }
+        leadingMeta={!stop.isOpen ? <Pill tone="subtle">{t("stops.closedBadge")}</Pill> : undefined}
       />
     </>
   );
@@ -245,12 +236,15 @@ export function FuelStopDetails({
 export function EvStopDetails({
   stop,
   routeMode,
+  hideRoadId,
 }: {
   readonly stop: EvStop;
   readonly routeMode: RouteContext["mode"];
+  readonly hideRoadId?: string;
 }) {
   const { format, t } = useI18n();
   const roadId = stop.roadId.trim();
+  const showRoadBadge = roadId.length > 0 && roadId !== hideRoadId;
   const subtitle = stop.subtitle?.trim() ?? "";
   const descriptionLines = getConciseDescriptionLines(stop.description);
   const maxPowerKw =
@@ -262,13 +256,10 @@ export function EvStopDetails({
     <>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          {roadId.length > 0 ? (
-            <span
-              data-ev-road-badge={roadId}
-              className="tabular-nums mb-1.5 inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink"
-            >
+          {showRoadBadge ? (
+            <Pill tone="soft" tabular data-ev-road-badge={roadId} className="mb-1.5">
               {roadId}
-            </span>
+            </Pill>
           ) : null}
           <h3 className="break-words text-sm font-bold leading-5 text-ink">{stop.title}</h3>
           {subtitle.length > 0 ? (
@@ -376,11 +367,13 @@ const FuelStopCard = memo(function FuelStopCard({
 const EvStopCard = memo(function EvStopCard({
   stop,
   routeMode,
+  corridorRoadId,
   isFocused,
   onFocusItem,
 }: {
   readonly stop: EvStop;
   readonly routeMode: RouteContext["mode"];
+  readonly corridorRoadId?: string;
   readonly isFocused: boolean;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }) {
@@ -393,7 +386,7 @@ const EvStopCard = memo(function EvStopCard({
       isFocused={isFocused}
       onFocusItem={onFocusItem}
     >
-      <EvStopDetails stop={stop} routeMode={routeMode} />
+      <EvStopDetails stop={stop} routeMode={routeMode} hideRoadId={corridorRoadId} />
     </StopCardFrame>
   );
 });
@@ -401,10 +394,11 @@ const EvStopCard = memo(function EvStopCard({
 export const StopCardList = memo(function StopCardList({
   stops,
   routeMode,
+  corridorRoadId,
   focusedItem,
   onFocusItem,
 }: StopCardListProps) {
-  const { dictionary, format, t } = useI18n();
+  const { format, t } = useI18n();
   const isEvMode = stops.vehicleType === "ev";
   const heading = isEvMode ? t("stops.evHeading") : t("stops.fuelHeading");
   const routeAveragePriceEur =
@@ -420,6 +414,7 @@ export const StopCardList = memo(function StopCardList({
           <EvStopCard
             stop={stop}
             routeMode={routeMode}
+            corridorRoadId={corridorRoadId}
             isFocused={focusedItem?.kind === "ev_stop" && focusedItem.id === stop.id}
             onFocusItem={onFocusItem}
           />
@@ -440,19 +435,12 @@ export const StopCardList = memo(function StopCardList({
     <section aria-label={heading} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-base font-bold text-ink">{heading}</h2>
-        {!isEvMode ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {routeAveragePriceEur !== null ? (
-              <span className="tabular-nums text-xs text-ink-body">
-                {t("stops.routeAverageValue", {
-                  price: format.fuelPrice(routeAveragePriceEur),
-                })}
-              </span>
-            ) : null}
-            <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
-              {dictionary.fuelTypes[stops.vehicleType]}
-            </span>
-          </div>
+        {!isEvMode && routeAveragePriceEur !== null ? (
+          <span className="tabular-nums text-xs text-ink-body">
+            {t("stops.routeAverageValue", {
+              price: format.fuelPrice(routeAveragePriceEur),
+            })}
+          </span>
         ) : null}
       </div>
 

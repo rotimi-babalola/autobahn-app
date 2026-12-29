@@ -110,7 +110,6 @@ export default async function PopularRoutePage({ params }: RoutePageParams) {
       initialRequestState={{ status: "ready", plan }}
       pageHeader={{
         title: t("routePage.heading", { origin: originName, destination: destinationName }),
-        subtitle: t("routePage.subtitle", { origin: originName, destination: destinationName }),
         breadcrumb: (
           <SubpageBreadcrumb locale={locale} currentLabel={`${originName} → ${destinationName}`} />
         ),

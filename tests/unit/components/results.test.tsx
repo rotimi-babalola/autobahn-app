@@ -565,16 +565,17 @@ describe("Trip Results & App Shell Coordination Seam (#78)", () => {
     expect(banner?.textContent).toContain("11 h 15 min");
     expect(banner?.textContent).toContain("Active Autobahn closure along your route");
 
-    // Degraded-source notice is calm, monochrome, non-blocking role="status" aria-live="polite"
+    // Degraded-source notice is calm, monochrome, non-blocking role="status" aria-live="polite" without nested border
     const notice = banner?.querySelector<HTMLElement>('[role="status"]');
     expect(notice).not.toBeNull();
     expect(notice?.getAttribute("aria-live")).toBe("polite");
-    expect(notice?.className).toContain("border-surface-pressed");
+    expect(notice?.className).toContain("bg-surface-subtle");
+    expect(notice?.className).not.toContain("border-surface-pressed");
     expect(notice?.className).not.toContain("status-closure");
     expect(notice?.className).not.toContain("status-roadwork");
     expect(notice?.textContent).toContain("Partial live data");
     expect(notice?.textContent).toContain(
-      "Some live feeds could not be reached and were skipped: NINA civil alerts, Tankerkönig fuel prices, A3 (Warnings), DWD weather (Bright Sky), A3 (Closures).",
+      "Some live feeds could not be reached and were skipped: NINA civil alerts, Tankerkönig fuel prices, A3 (Warnings), DWD weather, A3 (Closures).",
     );
   });
 

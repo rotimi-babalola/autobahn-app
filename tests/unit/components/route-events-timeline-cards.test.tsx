@@ -107,10 +107,7 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
     expect(closureCards).toHaveLength(2);
 
     const cl1 = closureCards[0]!;
-    const clBadge = cl1.querySelector<HTMLElement>('[data-category-badge="closure"]');
-    expect(clBadge?.textContent?.trim()).toBe("Closure");
-    expect(clBadge?.className).toContain("bg-status-closure-bg");
-    expect(clBadge?.className).toContain("text-status-closure-text");
+    expect(cl1.querySelector('[data-category-badge="closure"]')).toBeNull();
     expect(cl1.textContent).toContain("A3");
     expect(cl1.textContent).toContain("A3 Aschaffenburg Full Closure");
     expect(cl1.textContent).toContain("Direction Würzburg");
@@ -188,10 +185,7 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
       '[data-timeline-card="warning"]',
     );
     expect(warningCard).not.toBeNull();
-    const warnBadge = warningCard?.querySelector<HTMLElement>('[data-category-badge="warning"]');
-    expect(warnBadge?.textContent?.trim()).toBe("Warning");
-    expect(warnBadge?.className).toContain("bg-status-warning-bg");
-    expect(warnBadge?.className).toContain("text-status-warning-text");
+    expect(warningCard?.querySelector('[data-category-badge="warning"]')).toBeNull();
     expect(warningCard?.textContent).toContain("A3 Debris on carriageway");
     expect(warningCard?.textContent).toContain("0.8 km from route");
 
@@ -216,10 +210,7 @@ describe("Route Events Timeline — Road Events, Alerts, Holidays, and Weather C
       '[data-timeline-card="roadwork"]',
     );
     expect(roadworkCard).not.toBeNull();
-    const rwBadge = roadworkCard?.querySelector<HTMLElement>('[data-category-badge="roadwork"]');
-    expect(rwBadge?.textContent?.trim()).toBe("Roadwork");
-    expect(rwBadge?.className).toContain("bg-status-roadwork-bg");
-    expect(rwBadge?.className).toContain("text-status-roadwork-text");
+    expect(roadworkCard?.querySelector('[data-category-badge="roadwork"]')).toBeNull();
     expect(roadworkCard?.textContent).toContain("A7 Bridge maintenance");
     expect(roadworkCard?.textContent).toContain("6.0 km");
     expect(roadworkCard?.textContent).toContain("1.2 km from route");

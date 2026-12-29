@@ -11,7 +11,7 @@ import {
 } from "@/lib/og-image";
 import { resolveCanonicalStaticAutobahnId } from "@/lib/static-autobahn-roads";
 
-export const alt = `${APP_NAME} — Live German Autobahn corridor closures, roadworks, weather alerts, and fuel or EV stops`;
+export const alt = `${APP_NAME}, live German Autobahn corridor closures, roadworks, weather alerts, and fuel or EV stops`;
 
 export const size = OG_IMAGE_SIZE;
 
@@ -147,7 +147,7 @@ export default async function CorridorOpenGraphImage({
             color: OG_PALETTE.mute,
           }}
         >
-          {t("corridorPage.subtitle", { roadId: normalizedRoadId })}
+          {t("corridorOg.description", { roadId: normalizedRoadId })}
         </div>
       </div>
     ),
@@ -156,6 +156,5 @@ export default async function CorridorOpenGraphImage({
       { label: t("corridorOg.pills.weatherAlerts") },
       { label: t("corridorOg.pills.fuelEvStops") },
     ],
-    pillPadding: "14px 24px",
   });
 }

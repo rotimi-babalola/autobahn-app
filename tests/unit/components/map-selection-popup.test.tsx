@@ -100,7 +100,7 @@ describe("MapSelectionPopup rendering, accessibility, dismissal, and live i18n (
     expect(popup?.textContent).toContain("Aral Autohof");
     expect(popup?.querySelector('[data-stop-brand="true"]')?.textContent).toBe("ARAL");
     expect(popup?.textContent).toContain("Industriestr. 1, 96160 Geiselwind");
-    expect(popup?.textContent).toContain("Open");
+    expect(popup?.textContent).not.toContain("Open");
     expect(popup?.textContent).toContain("1.719 €/L");
     expect(popup?.querySelector('[data-savings-badge="true"]')?.textContent).toContain(
       "-12 ct/L vs avg",
@@ -397,7 +397,7 @@ describe("MapSelectionPopup rendering, accessibility, dismissal, and live i18n (
     expect(enPopup?.getAttribute("aria-label")).toBe("Selected map item: Aral Autohof");
     expect(enPopup?.textContent).toContain("1.719 €/L");
     expect(enPopup?.textContent).toContain("0.9 km off route");
-    expect(enPopup?.textContent).toContain("Open");
+    expect(enPopup?.textContent).not.toContain("Open");
     expect(enPopup?.querySelector('button[aria-label="Close details"]')).not.toBeNull();
 
     // Switch EN -> DE while popup is open
@@ -413,8 +413,8 @@ describe("MapSelectionPopup rendering, accessibility, dismissal, and live i18n (
     expect(dePopup?.getAttribute("aria-label")).toBe("Ausgewähltes Kartenelement: Aral Autohof");
     expect(dePopup?.textContent).toContain("1,719 €/L");
     expect(dePopup?.textContent).toContain("0,9 km abseits der Route");
-    expect(dePopup?.textContent).toContain("Geöffnet");
-    expect(dePopup?.textContent).toContain("Demopreise");
+    expect(dePopup?.textContent).not.toContain("Geöffnet");
+    expect(dePopup?.textContent).toContain("Tankerkönig-Demopreise aktiv");
     expect(dePopup?.querySelector('button[aria-label="Details schließen"]')).not.toBeNull();
 
     // Hidden Roadworks layer stays hidden and camera does not re-pan

@@ -451,9 +451,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="start-trip"]')?.click();
     });
-    expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe(
-      "Loading interactive map…",
-    );
+    expect(mapRegion()?.querySelector('[role="status"]')?.textContent).toBe("Planning trip…");
     expect(container.querySelector('[data-map-canvas="true"]')).toBe(canvasEl);
 
     act(() => {
@@ -464,7 +462,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(
       container.querySelector('[aria-label="Interaktive Autobahnkarte"] [role="status"]')
         ?.textContent,
-    ).toBe("Interaktive Karte wird geladen…");
+    ).toBe("Route wird geplant…");
 
     // Ready Trip state (DE) -> live toggle back to EN
     await act(async () => {
@@ -557,7 +555,7 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     const fallbackEl = container.querySelector('[data-map-fallback="webgl"]');
     expect(fallbackEl).not.toBeNull();
     expect(fallbackEl?.textContent).toContain("Interactive map unavailable");
-    expect(fallbackEl?.textContent).toContain("WebGL is not available in this browser");
+    expect(fallbackEl?.textContent).toContain("Your browser cannot display the interactive map");
     expect(fallbackEl?.textContent).toContain("Active route loaded: 220 km, 2 h 20 min");
 
     const resultsRegion = container.querySelector('[aria-label="Trip results"]');
@@ -572,7 +570,9 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     });
     const deFallback = container.querySelector('[data-map-fallback="webgl"]');
     expect(deFallback?.textContent).toContain("Interaktive Karte nicht verfügbar");
-    expect(deFallback?.textContent).toContain("WebGL ist in diesem Browser nicht verfügbar");
+    expect(deFallback?.textContent).toContain(
+      "Dein Browser kann die interaktive Karte nicht anzeigen",
+    );
     expect(deFallback?.textContent).toContain("Aktive Route geladen: 220 km, 2 Std. 20 Min.");
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
@@ -626,9 +626,8 @@ describe("AutobahnMap via AppShell seam (#89)", () => {
     expect(styleFallback).not.toBeNull();
     expect(styleFallback?.textContent).toContain("Interactive map unavailable");
     expect(styleFallback?.textContent).toContain("The map style could not be loaded right now.");
-    expect(styleFallback?.textContent).not.toContain("WebGL is not available");
+    expect(styleFallback?.textContent).not.toContain("Your browser cannot display");
     expect(styleFallback?.textContent).toContain("Planning trip…");
-    expect(styleFallback?.textContent).not.toContain("Loading interactive map…");
 
     act(() => {
       container

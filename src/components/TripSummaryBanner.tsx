@@ -13,6 +13,7 @@ import {
 } from "@/lib/domain";
 import { buildLocalizedPath, stripLocaleFromPathname } from "@/lib/locale-routing";
 import type { TripPlanResponse } from "@/types/trip-plan";
+import { Pill } from "./Pill";
 
 const CLEAR_CONDITIONS_REASON: TripReasonKey = "clear_conditions";
 
@@ -85,6 +86,7 @@ function getDegradedSourceLabels(locale: Locale, degradedSources: readonly strin
 
 const METRIC_TILE_DD_CLASSES = {
   metric: "font-display tabular-nums mt-1 text-base font-bold text-ink",
+  primaryMetric: "font-display tabular-nums mt-1 text-2xl font-bold leading-tight text-ink",
   pills: "mt-1.5",
   text: "mt-1 break-words text-sm font-medium text-ink",
 } as const;
@@ -95,13 +97,15 @@ function MetricTile({
   label,
   children,
   variant = "metric",
+  className = "",
 }: {
   readonly label: string;
   readonly children: ReactNode;
   readonly variant?: MetricTileVariant;
+  readonly className?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-input bg-surface-subtle p-3">
+    <div className={`min-w-0 rounded-input bg-surface-subtle p-3 ${className}`.trim()}>
       <dt className="text-xs text-ink-body">{label}</dt>
       <dd className={METRIC_TILE_DD_CLASSES[variant]}>{children}</dd>
     </div>
@@ -133,12 +137,9 @@ function AutobahnPills({
         if (normalizedRoadId === undefined) {
           return (
             <Fragment key={`${roadId}-${index}`}>
-              <span
-                data-autobahn-pill={roadId}
-                className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink"
-              >
+              <Pill tone="canvas" tabular data-autobahn-pill={roadId}>
                 {roadId}
-              </span>
+              </Pill>
               {separator}
             </Fragment>
           );
@@ -198,9 +199,9 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
       <div className={`min-w-0 px-5 py-4 ${riskTokens.headerSurface}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-base font-bold text-ink">{heading}</h2>
-          <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-canvas px-3 py-1 text-xs font-medium text-ink">
+          <Pill tone="canvas" size="md">
             {dictionary.fuelTypes[plan.stops.vehicleType]}
-          </span>
+          </Pill>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -220,7 +221,7 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
       <div className="min-w-0 p-5">
         {isCorridor ? (
           <dl className="grid grid-cols-2 gap-3">
-            <MetricTile label={t("corridorForm.roadLabel")} variant="pills">
+            <MetricTile label={t("corridorForm.roadLabel")} variant="pills" className="col-span-2">
               <AutobahnPills
                 autobahnIds={plan.route.autobahnIds}
                 emptyLabel={t("app.none")}
@@ -228,7 +229,11 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
                 normalizedPathname={normalizedPathname}
               />
             </MetricTile>
-            <MetricTile label={t("timeline.closuresTab")}>
+            <MetricTile
+              label={t("timeline.closuresTab")}
+              variant="primaryMetric"
+              className="col-span-2"
+            >
               {format.number(plan.autobahn.closures.length)}
             </MetricTile>
             <MetricTile label={t("timeline.roadworksTab")}>
@@ -279,7 +284,7 @@ export const TripSummaryBanner = memo(function TripSummaryBanner({ plan }: TripS
           <div
             role="status"
             aria-live="polite"
-            className="mt-4 min-w-0 rounded-card-sm border border-surface-pressed bg-surface-subtle p-3.5"
+            className="mt-4 min-w-0 rounded-card-sm bg-surface-subtle p-3.5"
           >
             <p className="text-xs font-medium text-ink">{t("degradedSources.bannerTitle")}</p>
             <p className="mt-1 break-words text-xs leading-5 text-ink-body">

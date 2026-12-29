@@ -11,6 +11,7 @@ import type {
   WeatherSegment,
 } from "@/modules/trip-intelligence/types";
 import type { MapFocusTarget } from "./app-shell-types";
+import { Pill } from "./Pill";
 
 export type RoadEventCategory = "closure" | "warning" | "roadwork";
 
@@ -37,7 +38,7 @@ const BADGE_TONES = {
     dot: "bg-status-go",
   },
   neutral: {
-    badge: "border border-surface-pressed bg-surface-soft text-ink",
+    badge: "bg-surface-soft text-ink",
     dot: "bg-ink-body",
   },
 } as const satisfies Record<string, SemanticBadgeStyle>;
@@ -267,11 +268,15 @@ function ChevronDownIcon({ expanded }: { readonly expanded: boolean }) {
 export function RoadEventDetails({
   item,
   categoryKind,
+  showCategoryBadge = true,
+  hideRoadId,
   collapsibleDescription = false,
   headerAction,
 }: {
   readonly item: AutobahnItem;
   readonly categoryKind: RoadEventCategory;
+  readonly showCategoryBadge?: boolean;
+  readonly hideRoadId?: string;
   readonly collapsibleDescription?: boolean;
   readonly headerAction?: ReactNode;
 }) {
@@ -287,6 +292,8 @@ export function RoadEventDetails({
         : t("timeline.roadworkBadge");
 
   const roadId = item.roadId.trim();
+  const showRoadBadge = roadId.length > 0 && roadId !== hideRoadId;
+  const hasBadges = showCategoryBadge || showRoadBadge || item.isBlocked;
   const subtitle = item.subtitle?.trim() ?? "";
   const formattedExtent = format.extent(item.extent, item.point);
   const formattedStart = format.dateTime(item.startTimestamp);
@@ -301,31 +308,32 @@ export function RoadEventDetails({
     <>
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <StatusBadge
-              style={ROAD_EVENT_BADGE_STYLES[categoryKind]}
-              dataAttrs={{ "data-category-badge": categoryKind }}
-            >
-              {badgeLabel}
-            </StatusBadge>
+          {hasBadges ? (
+            <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+              {showCategoryBadge ? (
+                <StatusBadge
+                  style={ROAD_EVENT_BADGE_STYLES[categoryKind]}
+                  dataAttrs={{ "data-category-badge": categoryKind }}
+                >
+                  {badgeLabel}
+                </StatusBadge>
+              ) : null}
 
-            {roadId.length > 0 ? (
-              <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
-                {roadId}
-              </span>
-            ) : null}
+              {showRoadBadge ? (
+                <Pill tone="soft" tabular>
+                  {roadId}
+                </Pill>
+              ) : null}
 
-            {item.isBlocked ? (
-              <span
-                data-blocked-badge="true"
-                className="inline-flex items-center rounded-pill bg-status-closure-bg px-2.5 py-0.5 text-xs font-medium text-status-closure-text"
-              >
-                {t("timeline.blockedBadge")}
-              </span>
-            ) : null}
-          </div>
+              {item.isBlocked ? (
+                <Pill tone="closure" data-blocked-badge="true">
+                  {t("timeline.blockedBadge")}
+                </Pill>
+              ) : null}
+            </div>
+          ) : null}
 
-          <h3 className="mt-1.5 break-words text-sm font-bold leading-5 text-ink">{item.title}</h3>
+          <h3 className="break-words text-sm font-bold leading-5 text-ink">{item.title}</h3>
           {subtitle.length > 0 ? (
             <p className="mt-0.5 break-words text-xs font-medium text-ink-body">{subtitle}</p>
           ) : null}
@@ -402,11 +410,13 @@ export function RoadEventDetails({
 export const RoadEventCard = memo(function RoadEventCard({
   item,
   categoryKind,
+  hideRoadId,
   isFocused,
   onFocusItem,
 }: {
   readonly item: AutobahnItem;
   readonly categoryKind: RoadEventCategory;
+  readonly hideRoadId?: string;
   readonly isFocused: boolean;
   readonly onFocusItem: (target: MapFocusTarget | null) => void;
 }) {
@@ -418,13 +428,15 @@ export const RoadEventCard = memo(function RoadEventCard({
       data-timeline-card={categoryKind}
       data-timeline-id={item.id}
       data-focused={isFocused ? "true" : "false"}
-      className={`min-w-0 rounded-card border bg-canvas p-3.5 transition-colors ${
+      className={`min-w-0 rounded-card border bg-canvas p-4 transition-colors ${
         isFocused ? "border-ink ring-1 ring-ink" : "border-surface-pressed"
       }`}
     >
       <RoadEventDetails
         item={item}
         categoryKind={categoryKind}
+        showCategoryBadge={false}
+        hideRoadId={hideRoadId}
         collapsibleDescription
         headerAction={
           <button
@@ -456,7 +468,7 @@ export const AlertCard = memo(function AlertCard({ alert }: { readonly alert: Of
 
   return (
     <TimelineCardFrame cardKind="alert" cardId={alert.id}>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
         <StatusBadge
           style={ALERT_SEVERITY_STYLES[alert.severity]}
           dataAttrs={{ "data-severity-badge": alert.severity }}
@@ -464,15 +476,11 @@ export const AlertCard = memo(function AlertCard({ alert }: { readonly alert: Of
           {dictionary.alerts.severities[alert.severity]}
         </StatusBadge>
 
-        <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
+        <span className="text-xs font-medium text-ink-body">
           {dictionary.alerts.sources[alert.source]}
         </span>
 
-        {stateName !== null ? (
-          <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink-body">
-            {stateName}
-          </span>
-        ) : null}
+        {stateName !== null ? <span className="text-xs text-ink-body">{stateName}</span> : null}
       </div>
 
       <h3 className="mt-2 break-words text-sm font-bold leading-5 text-ink">{alert.headline}</h3>
@@ -505,13 +513,9 @@ export const HolidayCard = memo(function HolidayCard({
   return (
     <TimelineCardFrame cardKind="holiday">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
-            {dictionary.states[advisory.state]}
-          </span>
-          <span className="inline-flex items-center rounded-pill border border-surface-pressed bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink-body">
-            {dictionary.holidays.kinds[advisory.kind]}
-          </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="text-xs font-medium text-ink">{dictionary.states[advisory.state]}</span>
+          <span className="text-xs text-ink-body">{dictionary.holidays.kinds[advisory.kind]}</span>
         </div>
 
         <StatusBadge
@@ -552,7 +556,7 @@ export function WeatherSegmentDetails({
           headerLayout === "between" ? "justify-between" : ""
         }`}
       >
-        <span className="tabular-nums inline-flex items-center rounded-pill border border-surface-pressed bg-surface-soft px-2.5 py-0.5 text-xs font-medium text-ink">
+        <span className="tabular-nums text-xs font-medium text-ink-body">
           {t("weather.etaLabel")} {formattedEta}
         </span>
         <ConditionTag className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-sm font-bold text-ink">

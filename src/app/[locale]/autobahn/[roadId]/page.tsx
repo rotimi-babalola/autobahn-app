@@ -88,7 +88,6 @@ export default async function AutobahnCorridorPage({ params }: CorridorPageParam
       initialRequestState={{ status: "ready", plan }}
       pageHeader={{
         title: t("corridorPage.heading", { roadId }),
-        subtitle: t("corridorPage.subtitle", { roadId }),
         breadcrumb: <SubpageBreadcrumb locale={locale} currentLabel={roadId} />,
       }}
     />
